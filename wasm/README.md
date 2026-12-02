@@ -6,9 +6,11 @@ The recommended installation is the ready-made [stable WASM release](https://git
 
 The main branch contains **2.1.0-dev.10**. Dev.10 adds local journal export in JSON and CSV; see Journal export below. Dev.9 and dev.10 await combined validation. Dev.9 adds retained journal totals, balance history with segment breaks, descriptive accuracy by listed chance, and the last rejection in Diagnostics. Storage keys and schemas are unchanged. Dev.8 passed 58 native tests and WASM packing; live screenshots confirmed the purchase journal and subsequent matching stats values. An intervening rejection was observed, but its reason remains unknown. Dev.9 awaits validation. Dev.8 accepts observed purchases only when a validated shop quote matches the confirmation and the balance. Used quotes are cleared; unknown responses still require fresh stats. Journal v2 reads legacy v1 without replacing its key. Session shows verified spending for the active segment. Quick Actions adds an optional composer button with a native dialog for explicit literal command copying and local statistics. Test dismissal, each copy by pasting into a local editor, and the original header entry. No outgoing requests or composer insertion. Dev.6 was skipped to avoid confusion with a separate experimental build. Dev.5 separates all three leaderboard categories and uses actual elapsed-time windows instead of adjacent snapshots; the original Hits archive is preserved. New parser fixtures are synthetic mention-shaped rows based on observed rendered text; live Coins/Pelted acceptance was confirmed by dev.8 Diagnostics. Dev.1 timing controls and table updates were reported working in Phoenix. Dev.2 separates the shop, comparisons, simulation and timing settings into dedicated subviews. Dev.3 adds a saved upgrade catalog and personal rank history. Dev.4 adds an optional persistent event journal. Dev.8 screenshots confirmed the primary tabs, restored archive and shop/comparison views; remaining runtime checks are pending. Stable v2.0.0 remains unchanged.
 
-## Experimental branch · 2.1.0-dev.10.auto.3
+## Experimental branch · 2.1.0-dev.10.auto.4
 
 Includes main dev.10 and the manually stepped offline mock executor from auto.2 (not yet validated). Auto.3 adds a Run offline checks button with five bounded synthetic scenarios, including a parser + isolated Tracker roundtrip. Source changes, including timing or shovel quote changes, invalidate an active mock. The suite does not access or modify live state, storage or outgoing requests. Expected tests: 78 (65 main, 13 automation). Dev.1 passed 63 native tests, packing and the Automation UI rendering check; auto.2 and auto.3 await compilation and runtime validation. Use a fresh SDK checkout and output directory.
+
+Auto.4 adds an explicitly armed one-shot transport experiment for /collect and /throw. Only use in an authorized test environment; Discord prohibits ordinary user-account automation outside its permitted API. The new discord-write grant is required. Arm the desired command after fresh self stats, manually invoke it once, Refresh, wait the displayed cooldown, and press Send captured once. This attempts one JSON request using locally captured command metadata and a fresh nonce. Throw repeats the manually selected target. Templates expire after two minutes, are consumed on send, and are never logged or persisted. An HTTP success and a matching accepted Tracker update are shown separately; exact nonce correlation is not established. No automatic retries or continuous loop. Unsupported request shapes are not captured. This build has not yet been compiled or run in Phoenix.
 
 ## Prerequisites (Windows)
 
@@ -30,18 +32,18 @@ cd snowball-lab
 For an existing checkout, use `git pull --ff-only`.
 
 ```powershell
-$test = Join-Path $env:TEMP "snowball-automation-dev3-tests.exe"
+$test = Join-Path $env:TEMP "snowball-automation-dev4-tests.exe"
 rustc --edition=2024 --test .\wasm\src\tests.rs -o $test
 if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
 & $test
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
-pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\automation-dev3
+pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\automation-dev4
 if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
-explorer .\wasm\out\automation-dev3
+explorer .\wasm\out\automation-dev4
 ```
 
-The development suite contains 78 expected tests in this branch. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script refuses conflicting existing sources or output files.
+The development suite contains 80 expected tests in this branch. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script refuses conflicting existing sources or output files.
 
 To build the released 2.0.0 source rather than development main, check out tag `v2.0.0` in a separate checkout and follow its build instructions.
 

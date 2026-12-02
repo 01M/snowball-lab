@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.10.auto.3.
+//! Snowball Bot observation; local archive 2.1.0-dev.10.auto.4.
 mod core;
 mod archive;
 mod board;
@@ -6,6 +6,7 @@ mod economy;
 mod history;
 mod journal;
 mod automation;
+mod executor;
 use crate::journal::Journal;
 use crate::history::History;
 use crate::economy::{Shop,Input,Multi,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project,multi,effect};
@@ -29,7 +30,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, Automation, AutoStart, AutoStop, AutoNext, AutoSuccess, AutoTimeout, AutoMismatch, AutoSuite }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, Automation, AutoStart, AutoStop, AutoNext, AutoSuccess, AutoTimeout, AutoMismatch, AutoSuite, ProbeCollect, ProbeThrow, ProbeSend, ProbeClear, ProbeRequest }
 const TABS: [(Hook, &str); 6] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"), (Hook::Automation, "Automation"),
@@ -168,7 +169,7 @@ fn sync_account()->Option<u64>{
     let user=current_user();
     ACCOUNT.with_borrow_mut(|old|{
         if *old==user{return;}
-        AUTO_RUN.set(None);AUTO_SOURCE.set(None);AUTO_SUITE.set(None);
+        AUTO_RUN.set(None);AUTO_SOURCE.set(None);AUTO_SUITE.set(None);executor::clear("Account changed");
         TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_STATUS.set("Waiting for account");JOURNAL_OPEN.set(false);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");RANK_HISTORY_OPEN.set(false);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);SHOP_STATUS.set("Waiting for shop");*old=user;
         let Some(me)=user else{SAVE_STATUS.set("Waiting for account");return;};
         load_history(me);
@@ -177,7 +178,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.10.auto.3: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.10.auto.4: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("No archive returned by host");}
         }
@@ -235,7 +236,7 @@ fn persist(me:u64,message:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.10.auto.3: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.10.auto.4: storage error: {e:?}"));}
         }
     });
 }
@@ -337,7 +338,7 @@ fn response(v:&Value,command:&str)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.10.auto.3: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.10.auto.4: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -405,7 +406,8 @@ fn observe(payload:&Payload){
     }
     if matches!(outcome,"stats accepted"|"event accepted"){persist(me,message);}
     if let Some(event)=event{persist_journal(me,event,outcome,message);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.10.auto.3: {command}: {outcome}"));}
+    executor::observed(&command,outcome);
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.10.auto.4: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -730,6 +732,7 @@ fn auto_guard(){
 fn auto_view(root:&Node,t:&TrackerView)->Result<(),String>{
     auto_guard();
     let config=auto_config(t);
+    executor::view(root)?;
     text(root,"Automation · Mock executor",TextStyle::Heading,Some(ICE))?;
     text(root,"Offline only. Virtual time advances on button presses. Nothing is sent.",TextStyle::Body,None)?;
     let controls=row()?;
@@ -784,7 +787,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"2.1.0-dev.10.auto.3 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,"2.1.0-dev.10.auto.4 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Automation {auto_view(&root,&t)?;return Ok(root);}
     if screen==Hook::Diagnostics {
@@ -937,7 +940,7 @@ fn show() -> Result<(), String> {
     root.insert(&tabs, None);
     let body = content(Hook::Overview)?;
     root.insert(&body, None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.10.auto.3", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.10.auto.4", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, root, body, nav, screen: Hook::Overview }));
     Ok(())
 }
@@ -987,17 +990,17 @@ async fn quick_actions()->Result<(),String>{
 }
 struct Preview;
 #[sunbird_sdk::plugin(
-    grants: [gateway],
+    grants: [gateway, discord_write],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.10.auto.3",
-    version: "2.1.0-dev.10.auto.3",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.10.auto.4",
+    version: "2.1.0-dev.10.auto.4",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.10.auto.3".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.10.auto.4".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1008,6 +1011,7 @@ impl Plugin for Preview {
             subs.push(subscribe(tag.into(),event.name(),Filter{channel:Some(CHANNEL),guild:None,author:None}).map_err(|e|e.name().to_owned())?);
         }
         SUBS.set(subs);
+        executor::install();
         match mount_quick_entry(){
             Ok(())=>QUICK_STATUS.set("Composer entry registered"),
             Err(e)=>{
@@ -1015,8 +1019,11 @@ impl Plugin for Preview {
                 write(Level::Warn,&format!("Snowball Lab: optional composer entry: {e}"));
             }
         }
-        write(Level::Info, "Snowball Lab 2.1.0-dev.10.auto.3: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.10.auto.4: gateway subscriptions active; run self /stats");
         Ok(())
+    }
+    fn discord_request(tag:Hook,request:sunbird::plugin::discord::Request,body:&sunbird::plugin::entities::Body)->exports::sunbird::plugin::discord_write_handler::RequestVerdict{
+        if tag==Hook::ProbeRequest{executor::request(&request,body)}else{exports::sunbird::plugin::discord_write_handler::RequestVerdict::Keep}
     }
     async fn gateway_event(_tag: Hook,payload:&Payload){observe(payload);auto_guard();}
     async fn ui_event(tag: Hook, event: Event, _place: Place) {
@@ -1074,6 +1081,19 @@ impl Plugin for Preview {
                     update(Hook::Economy)
                 }
             },
+            (Hook::ProbeCollect | Hook::ProbeThrow | Hook::ProbeSend | Hook::ProbeClear, Event::Press) => {
+                if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Automation)){Ok(())}else{
+                    sync_account();
+                    match tag{
+                        Hook::ProbeCollect=>executor::arm(automation::Action::Collect),
+                        Hook::ProbeThrow=>executor::arm(automation::Action::Throw),
+                        Hook::ProbeSend=>executor::send_once().await,
+                        Hook::ProbeClear=>executor::clear("Experiment cleared"),
+                        _=>{}
+                    }
+                    if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Automation)){update(Hook::Automation)}else{Ok(())}
+                }
+            },
             (Hook::AutoSuite, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Automation)){
                     AUTO_SUITE.set(Some(automation::run_suite()));update(Hook::Automation)
@@ -1111,8 +1131,8 @@ impl Plugin for Preview {
             _ => Ok(()),
         };
         if let Err(e) = result {
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.10.auto.3: {e}"));
-            toast("Snowball Lab 2.1.0-dev.10.auto.3 could not draw this screen");
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.10.auto.4: {e}"));
+            toast("Snowball Lab 2.1.0-dev.10.auto.4 could not draw this screen");
         }
     }
 }
