@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.1-dev.1.auto.6.
+//! Snowball Bot observation; local archive 2.1.1-dev.2.auto.7.
 mod core;
 mod archive;
 mod board;
@@ -10,6 +10,7 @@ mod ui_state;
 mod locale;
 mod chart_text;
 mod bridge;
+mod bridge_protocol;
 use locale::Language;
 use crate::journal::{Journal,BalanceWindow,BalanceCoverage};
 use crate::history::{History,Rank,display_rank,clear_exact_live};
@@ -35,7 +36,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, BridgeSnapshot }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, BridgeSnapshot, BridgeStart, BridgeStop, BridgeDrain }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -82,6 +83,8 @@ thread_local! {
     static PREF_STATUS: Cell<&'static str> = const { Cell::new("Preferences not loaded") };
     static QUICK_OPEN: Cell<bool> = const { Cell::new(false) };
     static BRIDGE_BUSY: Cell<bool> = const { Cell::new(false) };
+    static BRIDGE_SCHEDULED: Cell<bool> = const { Cell::new(false) };
+    static BRIDGE_SESSION: RefCell<bridge::Session> = RefCell::new(bridge::Session::default());
     static UI_ERRORS: Cell<u32> = const { Cell::new(0) };
     // Independent in-memory chart choices: (size, text renderer).
     // Trends prioritizes compact visual presentation; Balance defaults to
@@ -265,6 +268,7 @@ fn sync_account()->Option<u64>{
     ACCOUNT.with_borrow_mut(|old|{
         if *old==user{return;}
         let mut epoch=ACTION_EPOCH.get();epoch.account_changed();ACTION_EPOCH.set(epoch);
+        BRIDGE_SESSION.with_borrow_mut(|s|{if s.live(){s.fail("Bridge stopped: account changed");}});
         UPDATE_IGNORED.set(0);UPDATE_UNCERTAIN.set(0);UPDATE_ROUTED.set(0);
         OWNER_VERIFIED.set(0);OWNER_FOREIGN.set(0);OWNER_UNVERIFIED.set(0);RESTORED_SKIPPED.set(0);
         FRESHNESS.set(ui_state::Freshness::default());
@@ -280,7 +284,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.1-dev.1.auto.6: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.1-dev.2.auto.7: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -366,7 +370,7 @@ fn persist(me:u64,message:u64,time:u64){
         match storage::set(&key,&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
             Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.1-dev.1.auto.6: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.1-dev.2.auto.7: storage error: {e:?}"));}
         }
     });
 }
@@ -547,7 +551,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.1-dev.1.auto.6: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.1-dev.2.auto.7: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -605,22 +609,24 @@ fn gate_update(v:&Value,me:u64)->bool{
         }
     }
 }
-fn observe(tag:Hook,payload:&Payload){
-    let Some(me)=sync_account() else{return;};
+fn observe(tag:Hook,payload:&Payload)->Option<(bridge_protocol::Command,bridge_protocol::ResultCode)>{
+    let Some(me)=sync_account() else{return None;};
     let v=payload.json();
-    if id(&v,"channel_id")!=Some(CHANNEL){return;}
-    if tag==Hook::MessageUpdate&&!gate_update(&v,me){return;}
-    if v.get("author").and_then(|a|id(&a,"id"))!=Some(BOT){return;}
-    let Some(meta)=v.get("interaction_metadata").filter(|x|named(x,"name").is_some()).or_else(||v.get("interaction")) else{return;};
-    let Some(command)=named(&meta,"name") else{return;};
-    let Some(flags)=id(&v,"flags") else{return;};
-    if command=="leaderboard"{observe_board(&v,&meta,me,flags);return;}
-    if !matches!(command.as_str(),"stats"|"collect"|"throw"|"upgrade"){return;}
-    if meta.get("user").and_then(|u|id(&u,"id"))!=Some(me){return;}
-    if command!="throw" && flags&64==0{return;}
-    let Some(message)=id(&v,"id").filter(|n|*n!=0) else{return;};
+    if id(&v,"channel_id")!=Some(CHANNEL){return None;}
+    // Loading placeholders are not final bot results.
+    if id(&v,"flags").is_some_and(|f|f&128!=0){return None;}
+    if tag==Hook::MessageUpdate&&!gate_update(&v,me){return None;}
+    if v.get("author").and_then(|a|id(&a,"id"))!=Some(BOT){return None;}
+    let Some(meta)=v.get("interaction_metadata").filter(|x|named(x,"name").is_some()).or_else(||v.get("interaction")) else{return None;};
+    let Some(command)=named(&meta,"name") else{return None;};
+    let Some(flags)=id(&v,"flags") else{return None;};
+    if command=="leaderboard"{observe_board(&v,&meta,me,flags);return None;}
+    if !matches!(command.as_str(),"stats"|"collect"|"throw"|"upgrade"){return None;}
+    if meta.get("user").and_then(|u|id(&u,"id"))!=Some(me){return None;}
+    if command!="throw" && flags&64==0{return None;}
+    let Some(message)=id(&v,"id").filter(|n|*n!=0) else{return None;};
     if TRACKER.with_borrow(|t|t.predates_saved(message)){
-        RESTORED_SKIPPED.set(RESTORED_SKIPPED.get().saturating_add(1));return;
+        RESTORED_SKIPPED.set(RESTORED_SKIPPED.get().saturating_add(1));return None;
     }
     let stats=if command=="stats"{
         let e=stats_embed(&v);
@@ -635,12 +641,19 @@ fn observe(tag:Hook,payload:&Payload){
                 SHOP.set(None);MODEL_CACHE.set(None);SHOP_STATUS.set("State stale; refresh stats and shop");
             }
             write(Level::Info,if owner==StatsOwner::Foreign{"Snowball Lab: foreign stats subject ignored"}else{"Snowball Lab: unverified stats subject ignored"});
-            return;
+            return None;
         }
         e
     }else{None};
     let key=id(&meta,"id").unwrap_or(message);
     let result=response(&v,&command,stats.as_ref());
+    let parsed=match &result{
+        Response::Collect{..}=>bridge_protocol::ResultCode::Collected,
+        Response::Throw{hit:true,..}=>bridge_protocol::ResultCode::Hit,
+        Response::Throw{hit:false,..}=>bridge_protocol::ResultCode::Miss,
+        Response::Purchase(_)=>bridge_protocol::ResultCode::Purchase,
+        _=>bridge_protocol::ResultCode::None,
+    };
     let event=if let Response::Purchase(p)=&result{
         TRACKER.with_borrow(|t|t.state.as_ref().and_then(|s|s.coins.checked_sub(p.balance)))
             .filter(|cost|*cost>0).and_then(|cost|u8::try_from(p.index).ok().map(|index|journal::Event::Purchase{index,cost}))
@@ -680,7 +693,8 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.1-dev.1.auto.6: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.1-dev.2.auto.7: {command}: {outcome}"));}
+    bridge::classify(bridge_protocol::Command::from_name(&command),parsed,outcome)
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -1295,7 +1309,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.1.1-dev.1.auto.6",&sunbird_version(),statuses);
+    let data=report.render("2.1.1-dev.2.auto.7",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1526,8 +1540,26 @@ fn diagnostics_view(root:&Node,t:&TrackerView)->Result<(),String>{
             diagnostics_status_view(root,t)?;
             divider(root)?;
             text(root,"Companion bridge (experimental)",TextStyle::Heading,Some(ICE))?;
-            text(root,"Manual local diagnostic snapshot only. No commands are sent.",TextStyle::Muted,None)?;
-            root.insert(&node(Hook::BridgeSnapshot,button("Send Tracker snapshot",false))?,None);
+            text(root,"Opt-in local diagnostic stream. No commands are sent.",TextStyle::Muted,None)?;
+            let (live,publishing,status,ack,time)=BRIDGE_SESSION.with_borrow(|s|(s.live(),s.publishing(),s.status,s.last_ack,s.last_ack_time));
+            text(root,status,TextStyle::Body,Some(if publishing{ICE}else{GOLD}))?;
+            if let Some(seq)=ack{
+                text(root,&lf!("Last acknowledged frame: {seq}","Последний подтверждённый кадр: {seq}"),TextStyle::Label,None)?;
+            }
+            if let Some(time)=time{
+                text(root,&lf!("Acknowledged: {} · not a heartbeat","Подтверждение: {} · не проверка связи",receipt_label(time,now())),TextStyle::Muted,None)?;
+            }
+            let controls=row()?;
+            for (tag,label,enabled) in [
+                (Hook::BridgeStart,"Start diagnostic stream",!live&&!BRIDGE_BUSY.get()),
+                (Hook::BridgeSnapshot,"Send Tracker snapshot",publishing),
+                (Hook::BridgeStop,"Stop diagnostic stream",publishing)]{
+                let mut c=button(label,false);
+                if let Component::Button(b)=&mut c{b.disabled=!enabled;}
+                controls.insert(&node(tag,c)?,None);
+            }
+            root.insert(&controls,None);
+            text(root,"Refresh redraws connection status. An idle stream is not proof of connectivity.",TextStyle::Muted,None)?;
             Ok(())
         },
     }
@@ -1748,7 +1780,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.1-dev.1.auto.6", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.1-dev.2.auto.7", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1924,38 +1956,102 @@ fn mount_quick_entry() -> Result<(),String>{
     let mut epoch=ACTION_EPOCH.get();epoch.composer_changed();ACTION_EPOCH.set(epoch);
     Ok(())
 }
-struct BridgeGuard;
-impl Drop for BridgeGuard{fn drop(&mut self){BRIDGE_BUSY.set(false);}}
-async fn send_bridge_snapshot()->Result<(),String>{
-    use sunbird::plugin::{http,settings};
-    if !diagnostics_active()||DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticStatus{return Ok(());}
-    let account=sync_account();
-    let ticket=ACTION_EPOCH.get();
-    if account.is_none(){notify("No active account; snapshot not sent");return Ok(());}
-    if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()&&p.account==account&&p.account_epoch==ticket.account)){return Ok(());}
-    if BRIDGE_BUSY.replace(true){return Ok(());}
-    let _guard=BridgeGuard;
-    let settings::Value::Text(key)=settings::get("companion_bridge_key") else{
-        notify("Set the Companion bridge key in plugin settings");return Ok(());
-    };
-    if !bridge::valid_key(&key){notify("Bridge key must be 32 hexadecimal characters");return Ok(());}
-    let body=TRACKER.with_borrow(|t|bridge::encode(t.stale.is_some(),
+struct BridgeGuard{in_flight:bool}
+impl Drop for BridgeGuard{
+    fn drop(&mut self){
+        if self.in_flight{
+            BRIDGE_SESSION.with_borrow_mut(|s|{if s.live(){s.fail("Bridge stopped: delivery unknown");}});
+        }
+        BRIDGE_BUSY.set(false);
+    }
+}
+fn schedule_bridge(){
+    if BRIDGE_BUSY.get()||!BRIDGE_SESSION.with_borrow(|s|s.has_pending()){return;}
+    if !BRIDGE_SCHEDULED.replace(true){
+        sunbird::plugin::host::defer(Hook::BridgeDrain.into(),0);
+    }
+}
+fn bridge_snapshot()->bridge_protocol::Snapshot{
+    TRACKER.with_borrow(|t|bridge_protocol::Snapshot::new(t.stale.is_some(),
         t.state.as_ref().map(|s|(s.balls,s.capacity,s.coins)),
-        [t.accepted,t.rejected,t.cooldowns,t.duplicates]));
-    let result=http::fetch(http::Request{
-        method:http::Method::Post,url:bridge::ENDPOINT.to_owned(),
-        headers:vec![("Content-Type".to_owned(),"text/plain".to_owned()),
-            ("X-Snowball-Bridge-Key".to_owned(),key)],
-        body:Some(body.into_bytes()),
-    }).await;
-    // The exported snapshot is from the moment of the explicit press.
-    // Ignore stale completion notifications after account changes.
-    if sync_account()!=account||!ACTION_EPOCH.get().accepts(ticket)
-        ||!diagnostics_active()||DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticStatus{return Ok(());}
-    match result{
-        Ok(r) if r.status==200&&r.body.as_slice()==b"OK"=>notify("Companion acknowledged snapshot"),
-        Ok(_)=>notify("Companion rejected snapshot or unexpected reply"),
-        Err(_)=>notify("Companion bridge unavailable; check local listener and HTTP permission"),
+        [t.accepted,t.rejected,t.cooldowns,t.duplicates]))
+}
+fn bridge_key()->Option<String>{
+    match sunbird::plugin::settings::get("companion_bridge_key"){
+        sunbird::plugin::settings::Value::Text(key) if bridge_protocol::valid_key(&key)=>Some(key),
+        _=>None,
+    }
+}
+async fn drain_bridge(){
+    use sunbird::plugin::http;
+    if BRIDGE_BUSY.replace(true){return;}
+    let mut guard=BridgeGuard{in_flight:false};
+    for _ in 0..16{
+        let account=sync_account();
+        let epoch=ACTION_EPOCH.get().account;
+        let key=bridge_key();
+        let pending=BRIDGE_SESSION.with_borrow_mut(|s|{
+            if !s.live(){return None;}
+            if account.is_none()||s.account_epoch!=epoch{
+                s.fail("Bridge stopped: account changed");return None;
+            }
+            if key.as_deref()!=Some(s.key.as_str()){
+                s.fail("Bridge stopped: key changed");return None;
+            }
+            s.pop().map(|f|(f,s.key.clone()))
+        });
+        let Some((frame,key))=pending else{return;};
+        let expected=bridge_protocol::ack(frame.seq);
+        guard.in_flight=true;
+        let reply=http::fetch(http::Request{
+            method:http::Method::Post,url:bridge_protocol::ENDPOINT.to_owned(),
+            headers:vec![("Content-Type".to_owned(),"text/plain".to_owned()),
+                ("Authorization".to_owned(),format!("Bearer {key}"))],
+            body:Some(frame.encode().into_bytes()),
+        }).await;
+        let current=sync_account();
+        let epoch_after=ACTION_EPOCH.get().account;
+        let current_key=bridge_key();
+        BRIDGE_SESSION.with_borrow_mut(|s|{
+            if !s.live(){return;}
+            if current!=account||epoch_after!=epoch||s.account_epoch!=epoch{
+                s.fail("Bridge stopped: account changed");return;
+            }
+            if current_key.as_deref()!=Some(key.as_str()){
+                s.fail("Bridge stopped: key changed");return;
+            }
+            match reply{
+                Ok(r) if r.status==200&&r.body.as_slice()==expected.as_bytes()=>s.acknowledged(frame,now()),
+                Ok(_)=>s.fail("Bridge stopped: invalid acknowledgement"),
+                Err(_)=>s.fail("Bridge stopped: transport unavailable"),
+            }
+        });
+        guard.in_flight=false;
+    }
+    BRIDGE_SESSION.with_borrow_mut(|s|{if s.has_pending(){s.fail("Bridge stopped: drain limit reached");}});
+}
+async fn bridge_control(tag:Hook)->Result<(),String>{
+    if !diagnostics_active()||DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticStatus{return Ok(());}
+    let account=sync_account();let epoch=ACTION_EPOCH.get().account;
+    if account.is_none(){notify("No active account; snapshot not sent");return Ok(());}
+    if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()&&p.account==account&&p.account_epoch==epoch)){return Ok(());}
+    match tag{
+        Hook::BridgeStart=>{
+            if BRIDGE_BUSY.get()||BRIDGE_SESSION.with_borrow(|s|s.live()){return Ok(());}
+            let Some(key)=bridge_key()else{notify("Bridge key must be 32 hexadecimal characters");return Ok(());};
+            let snapshot=bridge_snapshot();
+            BRIDGE_SESSION.with_borrow_mut(|s|s.start(epoch,key,snapshot));
+        }
+        Hook::BridgeSnapshot=>{
+            let snapshot=bridge_snapshot();
+            BRIDGE_SESSION.with_borrow_mut(|s|s.observe(snapshot,None,true));
+        }
+        Hook::BridgeStop=>BRIDGE_SESSION.with_borrow_mut(|s|s.end()),
+        _=>return Ok(()),
+    }
+    drain_bridge().await;
+    if sync_account()==account&&ACTION_EPOCH.get().account==epoch&&diagnostics_active()&&DIAGNOSTIC_SECTION.get()==Hook::DiagnosticStatus{
+        update(Hook::Diagnostics)?;
     }
     Ok(())
 }
@@ -1987,8 +2083,8 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway, http],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.1-dev.1.auto.6",
-    version: "2.1.1-dev.1.auto.6",
+    description: "Snowball Lab observer and offline economy; 2.1.1-dev.2.auto.7",
+    version: "2.1.1-dev.2.auto.7",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
@@ -2000,7 +2096,7 @@ impl Plugin for Preview {
         }]);
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.1-dev.1.auto.6".to_owned(),
+            label: "Snowball Lab 2.1.1-dev.2.auto.7".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -2014,11 +2110,24 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.1-dev.1.auto.6: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.1-dev.2.auto.7: gateway subscriptions active; run self /stats");
         Ok(())
     }
+    async fn deferred(tag:Hook,_id:u64){
+        if tag==Hook::BridgeDrain{
+            BRIDGE_SCHEDULED.set(false);
+            drain_bridge().await;
+        }
+    }
     async fn gateway_event(tag: Hook,payload:&Payload){
-        if matches!(tag,Hook::MessageCreate|Hook::MessageUpdate){observe(tag,payload);}
+        if matches!(tag,Hook::MessageCreate|Hook::MessageUpdate){
+            let event=observe(tag,payload);
+            if BRIDGE_SESSION.with_borrow(|s|s.publishing()){
+                let snapshot=bridge_snapshot();
+                BRIDGE_SESSION.with_borrow_mut(|s|s.observe(snapshot,event,false));
+                schedule_bridge();
+            }
+        }
     }
     async fn ui_event(tag: Hook, event: Event, _place: Place) {
         // Ignore queued actions from a detached/failed body. Top-level navigation
@@ -2032,7 +2141,7 @@ impl Plugin for Preview {
         }else{false};
         let result = if account_changed{update(Hook::Overview)}else{match (tag, event) {
             (Hook::QuickActions, Event::Press) => quick_actions().await,
-            (Hook::BridgeSnapshot, Event::Press) => send_bridge_snapshot().await,
+            (Hook::BridgeStart|Hook::BridgeSnapshot|Hook::BridgeStop, Event::Press) => bridge_control(tag).await,
             (Hook::ShortcutToggle, Event::Press) => toggle_shortcut(),
             (Hook::ShortcutOpen|Hook::ShortcutOpenSeven|Hook::ShortcutOpenEight, Event::Press) => shortcut_open(tag),
             (Hook::ComposerToggle,Event::Press)=>composer_setting(false),
@@ -2161,7 +2270,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.1-dev.1.auto.6: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.1-dev.2.auto.7: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

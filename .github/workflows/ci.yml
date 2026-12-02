@@ -88,3 +88,46 @@ jobs:
             wasm/out/ci/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
+
+  companion:
+    # Experimental manual runs only; stable main/release behavior unchanged.
+    if: github.ref == 'refs/heads/experiment/automation'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install nightly-2026-11-20 --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed' }
+
+      - name: Run Companion regression and loopback tests
+        shell: pwsh
+        run: |
+          cargo +nightly-2026-11-20 test --manifest-path ./companion/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Companion tests failed' }
+
+      - name: Build native Companion release
+        shell: pwsh
+        run: |
+          cargo +nightly-2026-11-20 build --release --manifest-path ./companion/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Companion build failed' }
+          $dir = './companion/target/release'
+          $exe = Join-Path $dir 'snowball-companion.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Companion executable not produced' }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  snowball-companion.exe" | Set-Content (Join-Path $dir 'SHA256SUMS.txt') -Encoding ascii
+          "Companion SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snowball-companion
+          path: |
+            companion/target/release/snowball-companion.exe
+            companion/target/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

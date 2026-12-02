@@ -10,3 +10,4 @@ mod locale;
 mod chart_text;
 
 mod bridge;
+mod bridge_protocol;

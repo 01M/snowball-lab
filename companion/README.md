@@ -1,4 +1,4 @@
-# Snowball Companion 0.6.0
+# Snowball Companion 0.7.0
 
 Independent Windows UI Automation diagnostic; no WASM or Sunbird changes.
 
@@ -73,9 +73,9 @@ acknowledgement. Verify the actual response separately. Windows SendInput
 has a remaining foreground race and provider accessibility state can be
 stale. Do not use the mode in channels or games that disallow automation.
 
-## Local Tracker bridge (v1)
+## Local Tracker bridge (v2)
 
-Standalone diagnostic mode, independent from UI modes. In PowerShell:
+Start the independent, receive-only diagnostic session from PowerShell:
 
 ```powershell
 $env:SNOWBALL_BRIDGE_KEY = [guid]::NewGuid().ToString("N")
@@ -83,12 +83,28 @@ $env:SNOWBALL_BRIDGE_KEY | Set-Clipboard
 cargo run --manifest-path .\companion\Cargo.toml -- --bridge
 ```
 
-Paste the generated key into the Snowball Lab plugin's Companion bridge key
-setting (not a Discord token). In Diagnostics > Status press Send Tracker snapshot (Russian: Диагностика > Статус > Передать снимок Tracker).
-Receiver binds only 127.0.0.1:48761, accepts one authenticated snapshot, then
-exits; timeout 120 seconds. No UI input in this mode, no command endpoints,
-no persistent storage. Clear the clipboard and key after testing. Do not share
-the key in logs. The key is local authentication, not protection against
-malicious software already running as the same Windows user. No account IDs,
-raw bot text, target identities or Discord credentials are exchanged.
-Snapshot is diagnostic only and never authorizes gameplay actions.
+Set the key in Sunbird's Snowball Lab plugin settings (never use a Discord
+token). Open Diagnostics > Status and select Start diagnostic stream.
+The initial snapshot is followed by observed personal Tracker events and
+changes in its diagnostic state, including stale/missing snapshots. Send
+Tracker snapshot sends an explicit update. Stop diagnostic stream sends an
+end marker without inventory and closes the receiver. Ctrl+C also stops the
+receiver. The session is limited to 30 minutes and has no periodic heartbeat.
+
+The receiver checks authentication, schema, version and strict sequence.
+Each frame has a matching acknowledgement. The publisher uses a bounded
+queue, stops on transport errors, account/key changes, malformed acknowledgements
+or overflow, and never retries unknown delivery. If stopped abnormally,
+restart the native receiver with a fresh key before starting another stream.
+No identifiers, raw messages, target data or Discord credentials are exchanged.
+The displayed state describes observed events only, not current server truth
+or attribution to a specific local action. After 60 seconds without frames
+the receiver warns that the last snapshot may be stale. Refresh in the plugin
+redraws the last acknowledgement status without checking connectivity.
+The stream is off after plugin reload and survives ordinary panel dismissal
+until explicitly stopped, a failure is observed, or the plugin unloads.
+Clear the clipboard and key after testing; do not share the key in logs.
+
+Protocol v2 is incompatible with v1. Use the paired experimental WASM build
+and Companion 0.7.0. No control endpoint, automated target choice or command
+submission is added by the bridge. UI modes are separate from bridge mode.

@@ -106,8 +106,12 @@ The first workflow execution must be verified before relying on CI or future pub
 
 ## Experimental branch: Companion diagnostics
 
-The experimental WASM build 2.1.1-dev.1.auto.6 is based on stable 2.1.0 (main
-016467f). The stable installation URL and release artifacts still refer to
-the stable release, not this experimental build. Build this branch separately.
-It adds an explicit HTTP permission for one-shot local diagnostic snapshots.
-See [Companion integration notes](../companion/INTEGRATION.md).
+The experimental WASM build 2.1.1-dev.2.auto.7 is based on stable 2.1.0.
+Stable installation URLs and release artifacts still refer to the stable
+release. Use paired Companion 0.7.0. This branch adds an explicit HTTP
+grant and an opt-in local diagnostic stream (protocol v2).
+
+Start and stop the stream from Diagnostics > Status. No command dispatch,
+no periodic heartbeat and no automatic restart. The receiver is bounded
+to one 30-minute session; restart it with a fresh key after a failure.
+See [Companion documentation](../companion/README.md).

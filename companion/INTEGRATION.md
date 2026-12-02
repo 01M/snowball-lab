@@ -23,3 +23,19 @@ can be manually dispatched on this branch for WASM validation; it does not
 test the native Companion. The additional HTTP grant is specific to the
 experimental WASM. Build, live localhost support and settings are not
 verified by the merge itself.
+
+## Diagnostic stream v2
+
+Companion 0.7.0 / experimental WASM 2.1.1-dev.2.auto.7: shared protocol,
+bounded sequence-checked event stream, explicit start/stop, local
+acknowledgements, fail-closed account/key changes. New tests cover
+wire format, sequencing, queue limits, outcome classification and
+loopback HTTP. This is diagnostic only; there is no remote control or
+guaranteed correlation to a specific submitted command. v1 is superseded.
+
+Gateway observation queues diagnostic frames and requests a deferred
+lifecycle callback for transport, avoiding HTTP awaits in the gateway
+handler itself. A cancelled in-flight request fails closed.
+The experimental CI job now tests and builds the native Companion and
+uploads its executable with SHA-256 alongside the existing WASM job.
+Stable main and the release/distribution workflows are not changed.
