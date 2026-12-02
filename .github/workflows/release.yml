@@ -34,8 +34,11 @@ jobs:
           cargo = tomllib.loads(pathlib.Path("wasm/Cargo.toml").read_text())
           assert cargo["package"]["name"] == "snowball-lab"
           assert cargo["package"]["version"] == version, "Cargo version differs from tag"
-          title = pathlib.Path("wasm/RELEASE_NOTES.md").read_text(encoding="utf-8").splitlines()[0]
-          assert re.search(r"Snowball Lab " + re.escape(version) + r"(?:\s|$)", title), "Release notes version differs from tag"
+          notes = pathlib.Path("wasm/RELEASE_NOTES.md").read_text(encoding="utf-8")
+          heading, _, body = notes.partition("\n")
+          assert heading.startswith("# "), "Release notes must start with an H1 title"
+          assert re.search(r"Snowball Lab " + re.escape(version) + r"(?:\s|$)", heading[2:]), "Release notes version differs from tag"
+          assert body.strip(), "Release notes body is empty"
           PY
 
   build:
@@ -71,7 +74,15 @@ jobs:
             test "$(wc -l < SHA256SUMS.check)" -eq 1
             sha256sum --strict -c SHA256SUMS.check
           )
-          title="$(head -n 1 wasm/RELEASE_NOTES.md | sed 's/^# *//;s/\r$//')"
+          # The H1 is the GitHub release title, not part of its description.
+          title="$(python3 - <<'PY'
+          from pathlib import Path
+          heading, _, body = Path("wasm/RELEASE_NOTES.md").read_text(encoding="utf-8").partition("\n")
+          assert heading.startswith("# ") and heading[2:].strip() and body.strip()
+          Path("release-assets/RELEASE_BODY.md").write_text(body.lstrip("\n"), encoding="utf-8")
+          print(heading[2:].strip())
+          PY
+          )"
           gh release create "$TAG" release-assets/snowball-lab.wasm release-assets/SHA256SUMS.txt \
-            --repo "$REPO" --verify-tag --draft --title "$title" --notes-file wasm/RELEASE_NOTES.md
+            --repo "$REPO" --verify-tag --draft --title "$title" --notes-file release-assets/RELEASE_BODY.md
           echo "Draft created. Install and smoke-test its WASM before publishing." >> "$GITHUB_STEP_SUMMARY"
