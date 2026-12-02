@@ -22,11 +22,16 @@ Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; h
 | Snow Shovel | IV | 4 → 5 | 175 | Shop quote |
 | Aim Training | I | 50% → 54% hit chance | 25 | Purchased |
 | Aim Training | II | 54% → 58% | 40 | Shop quote |
-| Warm Mittens | I | 30s → 26s cooldown | 40 | Shop quote |
+| Warm Mittens | I | 30s → 26s cooldown | 40 | Purchased |
+| Warm Mittens | II | 26s → 22s cooldown | 76 | Purchased |
+| Warm Mittens | III | 22s → 18s cooldown | 144 | Purchased |
+| Warm Mittens | IV | 18s → 14s cooldown | 274 | Shop quote |
 
 Observed maximum levels: Bigger Pockets 10, Snow Shovel 5, Aim Training 10, Warm Mittens 5.
 
 The observed capacity sequence matches 5 + 3 × level through level V. The observed Pockets prices match rounded 20 × 1.5^(level − 1) through level V; the 152-coin level VI extrapolation was subsequently confirmed by the Beta 4 shop screen. Price growth of 1.8 for shovel is a hypothesis, not a confirmed general rule. Later levels should be verified from actual shop responses.
+
+Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The confirmed table contains 16 of 30 upgrade levels, including unpurchased quotes.
 
 ## Reconciled examples
 
