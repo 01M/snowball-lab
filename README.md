@@ -1,6 +1,6 @@
 # Snowball Lab
 
-Local personal Snowball statistics observer for Sunbird / Discord Phoenix. Passive analytics only; no command execution, network requests or input automation. Modified clients may violate Discord rules.
+Local personal Snowball statistics observer for Sunbird / Discord Phoenix.
 
 ## Installation
 
