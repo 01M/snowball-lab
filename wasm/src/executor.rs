@@ -72,7 +72,7 @@ mod live{
         let route=Route{method:Some(Method::Post),endpoint:Endpoint::Path(Pattern{
             prefix:"/interactions".to_owned(),suffix:None,
         })};
-        WATCH.set(Some(discord_write::intercept_requests(Hook::ProbeRequest.into(),route)));
+        WATCH.set(Some(discord_write::intercept_requests(Hook::ProbeRequest.into(),&route)));
     }
     pub fn arm(a:Action){
         let me=current_user();
