@@ -282,3 +282,13 @@ connection indicators, bounded observation graphs, progress meters and
 an actual RenderScaling readout. Run CI for the first complete build.
 Visual correctness, scaling across monitors, clipboard round-trip and
 mixed bounded-session behavior require Windows integration tests.
+
+### Unlimited authorized test cycle (Avalonia)
+
+Select Unlimited test cycle to omit the fixed action and elapsed-time budgets.
+The native worker accepts `--cycle-unlimited` instead of `--cycle-steps` for
+an explicitly authorized template cycle with automatic setup and exact test
+composer label. The loopback receiver is continuous only for this mode.
+Standalone diagnostics and finite plans retain their original bounds. All
+per-action timeouts, cooldowns, exact composer/participant and Tracker guards
+remain; the user can stop the session and no automatic restart is provided.

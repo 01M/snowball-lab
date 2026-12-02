@@ -2,9 +2,9 @@ using System.Globalization;
 
 namespace Snowball.Desktop.Services;
 
-// Only the existing bounded CLI contract is exposed. No arbitrary shell,
-// network command, or unattended/repeating launch is accepted here.
-internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Template, int ExpectedSteps = 0)
+// Only explicit authorized test modes are exposed. No arbitrary shell,
+// network command, or automatic restart. Null expected steps denotes Unlimited.
+internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Template, int? ExpectedSteps = 0)
 {
     internal const int MaxCycleSteps = 64;
     internal static SessionRequest Diagnostic => new(["--bridge"], null);
@@ -12,15 +12,17 @@ internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Templat
         string gap, ThrowTemplate? template, bool consent, string composer = "")
     {
         if (mode == 0) return Diagnostic;
-        if (mode is < 1 or > 2 || !consent) throw new InvalidDataException("Confirm the authorized test before starting.");
+        if (mode is < 1 or > 3 || !consent) throw new InvalidDataException("Confirm the authorized test before starting.");
         if (string.IsNullOrWhiteSpace(composer) || composer.Length > 256 || composer.Any(char.IsControl))
             throw new InvalidDataException("Specify the exact accessible composer label of the authorized test channel.");
-        bool cycle = mode == 2;
+        bool unlimited = mode == 3;
+        bool cycle = mode == 2 || unlimited;
         int count = 0, seconds = 5;
         if (cycle)
         {
-            if (!int.TryParse(steps, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count is < 1 or > MaxCycleSteps || template is null)
-                throw new InvalidDataException($"Cycle requires a selected template and a 1–{MaxCycleSteps} step limit.");
+            if (template is null) throw new InvalidDataException("Cycle requires a selected approved template.");
+            if (!unlimited && (!int.TryParse(steps, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count is < 1 or > MaxCycleSteps))
+                throw new InvalidDataException($"Bounded cycle requires a 1–{MaxCycleSteps} step limit.");
             actions = "throw";
         }
         else if (!int.TryParse(gap, NumberStyles.None, CultureInfo.InvariantCulture, out seconds) || seconds is < 1 or > 60)
@@ -40,9 +42,10 @@ internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Templat
             throw new InvalidDataException("Template does not match the test plan.");
         var argv = new List<string> { "--run-plan", actions, "--allow-submit", "--auto-setup", "--test-composer", composer,
             "--self-display", own, "--target-display", target };
-        if (cycle) { argv.Add("--cycle-steps"); argv.Add(count.ToString(CultureInfo.InvariantCulture)); }
+        if (unlimited) argv.Add("--cycle-unlimited");
+        else if (cycle) { argv.Add("--cycle-steps"); argv.Add(count.ToString(CultureInfo.InvariantCulture)); }
         else { argv.Add("--gap-seconds"); argv.Add(seconds.ToString(CultureInfo.InvariantCulture)); }
         if (hasThrow) argv.Add(template is null ? "--confirm-target" : "--clipboard-template");
-        return new(argv.ToArray(), template, cycle ? count : list.Length);
+        return new(argv.ToArray(), template, unlimited ? null : cycle ? count : list.Length);
     }
 }

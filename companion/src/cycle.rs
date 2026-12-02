@@ -1,10 +1,17 @@
-//! Pure, bounded timing model for explicitly authorized test sessions.
+//! Pure timing model for explicitly authorized test sessions.
 //! No jitter, no network requests, no retries.
 use crate::model::Command;
 use std::time::{Duration,Instant};
 pub const MAX_STEPS:usize=64;
 pub const MAX_DURATION:Duration=Duration::from_secs(600);
 pub const THROW_INTERVAL:Duration=Duration::from_secs(4);
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Limit{Bounded(usize),Unlimited}
+impl Limit{
+    pub fn total(self)->Option<u64>{match self{Self::Bounded(n)=>Some(n as u64),Self::Unlimited=>None}}
+    pub fn deadline(self,now:Instant)->Option<Instant>{match self{Self::Bounded(_)=>Some(now+MAX_DURATION),Self::Unlimited=>None}}
+}
+pub fn expired(deadline:Option<Instant>,now:Instant)->bool{deadline.is_some_and(|d|now>=d)}
 pub struct Scheduler{
     cooldown:Duration, batch:u32, next_collect:Instant,next_throw:Instant,
 }
@@ -35,6 +42,16 @@ impl Scheduler{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn unlimited_has_no_fixed_step_or_time_budget(){
+        let t=Instant::now();
+        let finite=Limit::Bounded(MAX_STEPS);
+        assert_eq!(finite.total(),Some(MAX_STEPS as u64));
+        assert!(!expired(finite.deadline(t),t+MAX_DURATION-Duration::from_secs(1)));
+        assert!(expired(finite.deadline(t),t+MAX_DURATION));
+        let continuous=Limit::Unlimited;
+        assert_eq!(continuous.total(),None);
+        assert!(!expired(continuous.deadline(t),t+Duration::from_secs(86400)));
+    }
     #[test]fn independent_timers_and_no_tiny_refill(){
         let t=Instant::now();
         let mut s=Scheduler::new(t,18,5).unwrap();

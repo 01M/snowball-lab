@@ -350,12 +350,12 @@ struct PlanBridge{
     worker:Option<thread::JoinHandle<()>>,
 }
 impl PlanBridge{
-    fn start()->Self{
+    fn start(unlimited:bool)->Self{
         use std::sync::{Arc,atomic::{AtomicBool,Ordering},mpsc};
         let (tx,rx)=mpsc::sync_channel(32);
         let stop=Arc::new(AtomicBool::new(false));let flag=stop.clone();
         let worker=thread::spawn(move||{
-            if let Err(e)=crate::bridge::serve(||flag.load(Ordering::Acquire),|f|tx.try_send((f,Instant::now())).is_ok()){
+            if let Err(e)=crate::bridge::serve(unlimited,||flag.load(Ordering::Acquire),|f|tx.try_send((f,Instant::now())).is_ok()){
                 eprintln!("Bridge: {e}");
             }
         });
@@ -480,7 +480,7 @@ fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
 }
 fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
     bridge:&PlanBridge,baseline:crate::bridge_protocol::Frame,template:&crate::template::Template,
-    own:&str,target:&str,deadline:Instant,automatic:bool)->std::result::Result<crate::bridge_protocol::Frame,Box<dyn std::error::Error>>{
+    own:&str,target:&str,deadline:Option<Instant>,automatic:bool)->std::result::Result<crate::bridge_protocol::Frame,Box<dyn std::error::Error>>{
     if bridge.poll()?.is_some(){return Err("Tracker changed before paste".into());}
     let clipboard_sequence=crate::clipboard::sequence();
     if !paste_template(automation,hwnd,label,template)?{return Err("template paste refused; no submission".into());}
@@ -492,7 +492,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
     let mut cleared=false;
     let mut result=None;
     loop{
-        if Instant::now()>=deadline{return Err("test session time limit; no retry".into());}
+        if crate::cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
         if started.elapsed()>Duration::from_secs(30){
             return Err(if verified.is_none(){"template readiness timed out; no retry"}
                 else if !cleared{"template draft clearance timed out; delivery may be unknown; no retry"}
@@ -611,16 +611,23 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
         thread::sleep(Duration::from_millis(500));
     }
 }
-fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>,cycle_steps:Option<usize>,auto_setup:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
+fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>,cycle_steps:Option<crate::cycle::Limit>,auto_setup:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
     use crate::{plan,bridge_protocol::Kind};
-    println!("LOCAL BOUNDED TEST {}: {} actions maximum. Authorized test environments only.",
-        if cycle_steps.is_some(){"CYCLE"}else{"PLAN"},cycle_steps.unwrap_or(commands.len()));
+    let unlimited=matches!(cycle_steps,Some(crate::cycle::Limit::Unlimited));
+    let total=cycle_steps.map_or(Some(commands.len() as u64),crate::cycle::Limit::total);
+    let total_label=total.map(|n|n.to_string()).unwrap_or_else(||"unlimited".to_owned());
+    if unlimited{
+        println!("LOCAL UNLIMITED TEST CYCLE: no fixed action or time limit. Authorized test environments only; Stop and safety checks remain active.");
+    }else{
+        println!("LOCAL BOUNDED TEST {}: {total_label} actions maximum. Authorized test environments only.",
+            if cycle_steps.is_some(){"CYCLE"}else{"PLAN"});
+    }
     if auto_setup{
         println!("Start plugin diagnostic stream, close its panel, then focus the authorized empty composer. Setup queries are read-only.");
     }else{
         println!("Start diagnostic stream, then manually run /stats. If cycle setup requests a shop quote, run /upgrade without arguments before input begins.");
     }
-    let bridge=PlanBridge::start();
+    let bridge=PlanBridge::start(unlimited);
     let mut baseline=if auto_setup{
         let (baseline,_)=bridge.rx.recv_timeout(Duration::from_secs(120))?;
         if baseline.kind!=Kind::Start{return Err("setup requires a fresh bridge start".into());}
@@ -722,18 +729,20 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             println!("Validated shop quote received.");
         }
     }
-    let deadline=Instant::now()+if cycle_steps.is_some(){crate::cycle::MAX_DURATION}else{Duration::from_secs(180)};
-    let total=cycle_steps.unwrap_or(commands.len());
+    let started=Instant::now();
+    let deadline=cycle_steps.map_or(Some(started+Duration::from_secs(180)),|mode|mode.deadline(started));
     let mut scheduler=if cycle_steps.is_some(){
         let (cooldown,batch)=baseline.snapshot.timing.ok_or("cycle requires timing from the v3 plugin and fresh /stats")?;
         println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, full-batch threshold {batch}; throw interval 4s.");
         Some(crate::cycle::Scheduler::new(Instant::now(),cooldown,batch).ok_or("invalid timing")?)
     }else{None};
-    for index in 0..total{
+    let mut index=0u64;
+    while total.is_none_or(|n|index<n){
+        let step=index.checked_add(1).ok_or("step counter exhausted; no further input")?;
         let command=if let Some(scheduler)=scheduler.as_ref(){
             let mut waiting_reported=false;
             loop{
-                if Instant::now()>=deadline{return Err("cycle time limit reached; no further input".into());}
+                if crate::cycle::expired(deadline,Instant::now()){return Err("cycle time limit reached; no further input".into());}
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
                 if bridge.poll()?.is_some(){return Err("cycle stopped: unexpected Tracker update while waiting".into());}
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
@@ -750,9 +759,9 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 }
                 thread::sleep(Duration::from_millis(250));
             }
-        }else{commands[index]};
+        }else{commands[index as usize]};
         if !plan::ready(baseline,command){return Err("plan stopped: inventory precondition failed; no input".into());}
-        println!("Plan step {}/{}: {}",index+1,total,command.text());
+        println!("Plan step {step}/{total_label}: {}",command.text());
         if let Some(t)=template.filter(|_|command==Command::Throw){
             baseline=run_template_throw(&automation,hwnd,label,&bridge,baseline,t,own,target,deadline,cycle_steps.is_some())?;
         }else{
@@ -764,7 +773,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         let mut chosen_target:Option<String>=None;
         let mut no_target_reported=false;
         loop{
-            if Instant::now()>=deadline||phase_start.elapsed()>Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}){
+            if crate::cycle::expired(deadline,Instant::now())||phase_start.elapsed()>Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}){
                 return Err(format!("plan stopped: timeout in {:?}; result may be unknown; no retry",p.phase).into());
             }
             if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed".into());}
@@ -831,13 +840,14 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         }
         }
         if let Some(s)=scheduler.as_mut(){s.completed(command,Instant::now());}
-        println!("Step {}/{}: matching Tracker event observed ({})",index+1,total,baseline.result.wire());
-        if index+1<total{
+        println!("Step {step}/{total_label}: matching Tracker event observed ({})",baseline.result.wire());
+        index=step;
+        if total.is_none_or(|n|index<n){
             let gap=if cycle_steps.is_some(){1}else{gap};
-            println!("Waiting {gap}s before the next explicitly listed action.");
+            println!("Waiting {gap}s before the next action.");
             let next=Instant::now()+Duration::from_secs(gap);
             while Instant::now()<next{
-                if Instant::now()>=deadline||unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped during gap".into());}
+                if crate::cycle::expired(deadline,Instant::now())||unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped during gap".into());}
                 if bridge.poll()?.is_some(){return Err("plan stopped: unexpected Tracker update during gap".into());}
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
                 let s=snapshot(&automation,&root,true)?.ok_or("plan stopped: UI snapshot unavailable")?;
@@ -848,6 +858,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             }
         }
     }
+    let total=total.ok_or("unlimited cycle ended unexpectedly")?;
     println!("{} finished: all {total} steps matched observed outcomes. No further input. Correlation is observational, not interaction-ID proof.",
         if cycle_steps.is_some(){"Cycle"}else{"Plan"});
     Ok(())
@@ -893,7 +904,11 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             "--cycle-steps" => {
                 let n:usize=args.next().ok_or("missing cycle step limit")?.parse()?;
                 if !(1..=crate::cycle::MAX_STEPS).contains(&n)||cycle_steps.is_some(){return Err(format!("cycle steps must be 1..={}",crate::cycle::MAX_STEPS).into());}
-                cycle_steps=Some(n);
+                cycle_steps=Some(crate::cycle::Limit::Bounded(n));
+            },
+            "--cycle-unlimited" => {
+                if cycle_steps.is_some(){return Err("choose only one cycle mode".into());}
+                cycle_steps=Some(crate::cycle::Limit::Unlimited);
             },
             "--self-display" => own=args.next().ok_or("missing own display label")?,
             "--target-display" => target=args.next().ok_or("missing target display label")?,
@@ -917,7 +932,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
             "--help" | "-h" => {
                 println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--inspect-member-metadata] [--focus-test|--prepare throw|collect --test-composer LABEL] [--send-once]");
-                println!("Explicit test plan: --run-plan collect,throw --allow-submit (--capture-composer | --test-composer LABEL) --self-display OWN --target-display TARGET [--confirm-target | --clipboard-template] [--gap-seconds 1..60] [--cycle-steps 1..64] [--auto-setup (requires exact test composer label)]");
+                println!("Explicit test plan: --run-plan collect,throw --allow-submit (--capture-composer | --test-composer LABEL) --self-display OWN --target-display TARGET [--confirm-target | --clipboard-template] [--gap-seconds 1..60] [--cycle-steps 1..64 | --cycle-unlimited] [--auto-setup (requires exact test composer label)]");
                 return Ok(());
             }
             _ => return Err(format!("unknown argument: {arg}").into()),
@@ -929,6 +944,9 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let label=test_composer.as_deref().filter(|s|!s.trim().is_empty());
         if capture_composer==label.is_some(){return Err("choose --capture-composer or an exact --test-composer label".into());}
         if auto_setup&&label.is_none(){return Err("automatic setup requires an exact --test-composer label".into());}
+        if matches!(cycle_steps,Some(crate::cycle::Limit::Unlimited))&&(!auto_setup||label.is_none()){
+            return Err("unlimited cycle requires --auto-setup and an exact authorized --test-composer label".into());
+        }
         if dynamic_target{return Err("dynamic target submission disabled: UIA does not verify human account status".into());}
         if dynamic_target&&(!confirm_target||!target.trim().is_empty()){
             return Err("--dynamic-test-target requires --confirm-target and no fixed target".into());

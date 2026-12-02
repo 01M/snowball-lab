@@ -6,8 +6,8 @@ namespace Snowball.Desktop.Services;
 // clipboard contents or command-line arguments are persisted.
 internal sealed record SessionReport(
     int Version, DateTimeOffset StartedUtc, DateTimeOffset FinishedUtc,
-    string Mode, string State, int? ExitCode, int Expected, int Confirmed,
-    int Hits, int Misses, int Collects, bool ObservationFault,
+    string Mode, string State, int? ExitCode, int? Expected, ulong Confirmed,
+    ulong Hits, ulong Misses, ulong Collects, bool ObservationFault,
     bool CompletionFault, bool UserStopped, bool SawStats, bool SawShop,
     string? FirstInventory, string? FirstCoins, string? LastInventory,
     string? LastCoins, string? LastCooldown, string? LastBatch, string FailureKind);
@@ -32,7 +32,7 @@ internal sealed class SessionReportStore(string directory)
     }
 }
 
-internal sealed class SessionReportBuilder(DateTimeOffset started, string mode, int expected)
+internal sealed class SessionReportBuilder(DateTimeOffset started, string mode, int? expected)
 {
     private Observation? first, last;
     private bool sawStats, sawShop;
@@ -46,7 +46,7 @@ internal sealed class SessionReportBuilder(DateTimeOffset started, string mode, 
     }
 
     internal SessionReport Finish(string state, int? exitCode, SessionOutcome outcome, bool observationFault, string failureKind)
-        => new(1, started, DateTimeOffset.UtcNow, mode, state, exitCode, expected,
+        => new(2, started, DateTimeOffset.UtcNow, mode, state, exitCode, expected,
             outcome.Confirmed, outcome.Hits, outcome.Misses, outcome.Collects,
             observationFault, outcome.Faulted, outcome.UserStopped, sawStats, sawShop,
             first?.Inventory, first?.Coins, last?.Inventory, last?.Coins, last?.Cooldown, last?.Batch, failureKind);

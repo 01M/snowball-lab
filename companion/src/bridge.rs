@@ -1,4 +1,4 @@
-//! Bounded loopback diagnostic receiver. No UI actions or Discord requests.
+//! Loopback diagnostic receiver. No UI actions or Discord requests.
 use std::{io::{self, Read, Write}, net::{TcpListener, TcpStream}, time::{Duration, Instant}, thread};
 use crate::bridge_protocol::{self,ADDRESS,PATH,MAX_BODY,Frame,Receiver};
 const MAX_HEADER:usize=4096;
@@ -65,21 +65,28 @@ fn read_request(stream: &mut TcpStream, key: &str, deadline: Instant) -> Result<
 
 pub fn run()->Result<(),Box<dyn std::error::Error>>{
     if std::env::args().skip(1).ne(["--bridge"]){return Err("--bridge is a standalone mode".into());}
-    serve(||false, |_|true)
+    serve(false, ||false, |_|true)
 }
 
-pub fn serve(mut stopped:impl FnMut()->bool, mut received:impl FnMut(Frame)->bool)->Result<(),Box<dyn std::error::Error>>{
+fn session_deadline(unlimited:bool,now:Instant)->Option<Instant>{
+    (!unlimited).then(||now+Duration::from_secs(1800))
+}
+fn request_deadline(session:Option<Instant>,now:Instant)->Instant{
+    let request=now+Duration::from_secs(2);
+    session.map_or(request,|d|d.min(request))
+}
+pub fn serve(unlimited:bool,mut stopped:impl FnMut()->bool, mut received:impl FnMut(Frame)->bool)->Result<(),Box<dyn std::error::Error>>{
     let key=std::env::var("SNOWBALL_BRIDGE_KEY").map_err(|_|"set SNOWBALL_BRIDGE_KEY first")?;
     if !bridge_protocol::valid_key(&key){return Err("bridge key must be 32 hexadecimal characters".into());}
     let listener=TcpListener::bind(ADDRESS)?;
     listener.set_nonblocking(true)?;
-    let deadline=Instant::now()+Duration::from_secs(1800);
+    let deadline=session_deadline(unlimited,Instant::now());
     let mut receiver=Receiver::default();
     let mut last_receipt:Option<Instant>=None;
     let mut idle_reported=false;
     let mut rejected=0u64;
-    println!("Bridge v3 listening on {ADDRESS}; 30-minute maximum session. No UI actions.");
-    while Instant::now()<deadline&&!stopped(){
+    println!("Bridge v3 listening on {ADDRESS}; {}. No UI actions.",if unlimited{"no fixed session duration"}else{"30-minute maximum session"});
+    while deadline.is_none_or(|d|Instant::now()<d)&&!stopped(){
         if !idle_reported&&last_receipt.is_some_and(|t|t.elapsed()>Duration::from_secs(60)){
             println!("No snapshot for 60s; last observation may be stale. No heartbeat guarantee.");
             idle_reported=true;
@@ -88,7 +95,7 @@ pub fn serve(mut stopped:impl FnMut()->bool, mut received:impl FnMut(Frame)->boo
             Ok((mut stream,peer))=>{
                 if !peer.ip().is_loopback(){continue;}
                 if stream.set_write_timeout(Some(Duration::from_millis(500))).is_err(){continue;}
-                let limit=deadline.min(Instant::now()+Duration::from_secs(2));
+                let limit=request_deadline(deadline,Instant::now());
                 match read_request(&mut stream,&key,limit){
                     Ok(f) if receiver.accept(&f)=>{
                         let response=bridge_protocol::ack(f.seq);
@@ -120,7 +127,7 @@ pub fn serve(mut stopped:impl FnMut()->bool, mut received:impl FnMut(Frame)->boo
             Err(e)=>return Err(e.into()),
         }
     }
-    println!("Bridge session stopped or expired. Rejected requests: {rejected}");
+    println!("Bridge session {}. Rejected requests: {rejected}",if unlimited{"stopped"}else{"stopped or expired"});
     Ok(())
 }
 #[cfg(test)]
@@ -129,6 +136,13 @@ mod tests{
     const KEY:&str="0123456789abcdef0123456789abcdef";
     fn request(extra:&str)->String{
         format!("POST {PATH} HTTP/1.1\r\nHost: {ADDRESS}\r\nContent-Type: text/plain\r\nAuthorization: Bearer {KEY}\r\nContent-Length: 30{extra}")
+    }
+    #[test]fn continuous_receiver_keeps_per_request_deadline(){
+        let t=Instant::now();
+        assert_eq!(session_deadline(true,t),None);
+        assert_eq!(session_deadline(false,t),Some(t+Duration::from_secs(1800)));
+        assert_eq!(request_deadline(None,t),t+Duration::from_secs(2));
+        assert_eq!(request_deadline(Some(t+Duration::from_secs(1)),t),t+Duration::from_secs(1));
     }
     #[test]fn auth_and_headers(){
         assert_eq!(headers(request("").as_bytes(),KEY),Ok(30));

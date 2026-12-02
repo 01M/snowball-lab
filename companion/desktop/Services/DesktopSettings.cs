@@ -30,7 +30,7 @@ internal sealed class SettingsStore(string path)
     }
     internal static ThrowTemplate[] Validate(DesktopSettings s)
     {
-        if (s.Version != 1 || s.Mode is < 0 or > 2 || s.Own is null || s.Target is null ||
+        if (s.Version != 1 || s.Mode is < 0 or > 3 || s.Own is null || s.Target is null ||
             s.Actions is null || s.Steps is null || s.Gap is null || s.Own.Length > 256 ||
             s.Target.Length > 256 || s.Actions.Length > 128 || s.Steps.Length > 8 || s.Gap.Length > 8 ||
             (s.Composer is { } composer && (composer.Length > 256 || composer.Any(char.IsControl))) ||

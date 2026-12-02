@@ -194,3 +194,16 @@ gameplay deadline; explicit plans and the thirty-minute bridge
 deadline are unchanged. Existing cooldown, focus, observation,
 authorization and Stop guards still apply. Legacy launcher limits
 remain unchanged. No unattended restart.
+
+### Unlimited authorized test cycle
+
+Avalonia now exposes a separate Unlimited test cycle. This mode has no fixed
+step or session-duration budget, including the loopback receiver. The finite
+cycle and standalone diagnostic receiver retain their existing budgets.
+Unlimited still requires an explicitly authorized test channel, approved
+participant template, fresh setup observations and an exact composer label.
+The existing cooldowns, foreground/composer guards, per-action and per-request
+timeouts, sequence validation, Stop and job ownership remain active. Errors
+stop input; there is no automatic restart or retry of uncertain delivery.
+The progress display shows confirmed actions rather than a percentage. Local
+session reports use schema 2 with null Expected for an unlimited session.

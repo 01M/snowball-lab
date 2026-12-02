@@ -48,7 +48,7 @@
       <Border Classes="panel" Padding="16">
        <Grid ColumnDefinitions="*,*,2*" ColumnSpacing="12">
         <StackPanel Spacing="5"><TextBlock Classes="muted" Text="Refill batch"/><TextBlock Text="{Binding Batch}" FontSize="20" FontWeight="SemiBold"/></StackPanel>
-        <StackPanel Grid.Column="1" Spacing="5"><TextBlock Classes="muted" Text="Test progress"/><TextBlock Text="{Binding Progress}" FontSize="20" FontWeight="SemiBold"/><ProgressBar Classes="meter" Value="{Binding ProgressPercent, Mode=OneWay}" Maximum="100" Height="4"/></StackPanel>
+        <StackPanel Grid.Column="1" Spacing="5"><TextBlock Classes="muted" Text="Test progress"/><TextBlock Text="{Binding Progress}" FontSize="20" FontWeight="SemiBold"/><ProgressBar IsVisible="{Binding ShowFiniteProgress}" Classes="meter" Value="{Binding ProgressPercent, Mode=OneWay}" Maximum="100" Height="4"/></StackPanel>
         <StackPanel Grid.Column="2" Spacing="5"><TextBlock Classes="muted" Text="Bound channel"/><TextBlock Text="{Binding Channel}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Channel}"/></StackPanel>
        </Grid>
       </Border>
@@ -78,7 +78,8 @@
         <TextBlock Classes="section" Text="Session configuration"/>
         <TextBlock Classes="muted" Text="Mode"/><ComboBox ItemsSource="{Binding Modes}" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
         <StackPanel IsVisible="{Binding IsTest}" Spacing="10">
-         <StackPanel IsVisible="{Binding IsCycle}" Spacing="5"><TextBlock Classes="muted" Text="Step limit (1–64; max 10 min)"/><TextBox Text="{Binding Steps}" MaxLength="3"/></StackPanel>
+         <StackPanel IsVisible="{Binding IsBoundedCycle}" Spacing="5"><TextBlock Classes="muted" Text="Step limit (1–64; max 10 min)"/><TextBox Text="{Binding Steps}" MaxLength="3"/></StackPanel>
+         <TextBlock IsVisible="{Binding IsUnlimited}" Classes="caption" Text="No fixed action or time limit. Stop ends the session; focus loss, invalid observations or a failed command still stop input." TextWrapping="Wrap"/>
          <StackPanel IsVisible="{Binding IsPlan}" Spacing="5"><TextBlock Classes="muted" Text="Actions (1–8)"/><TextBox Text="{Binding Actions}" MaxLength="128"/><TextBlock Classes="muted" Text="Gap in seconds"/><TextBox Text="{Binding Gap}" MaxLength="3"/></StackPanel>
          <TextBlock Classes="muted" Text="Exact test composer label"/><TextBox Text="{Binding Composer}" MaxLength="256" PlaceholderText="Написать #test-channel"/>
          <TextBlock Classes="caption" Text="Use the exact accessible label of your authorized test channel. A label is not a channel ID." TextWrapping="Wrap"/>

@@ -128,21 +128,24 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         CoinRange = double.IsFinite(lo) ? $"{lo:0}–{hi:0} coins" : "Awaiting observation";
         Changed(nameof(InventoryHistory)); Changed(nameof(CoinHistory)); Changed(nameof(HasHistory)); Changed(nameof(CoinRange));
     }
-    public string[] Modes { get; } = ["Diagnostic stream", "Explicit test plan", "Bounded cooldown test cycle"];
+    public string[] Modes { get; } = ["Diagnostic stream", "Explicit test plan", "Bounded cooldown test cycle", "Unlimited test cycle"];
     public ObservableCollection<ThrowTemplate> Templates { get; } = new();
     public int ModeIndex
     {
         get => modeIndex;
         set
         {
-            if (running || value is < 0 or > 2 || value == modeIndex) return;
+            if (running || value is < 0 or > 3 || value == modeIndex) return;
             Consent = false;
             Set(ref modeIndex, value);
-            Changed(nameof(IsTest)); Changed(nameof(IsCycle)); Changed(nameof(IsPlan)); Changed(nameof(CurrentMode));
+            Changed(nameof(IsTest)); Changed(nameof(IsCycle)); Changed(nameof(IsBoundedCycle)); Changed(nameof(IsUnlimited)); Changed(nameof(ShowFiniteProgress)); Changed(nameof(IsPlan)); Changed(nameof(CurrentMode));
         }
     }
     public bool IsTest => ModeIndex > 0;
-    public bool IsCycle => ModeIndex == 2;
+    public bool IsBoundedCycle => ModeIndex == 2;
+    public bool IsUnlimited => ModeIndex == 3;
+    public bool IsCycle => IsBoundedCycle || IsUnlimited;
+    public bool ShowFiniteProgress => !IsUnlimited;
     public bool IsPlan => ModeIndex == 1;
     public string Composer { get => composer; set { if (running || composer == (value ?? "")) return; Consent = false; Set(ref composer, value ?? ""); } }
     public string Own { get => own; set { if (running || own == (value ?? "")) return; Consent = false; Set(ref own, value ?? ""); } }
@@ -367,7 +370,15 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         bool graphChanged = false;
         foreach (var line in lines)
         {
+            var completionWasFaulted = sessionOutcome?.Faulted == true;
             sessionOutcome?.Observe(line);
+            if (!completionWasFaulted && sessionOutcome?.Faulted == true)
+            {
+                State = "Error";
+                Report("Error: completion evidence is inconsistent. Stopping receiver.");
+                try { worker.Stop(); }
+                catch (Exception ex) { Report("Error: stop failed: " + ex.GetType().Name); }
+            }
             var wasFaulted = observationReader.Faulted;
             var observation = observationReader.Read(line);
             if (!wasFaulted && observationReader.Faulted)
@@ -424,10 +435,11 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         if (line.StartsWith("Bridge v3 listening")) { State = "Listening"; Activity = line; }
         if (line.StartsWith("Bound composer: ")) Channel = line["Bound composer: ".Length..];
         if (sessionOutcome?.Faulted == true || observationReader.Faulted) return;
-        var step = Regex.Match(line, @"^Step (\d+)/(\d+): matching Tracker");
+        var step = Regex.Match(line, @"^Step (\d+)/(\d+|unlimited): matching Tracker");
         if (step.Success && sessionOutcome is { } outcome)
         {
-            Progress = step.Groups[1].Value + " / " + step.Groups[2].Value;
+            Progress = step.Groups[2].Value == "unlimited" ? step.Groups[1].Value + " confirmed" :
+                step.Groups[1].Value + " / " + step.Groups[2].Value;
             if (int.TryParse(step.Groups[2].Value, out var total) && total > 0)
                 ProgressPercent = Math.Clamp(outcome.Confirmed * 100.0 / total, 0, 100);
         }

@@ -4,12 +4,12 @@ using System.Text.RegularExpressions;
 namespace Snowball.Desktop.Services;
 
 // Exit status alone is not evidence that an authorized test finished.
-internal sealed class SessionOutcome(int expectedSteps)
+internal sealed class SessionOutcome(int? expectedSteps)
 {
-    internal int Confirmed { get; private set; }
-    internal int Hits { get; private set; }
-    internal int Misses { get; private set; }
-    internal int Collects { get; private set; }
+    internal ulong Confirmed { get; private set; }
+    internal ulong Hits { get; private set; }
+    internal ulong Misses { get; private set; }
+    internal ulong Collects { get; private set; }
     internal string ResultCounts => $"Hits {Hits} · Misses {Misses} · Collects {Collects}";
     internal bool Faulted { get; private set; }
     internal bool CompleteMarker { get; private set; }
@@ -21,11 +21,14 @@ internal sealed class SessionOutcome(int expectedSteps)
         if (line.StartsWith("Error: ", StringComparison.Ordinal)) LastError = line;
         if (line.StartsWith("Step ", StringComparison.Ordinal))
         {
-            var step = Regex.Match(line, @"\AStep ([0-9]+)/([0-9]+): matching Tracker event observed \((hit|miss|collected)\)\z");
-            if (!step.Success ||
-                !int.TryParse(step.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ||
-                !int.TryParse(step.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var total) ||
-                expectedSteps == 0 || total != expectedSteps || n != Confirmed + 1 || n > total || CompleteMarker)
+            var step = Regex.Match(line, @"\AStep ([0-9]+)/([0-9]+|unlimited): matching Tracker event observed \((hit|miss|collected)\)\z");
+            var totalMatches = expectedSteps is int limit
+                ? limit > 0 && int.TryParse(step.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var total) && total == limit
+                : step.Groups[2].Value == "unlimited";
+            if (!step.Success || !totalMatches ||
+                !ulong.TryParse(step.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ||
+                Confirmed == ulong.MaxValue || n != Confirmed + 1 ||
+                (expectedSteps is int expected && n > (ulong)expected) || CompleteMarker)
             { Faulted = true; return; }
             Confirmed = n;
             switch (step.Groups[3].Value)
@@ -39,7 +42,8 @@ internal sealed class SessionOutcome(int expectedSteps)
         {
             var marker = Regex.Match(line, @"\A(?:Plan|Cycle) finished: all ([0-9]+) steps matched observed outcomes\.");
             if (!marker.Success || !int.TryParse(marker.Groups[1].Value, out var count) ||
-                count != expectedSteps || expectedSteps == 0 || Confirmed != expectedSteps || CompleteMarker)
+                expectedSteps is not int expected || expected <= 0 || count != expected ||
+                Confirmed != (ulong)expected || CompleteMarker)
                 Faulted = true;
             else CompleteMarker = true;
         }
@@ -48,7 +52,8 @@ internal sealed class SessionOutcome(int expectedSteps)
     }
     internal (string State, string Summary) Finish(int exitCode, bool observationsFaulted)
     {
-        var count = expectedSteps > 0 ? $"Confirmed {Confirmed}/{expectedSteps} steps. {ResultCounts}. " : "";
+        var count = expectedSteps is null ? $"Confirmed {Confirmed} steps. {ResultCounts}. " :
+            expectedSteps > 0 ? $"Confirmed {Confirmed}/{expectedSteps} steps. {ResultCounts}. " : "";
         if (observationsFaulted || Faulted)
             return ("Error", count + "Observation or completion evidence is incomplete. Start a fresh session.");
         if (UserStopped)

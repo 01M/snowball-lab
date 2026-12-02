@@ -253,6 +253,33 @@ internal static class SmokeTests
             broken.SetData("GPUI internal text hash", false, new byte[8]);
             if (!TemplateClipboard.DescribeBackup(broken, 1).CannotRestore) return 66;
             if (ClipboardRecovery.Message(RestoreResult.NotBackedUp).Contains("restored.")) return 67;
+            var unlimited = SessionRequest.Create(3, "", "", "Self", "Example", "", template, true, "Write to #fixture");
+            if (unlimited.ExpectedSteps is not null || !unlimited.Arguments.Contains("--cycle-unlimited") ||
+                unlimited.Arguments.Contains("--cycle-steps") || !unlimited.Arguments.Contains("--auto-setup")) return 68;
+            try { SessionRequest.Create(3, "", "", "Self", "Example", "", template, false, "Write to #fixture"); return 69; }
+            catch (InvalidDataException) { }
+            try { SessionRequest.Create(3, "", "", "Self", "Example", "", null, true, "Write to #fixture"); return 70; }
+            catch (InvalidDataException) { }
+            var continuous = new SessionOutcome(null);
+            for (int i = 1; i <= 128; i++) continuous.Observe($"Step {i}/unlimited: matching Tracker event observed (hit)");
+            if (continuous.Faulted || continuous.Confirmed != 128 || continuous.Hits != 128 ||
+                continuous.Finish(0, false).State != "Error") return 71;
+            continuous.RequestStop();
+            if (continuous.Finish(1, false).State != "Stopped") return 72;
+            var badUnlimited = new SessionOutcome(null);
+            badUnlimited.Observe("Step 2/unlimited: matching Tracker event observed (hit)");
+            if (!badUnlimited.Faulted) return 73;
+            var wrongLimit = new SessionOutcome(null);
+            wrongLimit.Observe("Step 1/64: matching Tracker event observed (hit)");
+            if (!wrongLimit.Faulted) return 74;
+            var finiteWrongLimit = new SessionOutcome(64);
+            finiteWrongLimit.Observe("Step 1/unlimited: matching Tracker event observed (hit)");
+            if (!finiteWrongLimit.Faulted) return 75;
+            settings.Write(s with { Mode = 3 });
+            if (settings.Read().Mode != 3) return 76;
+            var continuousReport = new SessionReportBuilder(DateTimeOffset.UtcNow, "Unlimited test cycle", null)
+                .Finish("Stopped", 1, continuous, false, "none");
+            if (continuousReport.Expected is not null || continuousReport.Confirmed != 128 || !continuousReport.UserStopped) return 77;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }
