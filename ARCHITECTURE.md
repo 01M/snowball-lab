@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The latest published release is listed on GitHub Releases. The 2.1 implementation is under [wasm](wasm); dev.47 passed 166 native tests, pinned packaging, native benchmark and sampled live upgrade/restart checks. Dev.48 ran on updated Sunbird; final corrected 2.1.0 build passed, user confirms it works and supplied binary hash matches. Historical JavaScript, experiments and benchmarks are separate references, not current WASM build inputs. The observer uses only the gateway grant and sends no game requests. Refresh redraws local observations.
+The current stable release is [v2.1.1](https://github.com/01M/snowball-lab/releases/tag/v2.1.1). The canonical implementation is under [wasm](wasm). Push and release CI passed 173 native tests and produced matching WASM digests. Sampled Phoenix validation was performed for 2.1.0; repeat live smoke checks for 2.1.1 were omitted by user decision. The [release evidence ledger](wasm/RELEASE_CHECKLIST.md) records exact limitations. Historical JavaScript, experiments and benchmarks are separate references, not current WASM build inputs. The observer uses only the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -30,6 +30,8 @@ Incoming gateway events
 | src/journal.rs | 1024 retained accepted events, cumulative counters, retained graphs and JSON/CSV export |
 | src/storage_codec.rs | Shared numeric encoding and checksum |
 | src/ui_state.rs | Host-independent UI recovery and navigation state |
+| src/chart_text.rs | Bounded local text chart raster |
+| src/locale.rs | English/Russian presentation and status labels |
 | src/tests.rs | Native test entry point |
 
 ## Data lifecycle
@@ -41,7 +43,7 @@ Incoming gateway events
 - Leaderboards store position scores, not identities or individual player trajectories. Player IDs are transient evidence for uniqueness and top-ten membership. Own footer rank requires caller agreement and score/membership checks. Existing saved ranks are not retroactively certified. A routed recognized bot response with malformed leaderboard rows invalidates exact personal rank evidence; accepted public snapshots remain historical. Incomplete edits that never reach the board parser remain a limitation. Scores displays a historical own-rank fallback with receipt time; only a live own response matching the latest public snapshot receives the current-table label. Windows end at the last received snapshot and use real elapsed receipt times; sparse baselines may exceed the requested interval.
 - Shop quotes are live only; observed offer history is saved separately. Catalog displays validated offer receipt UTC and effect units, not inferred prices. A verified purchase invalidates the used quote. Unknown or inconsistent data requires new stats and shop evidence.
 
-## WASM storage (2.1.0 source)
+## WASM storage (2.1.1; unchanged from 2.1.0)
 
 | Key | Scope / limit |
 | --- | --- |
@@ -68,7 +70,13 @@ The canonical build is [wasm/build.ps1](wasm/build.ps1), pinned to Sunbird 3c086
 
 Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. Dev.33 passed 138/138 native tests in 0.25 s and packed a 251,028-byte component, SHA-256 827beb3d81dff5391245c729c7d8c9929f73028ae7c05fd24727a3304bca592d. Dev.41 passed 153/153 native tests in 0.25 s; pinned SDK build verified 12 source files plus Cargo.toml, but WASM compilation failed with E0308 (Diagnostics returned Result<(), String> from content()). Dev.42 passed 153/153 native tests in 0.24 s and packed a 281034-byte WASM component without warnings per supplied build log. All principal screens were reviewed visually. Dev.43 was visually checked; its exact test log was not supplied. Dev.47 passed 166 native tests and clean packing, native benchmark and normal restart; dev.48 host screenshots show zero UI errors. Final 2.1.0 build passed after chart-handler correction and user confirms it works; exact artifact digest verified. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
 
+## Normal command refusals (2.1.1)
+
+Five newly recognized no-op responses pass through the existing personal identity, message ordering and deduplication gates. Self and bot target refusals preserve verified state. Full inventory and maxed upgrade responses require matching local facts; insufficient coins requires consistent arithmetic and balance, an unmaxed upgrade and matching offer price if a compatible shop quote is present. Contradictions mark state stale. No new journal record types, storage keys, schema versions, freshness increments, or model changes are introduced. Unknown responses remain conservative.
+
 ## UI Polish 2.0 (dev.35 onward)
+
+> Historical development notes. The pending items and intermediate defaults below describe their named dev builds, not the current release. Current policy is documented above.
 
 Actual dev.33 screenshots motivated a second visual pass, separate from the dev.34 animation probe. Overview uses two figure columns and two indicator columns: each indicator owns its label, number, bar and context. Accuracy uses fractional fill (tenths of a percentage point; no bar for no throws). A single accepted-snapshot age replaces duplicated technical lines; detailed accepted receipt and verified stats timestamps remain in Diagnostics, including age caveat. Stale and historical warnings remain explicit. No data, exports, grants, or game rules changed. Chart, Session, Economy, Diagnostics and localization polish remain planned; no claim that new layout was tested.
 
@@ -100,6 +108,3 @@ Remove duplicate version banner from every screen and use small gaps in wrapping
 
 Secondary navigation is created as a sibling before the scroll host using Node.insert(child,before), and replaced alongside each body; failed body construction removes obsolete secondary actions. This does not guarantee sticky controls in a short outer modal. Same account/epoch guards remain. Journal totals merge only when cumulative and retained event counts match; empty current review stays compact, archive unchanged. Four-column metric layouts, fractional rank bars, precise window durations, per-event colors and within-page segment separators, single catalog table, model baseline ending balance delta, and separate catalog/rank storage counts. No model or storage/export changes. Remaining: verify layout and clipping; archive activity filter, richer distribution charts, and full localization/diagnostic details polish deferred until actual host review. No animation merge.
 
-### 2.1.1 normal command refusals
-
-Five newly recognized no-op responses pass through the existing personal identity, message ordering and deduplication gates. Self and bot target refusals preserve verified state. Full inventory and maxed upgrade responses require matching local facts; insufficient coins requires consistent arithmetic and balance, an unmaxed upgrade and matching offer price if a compatible shop quote is present. Contradictions mark state stale. No new journal record types, storage keys, schema versions, freshness increments, or model changes are introduced. Unknown responses remain conservative.

@@ -1,5 +1,7 @@
 # Chart rendering investigation (dev.36)
 
+Historical renderer investigation at the pinned SDK revision. Intermediate dev defaults below are retained for evidence; the final chart policy at the end remains unchanged in 2.1.1. For current behavior see [architecture](../ARCHITECTURE.md).
+
 Pinned Sunbird: 3c0869fec4353e1dd46355c78f9b515c9eb0ffda.
 
 ## What the actual host exposes

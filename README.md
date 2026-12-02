@@ -15,7 +15,7 @@ Your snowball stats, leaderboard trends and upgrade strategies — right inside 
 ![Built with Rust](https://img.shields.io/badge/Rust-WebAssembly-30363d?logo=rust)
 ![Languages](https://img.shields.io/badge/languages-EN%20%2F%20RU-6baed6)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6baed6)](LICENSE)
-[![Release asset downloads](https://img.shields.io/github/downloads/01M/snowball-lab/total?label=release%20downloads&color=6baed6)](https://github.com/01M/snowball-lab/releases)
+[![WASM release downloads](https://img.shields.io/github/downloads/01M/snowball-lab/total/snowball-lab.wasm?label=WASM%20downloads&color=6baed6)](https://github.com/01M/snowball-lab/releases)
 
 </div>
 
@@ -101,8 +101,10 @@ Want to explore the source, build the plugin yourself or understand how its numb
 - [Game mechanics and observations](GAME_MECHANICS.md)
 - [Architecture](ARCHITECTURE.md)
 - [Full development changelog](CHANGELOG.md)
+- [Roadmap and deferred work](wasm/ROADMAP.md)
+- [Historical experiments](experiments/README.md)
 
-The original [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available as a separate legacy implementation.
+The historical, unmaintained [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available as a separate legacy implementation.
 
 ## License
 

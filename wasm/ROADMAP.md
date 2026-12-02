@@ -1,19 +1,34 @@
-# Snowball Lab — 2.1.0 master roadmap
+# Snowball Lab — roadmap and deferred work
 
-Approved development direction, 2026-12-02. Baseline code: dev.43, db1ff2b8be5e9be3cb33218c4cc0dda3d1aab61a. SDK pin: 3c0869fec4353e1dd46355c78f9b515c9eb0ffda. Stable v2.1.0 was published on 2026-12-02; v2.0.0 remains available as a historical release.
+**Status (2026-12-02): v2.1.1 released; no active release-development milestone.** The 2.1.0 milestone and its 2.1.1 reliability follow-up are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
 
-This is the implementation backlog; [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) remains the evidence ledger and release gate. Historical checkmarks apply only to the versions identified there. New features are proposals subject to feasibility, correctness and measured cost; explicitly document deferrals. Keep main observer-only and separate from automation experiments. Never delete existing history to pass a test, claim disk confirmation from a queued write, fabricate observations, or publish a stable release without explicit approval.
+## Delivered in the 2.1 series
 
-## Current release scope (simplified, user-approved)
+- Expanded retention, v3 journal compatibility, cumulative statistics and conservative initial-write protection.
+- Three leaderboard categories, practical filters, observed rank summaries, chart modes, retained exports, offline economy simulation and compact bilingual UI.
+- 2.1.1: normal command refusals recognized without invalidating consistent state. No storage schema change.
+- CI, draft creation, manual publication and automatic stable URL distribution verified end to end; release-specific license/source notice bundle published.
 
-The detailed sections below remain a technical reference, not a mandatory list of release features. Work in five cohesive blocks; avoid documentation-only micro-iterations.
-1. Storage: expand journal/archive, preserve current data, test compatibility and cost.
-2. Analytics: dev.45 source adds practical filters/rank summary/model explanation; synthetic JS sensitivity check complete, native/host validation pending. Keep more ambitious model features optional.
-3. UI: dev.46 source implements targeted screenshot-driven polish, direct chart modes, compact summaries and diagnostics; native/host verification pending. Defer speculative renderer, full animation and further features.
-4. Validation: dev.47 native/build/benchmark, normal upgrade/restart, sampled filters and RU Overview passed. Dev.48 Text charts and first-page pagination confirmed on updated host. Dev.49 restores Wide SVG Trends and separates chart choices on user feedback; final corrected build passed and user confirmed it works. Remaining rare-state checks are documented, not claimed passed.
-5. Release: final 2.1.0 source and documentation prepared; native suite and corrected WASM build passed, user confirms final version works; public release notes agreed and binary digest independently verified. Publication verified: v2.1.0 is the latest stable release, with both assets and matching digests. Development of 2.1.0 is closed. Detailed deferred features and historical evidence are not new release requirements.
+Native CI passed 173/173 for 2.1.1. The preceding 2.1.0 had sampled Phoenix upgrade/restart and UI validation. Repeated host smoke checks for the narrow 2.1.1 patch were deliberately omitted, not passed.
 
-Defer multi-level economy, optional optimization objectives/horizons, ambitious animation/renderer work and broad refactors unless cheap and demonstrably useful. Retain the release evidence gates. Existing data and observer-only scope are non-negotiable.
+## Deferred / optional (not an approved next release)
+
+| Area | Remaining work if justified |
+| --- | --- |
+| Reliability | Targeted real-host verification of rare response/edit/account transitions; measure host storage capacity and durability without destructive testing. |
+| Analytics | Archive activity filters only with explicit unknown-history semantics; richer rank and uncertainty views when useful. |
+| Economy | Alternative objectives, horizons, payback and multi-level plans only with validated prices and bounded computation; further seed sensitivity if relevant. |
+| UI / localization | Narrow/short-window checks, full bilingual coverage, accessible layouts; animations or new rendering only with measured host benefit. |
+| Performance | Controlled Phoenix memory/redraw/soak measurements; defer broad refactors until evidence supports them. |
+| Release tooling | Verify title/body separation on the next real draft; repeat dependency review for each release, generate matching notices and preserve exact artifact identity. |
+
+No new feature or version is scheduled by this document. Prioritize observed problems and user-approved work. Maintain storage compatibility and observer-only scope; do not delete existing data, fabricate evidence, treat queued writes as durable or publish without explicit approval.
+
+## Historical 2.1.0 planning record (dev.43)
+
+The original detailed checklist is preserved below for provenance. Its checkboxes, pending labels and gates reflect the planning snapshot, not today's remaining tasks or current release blockers. For completed work and version-specific evidence consult the release checklist and changelog. Do not mark an unverified historical test passed merely because a later release shipped.
+
+Baseline code db1ff2b8be5e9be3cb33218c4cc0dda3d1aab61a, SDK pin 3c0869fec4353e1dd46355c78f9b515c9eb0ffda.
 
 ## 0. Baseline and evidence
 - [x] 0.1 Verify remote main, version and pinned SDK declaration. Local Windows checkout not inspected.
@@ -152,7 +167,7 @@ Gate: release checklist evidence updated, unresolved limitations documented.
 - [ ] 11.6 Build release candidate.
 - [ ] 11.7 Final Phoenix validation and explicit accepted deferrals.
 - [ ] 11.8 Publish only after explicit user approval.
-Gate: no unresolved blockers, approved release; stable v2.0.0 remains unchanged until then.
+Historical gate at the dev.43 planning stage: no unresolved blockers, approved release; v2.0.0 remained stable at that time.
 
 ## Working method
 One coherent block at a time: inspect -> research -> implement -> tests -> self-review -> fix -> commit -> update evidence -> targeted build/host validation. Do not equate implementation with test completion. Recheck main before each change, keep automation branch and user-local files untouched. Do not accumulate many unverified builds.

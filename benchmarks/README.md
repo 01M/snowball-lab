@@ -1,5 +1,7 @@
 # RC 1 benchmark protocol
 
+Historical RC 1 protocol, not the current stable benchmark. For the current native harness and its limitations see [WASM build guide](../wasm/README.md#native-performance-harness) and [performance protocol](../wasm/PERFORMANCE.md). Do not install an old RC over current history.
+
 These are isolated reproducible synthetic benchmarks, not measurements of the live game or of Phoenix. The native Rust candidate and Node/V8 JS reference run the same fixed offline model fixture (65 candidates, three scenarios, identical seeds and parity assertions) and the same 2,000-event collection/throw sequence. The event benchmark scopes differ: JS constructs messages and routes them through the mocked gateway, Rust parses response text and applies the tracker; do not treat their ratio as a runtime comparison. Both exclude host storage and native rendering. Five warmups precede each measurement. Each event timing covers a whole batch; dividing by 2,000 gives an average per event, not an individual-event percentile. The model timing includes all 65 sequences and validation runs, not cache hits.
 
 ## Run on Windows
