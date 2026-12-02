@@ -5,7 +5,8 @@
 - Promote verified RC 1 to canonical wasm/ source.
 - Adopt the stable plugin identity snowball-lab and output snowball-lab.wasm. Start with separate storage; retain previous archives without migration. Preserve archive formats, UI and model behavior.
 - Compile two test-only helpers only in tests; add a regression covering shop quote deduplication and display helpers.
-- Component build, installation and Phoenix smoke check reported passed on Windows. The final suite contains 39 tests; its console result has not been recorded. Binary publication remains pending.
+- All 39 tests passed on Windows (0.03 s); component built without warnings and Phoenix smoke check reported passed.
+- Published v2.0.0 on GitHub Releases with the 121,775-byte WASM component and SHA-256 checksum.
 
 ## 2.0.0-rc.1 — Candidate
 

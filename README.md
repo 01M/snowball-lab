@@ -6,14 +6,16 @@ Local personal Snowball statistics observer for Sunbird / Discord Phoenix. Nativ
 
 | Implementation | Version | Status |
 | --- | --- | --- |
-| Rust / WebAssembly | 2.0.0 | Stable version; component built and Phoenix smoke check passed (user report). Release asset pending. |
+| Rust / WebAssembly | 2.0.0 | Stable release; 39/39 tests passed, component built and Phoenix smoke check passed (user report). |
 | JavaScript / QuickJS | 1.2.1 | Existing observer and comparison baseline; native panel and storage verified in Phoenix. |
 
 The WASM build provides five native screens: **Overview**, **Leaderboard**, **Session**, **Economy**, and **Diagnostics**. Refresh redraws local observations. Leaderboard history and personal archives are stored separately. Historical values remain distinct from fresh statistics.
 
 ## Install WASM (Windows)
 
-Published binaries, once available, are listed under [GitHub Releases](https://github.com/01M/snowball-lab/releases). Until the 2.0.0 asset is published, build from source using the following instructions.
+Download [snowball-lab.wasm](https://github.com/01M/snowball-lab/releases/download/v2.0.0/snowball-lab.wasm) from [v2.0.0](https://github.com/01M/snowball-lab/releases/tag/v2.0.0). The [SHA-256 checksum](https://github.com/01M/snowball-lab/releases/download/v2.0.0/SHA256SUMS.txt) is included in the release. Disable earlier observers and install the component through the Sunbird local plugin installer. No compiler is required for the released binary.
+
+### Build from source (optional)
 
 Prerequisites: PowerShell 7, Git, Rust via rustup, Windows Rust linker (MSVC Build Tools where required), and Binaryen's wasm-opt on PATH. The build script pins Sunbird SDK revision 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20.
 
@@ -81,7 +83,7 @@ The Rust tests cover the parser, archive, leaderboard and economy, including num
 | [Beta 3](experiments/wasm-beta3/README.md) | Leaderboard and history | User reported checklist passed |
 | [Beta 4](experiments/wasm-beta4/README.md) | Economy and Monte Carlo | 37/37 core tests passed; Economy screen verified |
 | [RC 1](experiments/wasm-rc1/README.md) | Lightweight UI snapshot and reproducible benchmarks | 38/38 tests, build and user integration checklist passed |
-| [2.0.0](wasm/README.md) | Stable version | Build and smoke check reported passed; final 39-test console result not recorded |
+| [2.0.0](wasm/README.md) | Stable version | 39/39 tests passed; built, smoke-tested and published |
 
 More: [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Game mechanics](GAME_MECHANICS.md).
 
