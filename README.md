@@ -1,6 +1,8 @@
 <div align="center">
 
-# ❄️ Snowball Lab
+<img src="assets/snowball-mark.svg" width="96" height="96" alt="Snowball Lab logo">
+
+# Snowball Lab
 
 **More history. Deeper insights. A better way to play.**
 
