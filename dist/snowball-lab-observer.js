@@ -1,11 +1,11 @@
 // @description Local personal Snowball statistics observer with native panel; no command execution
-// @version 0.7.0
+// @version 0.8.0
 // @author Snowball Lab
 // @permissions gateway
 (() => {
   'use strict';
   const bot='1572007031743713323', channel='1575194420809048094';
-  const prefix='[Snowball Observer v0.7.0] ';
+  const prefix='[Snowball Observer v0.8.0] ';
   const names=['Bigger Pockets','Snow Shovel','Aim Training','Warm Mittens'];
   const seen=new Map();
   let self=null, state=null, shop=null, latestId=null, stale=false;
@@ -176,6 +176,99 @@
     lines.push('Single hypothetical upfront purchase. No future levels assumed.');
     return lines;
   }
+
+  // Offline finite-horizon comparison only. No live timers or command execution.
+  // Each observed offer can be purchased at most once; no unknown future levels.
+  function offlineRng(seed){
+    let x=seed>>>0;
+    return ()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296;};
+  }
+  function offlineOrders(offers){
+    const out=[[]];
+    function visit(prefix,remaining){
+      for(let i=0;i<remaining.length;i++){
+        const next=prefix.concat(remaining[i]);
+        out.push(next);visit(next,remaining.filter((_,j)=>i!==j));
+      }
+    }
+    visit([],offers);return out;
+  }
+  function offlineTrial(base,start,sequence,horizon,throwInterval,gap,seed){
+    const p={...base}, random=offlineRng(seed);
+    let time=0, balls=start.snowballs, coins=start.coins, collectAt=0, throwAt=0;
+    let hits=0, misses=0, earned=0, spent=0, gathered=0, purchases=0, collects=0;
+    while(time<horizon){
+      const offer=sequence[purchases];
+      if(offer&&coins>=offer.cost){
+        coins-=offer.cost;spent+=offer.cost;p[offer.key]=offer.value;
+        purchases++;time+=gap;continue;
+      }
+      const c=balls<p.capacity?Math.max(time,collectAt):Infinity;
+      const t=balls>0?Math.max(time,throwAt):Infinity;
+      const at=Math.min(c,t);
+      if(at>=horizon)break;
+      if(t<=c){
+        balls--;
+        const hit=random()<p.chance/100;
+        const reward=hit?10:3;
+        if(hit)hits++;else misses++;
+        coins+=reward;earned+=reward;throwAt=at+throwInterval;
+      }else{
+        const add=Math.min(p.scoop,p.capacity-balls);
+        balls+=add;gathered+=add;collects++;collectAt=at+p.cooldown;
+      }
+      time=at+gap;
+    }
+    return {hits,misses,earned,spent,coins,balls,gathered,purchases,collects,capacity:p.capacity};
+  }
+  function offlineSamples(base,s,sequence,seconds,interval,gap,count,offset){
+    const trials=[];
+    for(let i=0;i<count;i++){
+      const seed=Math.imul(offset+i+1,2654435761)>>>0;
+      trials.push(offlineTrial(base,s,sequence,seconds,interval,gap,seed));
+    }
+    const avg=key=>trials.reduce((sum,t)=>sum+t[key],0)/count;
+    const hits=trials.map(t=>t.hits).sort((a,b)=>a-b);
+    return {hits:avg('hits'),coins:avg('coins'),purchases:avg('purchases'),
+      p10:hits[Math.floor(.1*(count-1))],p90:hits[Math.floor(.9*(count-1))],
+      completed:trials.filter(t=>t.purchases===sequence.length).length/count};
+  }
+  function offlineMulti(s,sh){
+    const m=modelInputs(s,sh);if(!m)return null;
+    const sequences=offlineOrders(m.offers), seconds=3600,gap=2,screen=16,validation=64;
+    const rows=[5,10,15].map(interval=>{
+      // Paired random streams across fixed hypothetical sequences.
+      const ranked=sequences.map(sequence=>({sequence,
+        score:offlineSamples(m.base,s,sequence,seconds,interval,gap,screen,0)}));
+      ranked.sort((a,b)=>b.score.hits-a.score.hits||b.score.coins-a.score.coins||a.sequence.length-b.sequence.length);
+      const winner=ranked[0].sequence;
+      // Separate seeds for validation; no re-selection on validation outcomes.
+      const baseline=offlineSamples(m.base,s,[],seconds,interval,gap,validation,100000);
+      const result=offlineSamples(m.base,s,winner,seconds,interval,gap,validation,100000);
+      return {interval,sequence:winner.map(o=>o.name),baseline,result};
+    });
+    return {rows,seconds,gap,screen,validation,sequenceCount:sequences.length};
+  }
+  let offlineCache=null;
+  function offlineMultiText(s,sh){
+    const key=JSON.stringify([s.snowballs,s.coins,s.capacity,s.chance,s.cooldown,s.upgrades,sh.items]);
+    if(!offlineCache||offlineCache.key!==key)offlineCache={key,value:offlineMulti(s,sh)};
+    const m=offlineCache.value;
+    if(!m)return [];
+    const lines=['','OFFLINE MULTI-STEP — 1h hypothetical manual play',
+      m.sequenceCount+' sequences; '+m.screen+' screening / '+m.validation+' independent validation runs.',
+      'Only current shop offers, once each. Purchases consume one action gap.',
+      'New cooldown applies to the next collection; existing deadline unchanged (assumed).'];
+    for(const row of m.rows){
+      const r=row.result,b=row.baseline;
+      lines.push(row.interval+'s assumed throw cooldown: '+(row.sequence.join(' → ')||'No purchases'),
+        '  Mean hits '+r.hits.toFixed(1)+' vs '+b.hits.toFixed(1)+' baseline; P10–P90 '+r.p10+'–'+r.p90,
+        '  Mean ending coins '+r.coins.toFixed(1)+'; sequence completed '+Math.round(r.completed*100)+'%');
+    }
+    lines.push('Screen-selected scenarios, not a proven optimal strategy. Random hits assumed independent.');
+    return lines;
+  }
+
   // Native, local snapshot viewer. Never invokes a Discord command.
   let viewerOpen=false;
   function panelText(){
@@ -192,7 +285,7 @@
     for(const n of names){const u=state.upgrades[n];let line=`${n}: ${u.level}/${u.max}`;
       if(!stale && shop && shop.items[n].level===u.level){const item=shop.items[n];if(item.cost!==null)line+=` | Next: ${item.next} — ${item.cost} coins`;} rows.push(line);}
     if(!shop||stale)rows.push('', 'Shop snapshot unavailable or stale.');
-    else rows.push(...economyText(state,shop));
+    else {rows.push(...economyText(state,shop));rows.push(...offlineMultiText(state,shop));}
     rows.push('', storageFailed?'Local storage error — snapshot not saved.':storageAvailable?'Last valid statistics saved locally.':'Local storage unavailable; session only.','Local snapshot at opening. Reopen to see newer observations.');
     return rows.join('\n');
   }
