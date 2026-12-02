@@ -193,7 +193,7 @@ pub fn parse_content(command:&str,body:&str)->Response {
     let s=plain(body);let s=s.trim();
     match command {
         "collect"=>collect(s).unwrap_or_else(|| if s.to_ascii_lowercase().contains("hands are still frozen"){Response::Cooldown}else{Response::Invalid("unrecognized collect")}),
-        "throw"=>throw_result(s).unwrap_or_else(|| if s.to_ascii_lowercase().contains("still winding up"){Response::Cooldown}else if s.to_ascii_lowercase().contains("out of snowballs"){Response::Empty}else if matches!(s.replace('*',"").trim_end_matches(['⛄','☃']).trim_end(),"You could throw a snowball at yourself, but that’s just sad."|"You could throw a snowball at yourself, but that's just sad."){Response::Invalid("self target refused; refresh stats")}else{Response::Invalid("unrecognized throw")}),
+        "throw"=>throw_result(s).unwrap_or_else(|| if s.to_ascii_lowercase().contains("still winding up"){Response::Cooldown}else if s.to_ascii_lowercase().contains("out of snowballs"){Response::Empty}else if matches!(s.replace('*',"").trim_end_matches(['⛄','☃']).trim_end(),"You could throw a snowball at yourself, but that’s just sad."|"You could throw a snowball at yourself, but that's just sad."){Response::Invalid("self target refused; refresh stats")}else if matches!(s.replace('*',"").trim_end_matches('🤖').trim_end(),"Bots are immune to snowballs."){Response::Invalid("bot target refused; refresh stats")}else{Response::Invalid("unrecognized throw")}),
         "upgrade"=>purchase(s).map(Response::Purchase).unwrap_or(Response::Invalid("unknown purchase or shop response; refresh stats")),
         _=>Response::Invalid("unsupported command"),
     }
@@ -378,6 +378,22 @@ mod tests {
     }
     #[test]fn duplicates_and_edits(){let mut t=seeded();let r=Response::Throw{hit:true,reward:10,left:1};t.apply(2,2,r.clone());t.apply(2,2,r);assert_eq!(t.state.as_ref().unwrap().coins,264);assert_eq!(t.duplicates,1);t.apply(2,2,Response::Cooldown);assert!(t.stale.is_some());}
     #[test]fn mismatch_recovery(){let mut t=seeded();t.apply(2,2,Response::Throw{hit:true,reward:3,left:1});assert_eq!(t.state.as_ref().unwrap().coins,254);assert!(t.stale.is_some());t.apply(3,3,Response::Stats(parse_stats(&fields()).unwrap()));assert!(t.stale.is_none());assert_eq!(t.reconciliation,"recovered from stale");}
+    #[test]fn bot_target_refusal_is_not_success(){
+        for text in ["Bots are immune to snowballs. 🤖","Bots are immune to snowballs.","**Bots are immune to snowballs.** 🤖\u{fe0f}"]{
+            let mut t=seeded();
+            let before=t.state.clone();
+            let accepted=t.accepted;
+            let rejected=t.rejected;
+            let r=parse_content("throw",text);
+            assert_eq!(r,Response::Invalid("bot target refused; refresh stats"));
+            assert_eq!(t.apply(2,2,r),"bot target refused; refresh stats");
+            assert_eq!(t.state,before);
+            assert_eq!(t.accepted,accepted);
+            assert_eq!(t.rejected,rejected+1);
+            assert!(t.stale.is_some());
+        }
+        assert_eq!(parse_content("throw","Bots are immune to snowballs. Extra text"),Response::Invalid("unrecognized throw"));
+    }
     #[test]fn self_target_refusal_is_not_success(){let mut t=seeded();let before=t.state.clone();let r=parse_content("throw","You could throw a snowball at yourself, but that’s just sad. ☃️");assert_eq!(r,Response::Invalid("self target refused; refresh stats"));assert_eq!(parse_content("throw","You *could* throw a snowball at yourself, but *that\u{2019}s just sad.* ☃️"),r);assert_eq!(t.apply(2,2,r),"self target refused; refresh stats");assert_eq!(t.state,before);assert!(t.stale.is_some());}
     #[test]fn malformed(){assert!(matches!(parse_content("throw","# 🎯 HIT!\n-# +10 🪙 coins / 4 snowballs left"),Response::Invalid(_)));assert!(matches!(parse_content("collect","unknown"),Response::Invalid(_)));}
     #[test]fn bounded(){let mut t=seeded();for i in 2..=4096{t.apply(i,i,Response::Shop);}assert_eq!(t.seen_len(),4096);t.apply(4097,4097,Response::Shop);assert!(t.stale.is_some());t.apply(4098,4098,Response::Stats(parse_stats(&fields()).unwrap()));assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());t.apply(2,2,Response::Shop);assert_eq!(t.seen_len(),1);}

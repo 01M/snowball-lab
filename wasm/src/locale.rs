@@ -27,6 +27,7 @@ pub fn text(language:Language,value:&str)->&str{
         "Bridge stopped: delivery unknown"=>"Диагностика остановлена: доставка неизвестна",
         "Bridge stopped: drain limit reached"=>"Диагностика остановлена: предел обработки очереди",
         "Refresh redraws connection status. An idle stream is not proof of connectivity."=>"Refresh обновляет статус. Отсутствие событий не подтверждает связь.",
+        "bot target refused; refresh stats"=>"Бросок в бота отклонён; обновите /stats",
         "self target refused; refresh stats"=>"Бросок в себя отклонён; обновите /stats",
         "Companion bridge (experimental)"=>"Связь с Companion (эксперимент)",
         "Manual local diagnostic snapshot only. No commands are sent."=>"Только ручная отправка локального диагностического снимка. Команды не отправляются.",

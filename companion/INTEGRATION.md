@@ -56,3 +56,10 @@ and bounded dynamic selection within an approved test picker, with exact final d
 No new bridge endpoint or WASM change. No account-ID proof; manual
 selection fallback. Main advanced independently after auto.8; no merge
 is performed in this native-only iteration.
+
+## 0.8.2
+The exact bot-target refusal has its own Tracker diagnostic reason and
+uses the existing v2 rejected result. Native read-only member metadata
+inspection is available. Dynamic target submission is disabled until
+identity and bot classification can be verified; fixed human test
+participants remain supported. No new Discord permissions.

@@ -1,17 +1,21 @@
 <div align="center">
 
-# ❄️ Snowball Lab
+<img src="assets/snowball-mark.svg" width="96" height="96" alt="Snowball Lab logo">
+
+# Snowball Lab
 
 **More history. Deeper insights. A better way to play.**
 
 Your snowball stats, leaderboard trends and upgrade strategies — right inside Discord Phoenix.
 
-[**Install via URL**](#option-1-install-via-url-recommended) · [Download WASM](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) · [What's new](https://github.com/01M/snowball-lab/releases/latest) · [Report an issue](https://github.com/01M/snowball-lab/issues)
+[**Install via URL**](#option-1-install-via-url-recommended) · [Download WASM](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) · [What's new](https://github.com/01M/snowball-lab/releases/latest) · [Report an issue](https://github.com/01M/snowball-lab/issues/new/choose)
 
 ![Release](https://img.shields.io/github/v/release/01M/snowball-lab?color=6baed6)
 [![CI](https://github.com/01M/snowball-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/01M/snowball-lab/actions/workflows/ci.yml)
 ![Built with Rust](https://img.shields.io/badge/Rust-WebAssembly-30363d?logo=rust)
 ![Languages](https://img.shields.io/badge/languages-EN%20%2F%20RU-6baed6)
+[![License: MIT](https://img.shields.io/badge/license-MIT-6baed6)](LICENSE)
+[![Release asset downloads](https://img.shields.io/github/downloads/01M/snowball-lab/total?label=release%20downloads&color=6baed6)](https://github.com/01M/snowball-lab/releases)
 
 </div>
 
@@ -29,11 +33,11 @@ Whether you're casually collecting snowballs or chasing the leaderboard, Snowbal
 
 | Screen | Explore |
 | :--- | :--- |
-| 🎯 **Overview** | Inventory, coins, hits, accuracy, upgrade levels and their current effects. |
-| 🏆 **Leaderboard** | Hits, Coins and Pelted rankings, historical trends, time windows and personal rank history. |
-| 📊 **Session** | Saved segments, an event journal, balance charts, earnings, spending and accuracy analysis. |
-| 🛒 **Economy** | Current shop offers, upgrade comparisons, offline simulations, timing controls and a saved price catalog. |
-| 🔍 **Diagnostics** | Observation freshness, storage usage, redacted diagnostic export and plugin settings. |
+| **🎯&nbsp;Overview** | Inventory, coins, hits, accuracy, upgrade levels and their current effects. |
+| **🏆&nbsp;Leaderboard** | Hits, Coins and Pelted rankings, historical trends, time windows and personal rank history. |
+| **📊&nbsp;Session** | Saved segments, an event journal, balance charts, earnings, spending and accuracy analysis. |
+| **🛒&nbsp;Economy** | Current shop offers, upgrade comparisons, offline simulations, timing controls and a saved price catalog. |
+| **🔍&nbsp;Diagnostics** | Observation freshness, storage usage, redacted diagnostic export and plugin settings. |
 
 **Keep your progress.** Save up to 1,024 journal events, 256 session segments and 2,048 leaderboard snapshots per category. Cumulative journal statistics remain available as older entries are evicted. Export your retained events as JSON or CSV.
 
@@ -99,6 +103,10 @@ Want to explore the source, build the plugin yourself or understand how its numb
 - [Full development changelog](CHANGELOG.md)
 
 The original [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available as a separate legacy implementation.
+
+## License
+
+Original Snowball Lab source is available under the [MIT License](LICENSE). The Sunbird SDK is licensed under EUPL-1.2; third-party components retain their applicable licenses. See [Third-party notices](THIRD_PARTY_NOTICES.md) for scope and upstream source information.
 
 Snowball Lab is an independent community project, not an official Discord or Snowsgiving application.
 

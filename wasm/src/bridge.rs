@@ -75,6 +75,8 @@ pub fn classify(command:Command,parsed:ResultCode,outcome:&str)->Option<(Command
         "shop observed; not imported"=>ResultCode::Shop,
         "waiting for fresh stats"=>ResultCode::Unverified,
         "self target refused; refresh stats" if command==Command::Throw=>ResultCode::SelfTarget,
+        // Keep v2 compatible: known bot refusal is a rejection, never a miss.
+        "bot target refused; refresh stats" if command==Command::Throw=>ResultCode::Rejected,
         _=>ResultCode::Rejected,
     };
     Some((command,result))
@@ -112,6 +114,7 @@ mod tests{
         assert_eq!(classify(Command::Throw,ResultCode::Hit,"throw inventory or reward mismatch"),Some((Command::Throw,ResultCode::Rejected)));
         assert_eq!(classify(Command::Throw,ResultCode::Miss,"event accepted"),Some((Command::Throw,ResultCode::Miss)));
         assert_eq!(classify(Command::Throw,ResultCode::None,"self target refused; refresh stats"),Some((Command::Throw,ResultCode::SelfTarget)));
+        assert_eq!(classify(Command::Throw,ResultCode::None,"bot target refused; refresh stats"),Some((Command::Throw,ResultCode::Rejected)));
         assert_eq!(classify(Command::Collect,ResultCode::Collected,"duplicate"),Some((Command::Collect,ResultCode::Duplicate)));
         assert_eq!(classify(Command::Collect,ResultCode::Collected,"ignored old response"),None);
     }

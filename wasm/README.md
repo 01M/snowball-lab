@@ -106,7 +106,7 @@ The first workflow execution must be verified before relying on CI or future pub
 
 ## Experimental branch: Companion diagnostics
 
-The experimental WASM build 2.1.1-dev.2.auto.7 is based on stable 2.1.0.
+The experimental WASM build 2.1.1-dev.3.auto.9 is based on stable 2.1.0.
 Stable installation URLs and release artifacts still refer to the stable
 release. Use paired Companion 0.7.0. This branch adds an explicit HTTP
 grant and an opt-in local diagnostic stream (protocol v2).
@@ -115,3 +115,6 @@ Start and stop the stream from Diagnostics > Status. No command dispatch,
 no periodic heartbeat and no automatic restart. The receiver is bounded
 to one 30-minute session; restart it with a fresh key after a failure.
 See [Companion documentation](../companion/README.md).
+
+The bot-immunity refusal is recognized separately in Tracker diagnostics,
+but encoded as rejected in protocol v2 for backward compatibility.

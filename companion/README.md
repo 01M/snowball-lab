@@ -176,3 +176,20 @@ UIA accessible names can be composite or stale; this is not account-ID
 verification. Dynamic selection is untested with the real provider.
 No automatic action on a manually changed target in dynamic mode.
 Existing protocol v2 and installed WASM remain compatible.
+
+### Companion 0.8.2: bot refusal and member metadata
+
+Snowball Lab 2.1.1-dev.3.auto.9 recognizes the exact "Bots are immune to
+snowballs." response as a rejection and marks inventory stale pending
+fresh stats. Protocol v2 intentionally sends the existing rejected
+result, not a new token that would break older strict decoders.
+The automatic dynamic target mode is disabled pending reliable identity
+and bot-type verification; absence of a bot marker in UIA is not proof
+of a human. The fixed, manually verified human test target remains available.
+
+For read-only inspection (no simulated input or submission), run
+`snowball-companion.exe --seconds 60 --inspect-member-metadata`,
+focus the authorized test channel and manually open the /throw target
+picker. The probe reports whether type/status/help metadata is populated.
+Add --show-draft only if you explicitly want local accessible labels and
+metadata printed; redact participant information before sharing.

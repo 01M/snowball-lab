@@ -8,7 +8,7 @@ Add-Type -AssemblyName System.Drawing
 $exe = Join-Path $PSScriptRoot 'snowball-companion.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Place launcher.ps1 next to snowball-companion.exe.' }
 $form = [Windows.Forms.Form]::new()
-$form.Text = 'Snowball Companion 0.8.1'
+$form.Text = 'Snowball Companion 0.8.2'
 $form.ClientSize = [Drawing.Size]::new(700, 660)
 $form.MinimumSize = [Drawing.Size]::new(720, 700)
 $form.StartPosition = 'CenterScreen'
@@ -56,14 +56,14 @@ Add-Field 3 'Actions (1–8)' $plan
 $own=New-Text ''
 Add-Field 4 'Own display name' $own
 $target=New-Text ''
-Add-Field 5 'Target (optional)' $target
+Add-Field 5 'Test target (human)' $target
 $gap=[Windows.Forms.NumericUpDown]::new()
 $gap.Minimum=1
 $gap.Maximum=60
 $gap.Value=5
 Add-Field 6 'Gap (seconds)' $gap
 $consent=[Windows.Forms.CheckBox]::new()
-$consent.Text='Authorized test only; all selectable participants are approved.'
+$consent.Text='Authorized test only; verify the selected participant is human.'
 $consent.Dock='Fill'
 $layout.Controls.Add($consent,0,7)
 $layout.SetColumnSpan($consent,2)
@@ -116,7 +116,7 @@ $start.Add_Click({
         if($mode.SelectedIndex -eq 1) {
             if(-not $consent.Checked){throw 'Confirm authorized testing first.'}
             $argv=@('--run-plan',$plan.Text,'--allow-submit','--capture-composer','--confirm-target','--self-display',$own.Text,'--target-display',$target.Text,'--gap-seconds',[string]$gap.Value)
-            if([string]::IsNullOrWhiteSpace($target.Text)){ $argv+= '--dynamic-test-target' }
+            if(($plan.Text -split ',') -contains 'throw' -and [string]::IsNullOrWhiteSpace($target.Text)){throw 'Specify a verified human test participant; automatic bot detection is not available.'}
         }
         $info=[Diagnostics.ProcessStartInfo]::new()
         $info.FileName=$exe

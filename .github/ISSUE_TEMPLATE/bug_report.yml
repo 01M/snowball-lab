@@ -1,0 +1,77 @@
+name: Bug report
+description: Report a problem with Snowball Lab
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Snowball Lab! English and Russian reports are welcome.
+        Please check existing issues first. This tracker is public: never include account or message IDs, tokens, private messages, raw gateway logs, or plugin storage files.
+  - type: input
+    id: version
+    attributes:
+      label: Snowball Lab version
+      placeholder: "e.g. 2.1.0"
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Discord Phoenix / Sunbird version
+      description: Include the client and Sunbird build if available.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Other / not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Installation / update
+        - Overview
+        - Leaderboard
+        - Session / Event Journal
+        - Economy
+        - Diagnostics / Settings
+        - Quick Actions
+        - Storage / history
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Describe the problem and how often it occurs.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Mention relevant game commands, chart mode, and whether the issue persists after a normal restart, if known. Do not delete your history to reproduce a bug.
+      placeholder: |
+        1. Open ...
+        2. ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots or redacted diagnostics (optional)
+      description: Review and remove personal information before sharing screenshots, error messages, or the redacted export from Diagnostics.

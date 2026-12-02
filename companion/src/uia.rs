@@ -102,6 +102,43 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
     }
 }
 
+/// Read-only inspection of visible member picker metadata. A missing bot
+/// marker is not evidence that a row represents a human account.
+fn inspect_member_metadata(automation:&IUIAutomation,root:&IUIAutomationElement,show_labels:bool)->Result<bool>{
+    unsafe{
+        let items=root.FindAll(TreeScope_Descendants,&automation.CreateTrueCondition()?)?;
+        let mut count=0usize;
+        for i in 0..items.Length()?{
+            let e=items.GetElement(i)?;
+            if e.CurrentControlType().ok()!=Some(UIA_ListItemControlTypeId)
+                ||!e.CurrentIsOffscreen().is_ok_and(|v|!v.as_bool())
+                ||!e.CurrentIsEnabled().is_ok_and(|v|v.as_bool()){continue;}
+            let Ok(pattern)=e.GetCurrentPattern(UIA_SelectionItemPatternId)
+                .and_then(|p|p.cast::<IUIAutomationSelectionItemPattern>())else{continue;};
+            let Ok(container)=pattern.CurrentSelectionContainer()else{continue;};
+            if container.CurrentControlType().ok()!=Some(UIA_ListControlTypeId)
+                ||!container.CurrentIsOffscreen().is_ok_and(|v|!v.as_bool())
+                ||container.GetCurrentPattern(UIA_SelectionPatternId).is_err(){continue;}
+            let name=container.CurrentName()?.to_string();
+            if !matches!(name.as_str(),"Members"|"Участники"){continue;}
+            count+=1;
+            if count>20{break;}
+            let item_type=e.CurrentItemType().map(|v|v.to_string()).unwrap_or_default();
+            let status=e.CurrentItemStatus().map(|v|v.to_string()).unwrap_or_default();
+            let help=e.CurrentHelpText().map(|v|v.to_string()).unwrap_or_default();
+            let selected=pattern.CurrentIsSelected()?.as_bool();
+            println!("Member row {count}: selected={selected}, item_type_present={}, item_status_present={}, help_text_present={}",
+                !item_type.is_empty(),!status.is_empty(),!help.is_empty());
+            if show_labels{
+                println!("  name={:?} | item_type={:?} | item_status={:?} | help={:?}",
+                    e.CurrentName()?.to_string(),item_type,status,help);
+            }
+        }
+        if count>0{println!("Member metadata inspection finished; no identity or bot status inferred.");}
+        Ok(count>0)
+    }
+}
+
 fn report(s: &Snapshot, show_draft: bool, elapsed: Duration) {
     println!("state: {} | focused: {} | read-only: {} | sample: {} ms",
         s.state().label(), s.focused, s.read_only, elapsed.as_millis());
@@ -530,6 +567,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut prepare: Option<Command> = None;
     let mut test_composer: Option<String> = None;
     let mut inspect_arguments = false;
+    let mut inspect_members = false;
     let mut interval_ms = 500u64;
     let mut plan_commands=None;
     let mut allow_submit=false;
@@ -559,6 +597,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             "--show-draft" => show_draft = true,
             "--send-once" => send_once = true,
             "--inspect-arguments" => inspect_arguments = true,
+            "--inspect-member-metadata" => {inspect_members=true;inspect_arguments=true;},
             "--test-composer" => test_composer = Some(args.next().ok_or("missing composer label")?),
             "--focus-test" => focus_test = true,
             "--prepare" => {
@@ -573,17 +612,19 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "--help" | "-h" => {
-                println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--focus-test|--prepare throw|collect --test-composer LABEL] [--send-once]");
+                println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--inspect-member-metadata] [--focus-test|--prepare throw|collect --test-composer LABEL] [--send-once]");
                 println!("Explicit test plan: --run-plan collect,throw --allow-submit (--capture-composer | --test-composer LABEL) --self-display OWN --target-display TARGET [--confirm-target] [--dynamic-test-target] [--gap-seconds 1..60]");
                 return Ok(());
             }
             _ => return Err(format!("unknown argument: {arg}").into()),
         }
     }
+    if inspect_members&&(plan_commands.is_some()||prepare.is_some()||focus_test||send_once){return Err("member metadata inspection is read-only and cannot be combined with input modes".into());}
     if let Some(commands)=plan_commands{
         if !allow_submit||send_once||prepare.is_some()||focus_test{return Err("plan requires --allow-submit and cannot be combined with preparation modes".into());}
         let label=test_composer.as_deref().filter(|s|!s.trim().is_empty());
         if capture_composer==label.is_some(){return Err("choose --capture-composer or an exact --test-composer label".into());}
+        if dynamic_target{return Err("dynamic target submission disabled: UIA does not verify human account status".into());}
         if dynamic_target&&(!confirm_target||!target.trim().is_empty()){
             return Err("--dynamic-test-target requires --confirm-target and no fixed target".into());
         }
@@ -622,6 +663,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let deadline = Instant::now() + Duration::from_secs(seconds);
     let mut previous: Option<Snapshot> = None;
     let mut missing = false;
+    let mut member_metadata_reported=false;
     let mut samples = 0u64;
     let mut failures = 0u64;
     let mut total_us = 0u128;
@@ -648,6 +690,11 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         match observation {
             Ok(Some(s)) => {
                 missing = false;
+                if inspect_members&&!member_metadata_reported&&s.value=="/throw target:"&&!s.argument_lists.is_empty(){
+                    let root=unsafe{automation.ElementFromHandle(hwnd)?};
+                    if unsafe{GetForegroundWindow()}!=hwnd{break;}
+                    member_metadata_reported=inspect_member_metadata(&automation,&root,show_draft)?;
+                }
                 if previous.as_ref() != Some(&s) {
                     report(&s, show_draft, elapsed);
                     previous = Some(s.clone());

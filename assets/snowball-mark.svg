@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-labelledby="title">
+  <title id="title">Snowball Lab</title>
+  <defs>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120">
+      <circle cx="60" cy="60" r="44" fill="white"/>
+      <path d="M17 70 C40 90 76 92 103 65 M38 23 C59 32 77 51 84 78" stroke="black" stroke-width="6" fill="none" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <circle cx="60" cy="60" r="44" fill="#78B8E5" mask="url(#cut)"/>
+</svg>
