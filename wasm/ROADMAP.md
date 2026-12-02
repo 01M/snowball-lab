@@ -10,7 +10,7 @@ The detailed sections below remain a technical reference, not a mandatory list o
 1. Storage: expand journal/archive, preserve current data, test compatibility and cost.
 2. Analytics: dev.45 source adds practical filters/rank summary/model explanation; synthetic JS sensitivity check complete, native/host validation pending. Keep more ambitious model features optional.
 3. UI: dev.46 source implements targeted screenshot-driven polish, direct chart modes, compact summaries and diagnostics; native/host verification pending. Defer speculative renderer, full animation and further features.
-4. Validation: native/WASM tests, Phoenix, normal restart and practical performance; fix blockers.
+4. Validation: dev.47 static cross-review and targeted first-write hardening complete; run native/WASM tests, Phoenix, normal restart and practical performance next. Fix observed blockers only.
 5. Release: documentation and stable publication only with explicit approval.
 
 Defer multi-level economy, optional optimization objectives/horizons, ambitious animation/renderer work and broad refactors unless cheap and demonstrably useful. Retain the release evidence gates. Existing data and observer-only scope are non-negotiable.

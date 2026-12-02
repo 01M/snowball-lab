@@ -157,3 +157,8 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [x] Targeted UI changes: plugin-owned spacing, leaderboard grouping/receipt scope, chart mode controls, journal summaries and export, compact empty segment, diagnostic details and capacity percentages, localized grouping and settings. Model, codecs, grants and existing export contract unchanged. One new formatting test (165 expected).
 - [ ] Validate dev.44–46 together: all native tests, build/pack/hash, benchmark, backup and upgrade/restart, new filters/analytics, chart controls, compact layout, details and EN/RU in Phoenix. SDK fixed icon dimensions remain; no arbitrary-size SVG, animation or new chart renderer promised. Previous gates retained.
+
+## 12. Dev.47 pre-validation review
+
+- [x] Static review of dev.44–46 codec/retention bounds, new test fixtures, model invariants, pagination, rank summaries, UI event guards, literal localization and version declarations. Correct ambiguous initial-read status loss on rejected mutations; extend positive key/value preflight and uncertain-first-write blocking to historical records. Negative get/keys results remain ambiguous and non-transactional. Preferences semantics unchanged. Correct cumulative/retained explanation and unknown empty state; localize session decimals. One additional test, 166 expected.
+- [ ] Execute combined native suite, optimized benchmark and pinned SDK pack; then back up actual storage after normal close, install without deletion, compare before/after counts, observe a fresh self stats/collect/throw and verify normal restart, filters/export/EN-RU/charts/diagnostics. No build/test execution or release claim from static review. Do not silently downgrade after v4 writes.

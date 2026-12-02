@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.47 — Pre-validation review
+
+- Preserve ambiguous-read status across rejected journal/archive mutations; check both value and key presence before first writes to historical records, including legacy Hits fallback destination. If a record reappears or the first write returns an error, block further writes to that record until reload. No transactional absence/disk guarantee from SDK.
+- Clarify cumulative vs retained journal explanation and ambiguous empty state; display journal warnings, localize remaining two session decimal strings, remove production-only unused plot toggle.
+- One new storage status regression test (166 expected). No new features, storage schema, grants or model changes; combined native/WASM/host validation pending.
+
 ## 2.1.0-dev.46 — Cross-screen polish
 
 - Tighten plugin-owned page/content gaps; distinguish leaderboard metric/view groups, keep exact receipt coverage in methodology and use locale-aware grouped integer values and neutral zero deltas.

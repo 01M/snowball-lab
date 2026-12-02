@@ -187,6 +187,7 @@ impl PlotSize{
     pub fn rows(self)->u32{match self{Self::Compact=>1,Self::Wide=>2}}
     pub fn width(self)->u32{self.columns()*24}
     pub fn height(self)->u32{self.rows()*24}
+    #[cfg(test)]
     pub fn toggled(self)->Self{match self{Self::Compact=>Self::Wide,Self::Wide=>Self::Compact}}
     pub fn y(self,value:u64,span:u64)->u32{
         if span==0{return self.height()/2;}

@@ -219,6 +219,12 @@ pub fn storage_display(status:&str)->(&'static str,bool){
         _=>("Unknown status",true),
     }
 }
+/// Recheck the destination before a first write from an absent/ambiguous
+/// read, or from the legacy public Hits fallback. Preserve this status
+/// on rejected mutations until a write is actually attempted.
+pub fn needs_initial_storage_check(status:&str)->bool{
+    matches!(storage_label(status),"absent_or_read_error"|"legacy_loaded")
+}
 /// A missing/invalid read may create an empty in-memory placeholder. It is
 /// not evidence that the underlying record contained zero entries.
 pub fn storage_count_known(status:&str)->bool{
@@ -293,6 +299,16 @@ mod tests{
         }
         for status in ["Historical archive loaded","Legacy hits loaded; original retained","Journal write queued by host","Rank storage error; disk not confirmed","Archive rejected non-increasing record"]{
             assert!(storage_count_known(status),"{status}");
+        }
+    }
+    #[test]fn initial_storage_check_distinguishes_ambiguous_and_loaded_states(){
+        for status in ["Archive not returned (absent or read error)","Journal v3 not returned (absent or read error)",
+            "Catalog/rank archive not returned (absent or read error)","Rank archive not returned (absent or read error)",
+            "Board archive not returned (absent or read error)","Legacy hits loaded; original retained"]{
+            assert!(needs_initial_storage_check(status));
+        }
+        for status in ["Historical archive loaded","Saved journal loaded","Write queued by host","Storage changed; reload required","Initial write uncertain; reload required","Invalid journal; writes blocked"]{
+            assert!(!needs_initial_storage_check(status));
         }
     }
     #[test]fn diagnostic_storage_presentation_preserves_uncertainty(){
