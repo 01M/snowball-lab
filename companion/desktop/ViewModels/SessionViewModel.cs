@@ -17,7 +17,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private bool running, consent, settingsWritable = true;
     private readonly SettingsStore settingsStore = SettingsStore.Default();
     private int modeIndex;
-    private string own = "", target = "", actions = "collect,throw", steps = "8", gap = "5";
+    private string own = "", target = "", actions = "collect,throw", steps = "8", gap = "5", composer = "";
     private ThrowTemplate? selectedTemplate;
     private string progress = "—", channel = "Not bound", batch = "—";
     private readonly ObservationHistory history = new();
@@ -143,6 +143,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public bool IsTest => ModeIndex > 0;
     public bool IsCycle => ModeIndex == 2;
     public bool IsPlan => ModeIndex == 1;
+    public string Composer { get => composer; set { if (running || composer == (value ?? "")) return; Consent = false; Set(ref composer, value ?? ""); } }
     public string Own { get => own; set { if (running || own == (value ?? "")) return; Consent = false; Set(ref own, value ?? ""); } }
     public string Target { get => target; set { if (running || target == (value ?? "")) return; Consent = false; Set(ref target, value ?? ""); } }
     public string Actions { get => actions; set { if (running || actions == (value ?? "")) return; Consent = false; Set(ref actions, value ?? ""); } }
@@ -215,7 +216,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             var s = settingsStore.Read();
             var loaded = SettingsStore.Validate(s);
-            ModeIndex = s.Mode; Own = s.Own; Target = s.Target;
+            ModeIndex = s.Mode; Own = s.Own; Target = s.Target; Composer = s.Composer ?? "";
             Actions = s.Actions; Steps = s.Steps; Gap = s.Gap;
             foreach (var t in loaded) Templates.Add(t);
             SelectedTemplate = loaded.FirstOrDefault(t => t.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == s.SelectedId);
@@ -233,7 +234,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         try
         {
             settingsStore.Write(new DesktopSettings(1, ModeIndex, Own, Target, Actions, Steps, Gap,
-                SelectedTemplate?.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), Templates.Select(t => new StoredTemplate(t.Text, t.Hash, t.Metadata)).ToArray()));
+                SelectedTemplate?.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), Templates.Select(t => new StoredTemplate(t.Text, t.Hash, t.Metadata)).ToArray(), Composer));
             if (announce) Report("Settings saved locally.");
         }
         catch { Report("Settings could not be saved; changes remain in memory."); }
@@ -281,7 +282,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         if (running) return;
         if (!worker.Available) { Report(WorkerStatus); return; }
         SessionRequest request;
-        try { request = SessionRequest.Create(ModeIndex, Actions, Steps, Own, Target, Gap, SelectedTemplate, Consent); }
+        try { request = SessionRequest.Create(ModeIndex, Actions, Steps, Own, Target, Gap, SelectedTemplate, Consent, Composer); }
         catch (Exception ex) { Report(ex.Message); return; }
         Clear(); observationReader.Reset(); history.Reset(); HistoryChanged();
         var outcome = new SessionOutcome(request.ExpectedSteps);
@@ -407,7 +408,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (int.TryParse(step.Groups[2].Value, out var total) && total > 0)
                 ProgressPercent = Math.Clamp(outcome.Confirmed * 100.0 / total, 0, 100);
         }
-        if (line.StartsWith("Fresh stats") || line.StartsWith("Validated shop") || line.StartsWith("Plan step") ||
+        if (line.StartsWith("phase: ") || line.StartsWith("Fresh stats") || line.StartsWith("Validated shop") || line.StartsWith("Plan step") ||
             line.StartsWith("Cycle waiting") || line.StartsWith("Cycle timing") || line.StartsWith("Step "))
             Activity = line;
         if (line.StartsWith("Rejected bridge request") || line.StartsWith("Error:")) Activity = line;

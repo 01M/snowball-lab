@@ -38,11 +38,11 @@ internal static class SmokeTests
             if (Encoding.UTF8.GetString(File.ReadAllBytes(settingsPath)).Contains(template.Text)) return 7;
             var diagnostic = SessionRequest.Create(0, "", "", "", "", "", null, false);
             if (!diagnostic.Arguments.SequenceEqual(new[] { "--bridge" })) return 8;
-            try { SessionRequest.Create(2, "", "17", "Self", "Example", "", template, true); return 9; }
+            try { SessionRequest.Create(2, "", "17", "Self", "Example", "", template, true, "Write to #fixture"); return 9; }
             catch (InvalidDataException) { }
-            try { SessionRequest.Create(2, "", "8", "Self", "Example", "", template, false); return 10; }
+            try { SessionRequest.Create(2, "", "8", "Self", "Example", "", template, false, "Write to #fixture"); return 10; }
             catch (InvalidDataException) { }
-            var plan = SessionRequest.Create(2, "", "8", "Self", "Example", "", template, true);
+            var plan = SessionRequest.Create(2, "", "8", "Self", "Example", "", template, true, "Write to #fixture");
             if (!plan.Arguments.Contains("--cycle-steps") || !plan.Arguments.Contains("--clipboard-template")) return 11;
             try { ThrowTemplate.Parse("/throw target:@bad@label", new byte[8], template.MetaBytes); return 12; }
             catch (InvalidDataException) { }
@@ -119,7 +119,7 @@ internal static class SmokeTests
             for (int i = 0; i < 10; i++) drained.AddRange(queue.Drain());
             if (drained.Count != 1025 || drained[0] != "Log queue overflow: 76 lines omitted." ||
                 drained.Skip(1).Any(s => s != "fixture") || queue.Drain().Any()) return 34;
-            var collectOnly = SessionRequest.Create(1, "collect", "", "", "", "5", template, true);
+            var collectOnly = SessionRequest.Create(1, "collect", "", "", "", "5", template, true, "Write to #fixture");
             if (collectOnly.Template is not null || collectOnly.ExpectedSteps != 1 ||
                 collectOnly.Arguments.Contains("--clipboard-template") || collectOnly.Arguments.Contains("--confirm-target")) return 35;
             var outcome = new SessionOutcome(2);
@@ -175,11 +175,18 @@ internal static class SmokeTests
             recovered = ClipboardRecovery.RunAsync(() => { attempts++; return RestoreResult.Busy; },
                 () => Task.CompletedTask).GetAwaiter().GetResult();
             if (recovered != RestoreResult.Busy || attempts != 3) return 48;
-            var automaticTiming = SessionRequest.Create(2, "", "8", "Self", "Example", "unused", template, true);
+            var automaticTiming = SessionRequest.Create(2, "", "8", "Self", "Example", "unused", template, true, "Write to #fixture");
             if (automaticTiming.Arguments.Contains("--gap-seconds") || automaticTiming.ExpectedSteps != 8) return 49;
-            var explicitTiming = SessionRequest.Create(1, "collect", "", "", "", "7", null, true);
+            var explicitTiming = SessionRequest.Create(1, "collect", "", "", "", "7", null, true, "Write to #fixture");
             var gapIndex = Array.IndexOf(explicitTiming.Arguments, "--gap-seconds");
             if (gapIndex < 0 || explicitTiming.Arguments[gapIndex + 1] != "7") return 50;
+            try { SessionRequest.Create(1, "collect", "", "", "", "5", null, true); return 51; }
+            catch (InvalidDataException) { }
+            var labelIndex = Array.IndexOf(explicitTiming.Arguments, "--test-composer");
+            if (labelIndex < 0 || explicitTiming.Arguments[labelIndex + 1] != "Write to #fixture" ||
+                explicitTiming.Arguments.Contains("--capture-composer")) return 52;
+            settings.Write(s with { Composer = "Write to #fixture" });
+            if (settings.Read().Composer != "Write to #fixture") return 53;
             return 0;
         }
         catch { return 5; }

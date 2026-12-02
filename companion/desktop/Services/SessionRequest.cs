@@ -8,10 +8,12 @@ internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Templat
 {
     internal static SessionRequest Diagnostic => new(["--bridge"], null);
     internal static SessionRequest Create(int mode, string actions, string steps, string own, string target,
-        string gap, ThrowTemplate? template, bool consent)
+        string gap, ThrowTemplate? template, bool consent, string composer = "")
     {
         if (mode == 0) return Diagnostic;
         if (mode is < 1 or > 2 || !consent) throw new InvalidDataException("Confirm the authorized test before starting.");
+        if (string.IsNullOrWhiteSpace(composer) || composer.Length > 256 || composer.Any(char.IsControl))
+            throw new InvalidDataException("Specify the exact accessible composer label of the authorized test channel.");
         bool cycle = mode == 2;
         int count = 0, seconds = 5;
         if (cycle)
@@ -35,7 +37,7 @@ internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Templat
         if (!hasThrow) template = null;
         if (template is not null && Normalize(template.Display) == Normalize(own))
             throw new InvalidDataException("Template does not match the test plan.");
-        var argv = new List<string> { "--run-plan", actions, "--allow-submit", "--capture-composer",
+        var argv = new List<string> { "--run-plan", actions, "--allow-submit", "--test-composer", composer,
             "--self-display", own, "--target-display", target };
         if (cycle) { argv.Add("--cycle-steps"); argv.Add(count.ToString(CultureInfo.InvariantCulture)); }
         else { argv.Add("--gap-seconds"); argv.Add(seconds.ToString(CultureInfo.InvariantCulture)); }

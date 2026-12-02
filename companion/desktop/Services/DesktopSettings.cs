@@ -5,7 +5,7 @@ namespace Snowball.Desktop.Services;
 
 internal sealed record StoredTemplate(string Text, string Hash, string Metadata);
 internal sealed record DesktopSettings(int Version, int Mode, string Own, string Target, string Actions,
-    string Steps, string Gap, string? SelectedId, StoredTemplate[] Templates)
+    string Steps, string Gap, string? SelectedId, StoredTemplate[] Templates, string? Composer = null)
 {
     internal static DesktopSettings Default => new(1, 0, "", "", "collect,throw", "8", "5", null, []);
 }
@@ -33,6 +33,7 @@ internal sealed class SettingsStore(string path)
         if (s.Version != 1 || s.Mode is < 0 or > 2 || s.Own is null || s.Target is null ||
             s.Actions is null || s.Steps is null || s.Gap is null || s.Own.Length > 256 ||
             s.Target.Length > 256 || s.Actions.Length > 128 || s.Steps.Length > 8 || s.Gap.Length > 8 ||
+            (s.Composer is { } composer && (composer.Length > 256 || composer.Any(char.IsControl))) ||
             s.Templates is null || s.Templates.Length > 16)
             throw new InvalidDataException("Invalid settings.");
         var templates = s.Templates.Select(t => ThrowTemplate.ParseStored(t.Text, t.Hash, t.Metadata)).ToArray();

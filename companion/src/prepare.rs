@@ -50,6 +50,12 @@ pub fn setup_readiness(s: &Snapshot, expected: &str) -> SetupReadiness {
     if s.focused { SetupReadiness::Ready } else { SetupReadiness::Wait }
 }
 
+// The index of the release corresponding to the last accepted down
+// event in an incomplete adjacent-pair input batch.
+pub fn unpaired_release_index(accepted:usize,total:usize)->Option<usize>{
+    (total%2==0 && accepted<total && accepted%2==1).then_some(accepted)
+}
+
 pub struct Preparation {
     pub command: Command,
     pub phase: Phase,
@@ -233,6 +239,15 @@ mod tests {
         assert_eq!(p.observe(&menu(command, true), "test"), Outcome::Act(Action::Accept));
         p.action_result(Action::Accept, true);
         p
+    }
+
+    #[test]
+    fn release_only_unpaired_input(){
+        for n in 0..=7 {
+            assert_eq!(unpaired_release_index(n,6),match n{1|3|5=>Some(n),_=>None});
+        }
+        assert_eq!(unpaired_release_index(1,3),None);
+        assert_eq!(unpaired_release_index(0,0),None);
     }
 
     #[test]

@@ -191,6 +191,19 @@ fn guarded_composer(automation: &IUIAutomation, hwnd: windows::Win32::Foundation
     }
 }
 
+// Each caller supplies adjacent down/up pairs. If only a down event was
+// accepted at the end of a partial batch, attempt its matching release
+// once. Never resend the command, Tab or Enter.
+fn send_paired_input(events:&[INPUT])->u32{
+    let size=std::mem::size_of::<INPUT>() as i32;
+    let inserted=unsafe{SendInput(events,size)};
+    if let Some(index)=crate::prepare::unpaired_release_index(inserted as usize,events.len()){
+        let released=unsafe{SendInput(&events[index..index+1],size)};
+        eprintln!("Partial keyboard batch: key release accepted {released}/1; no input retry.");
+    }
+    inserted
+}
+
 // One-shot guarded control request. Return is reachable only from explicit send mode.
 // The channel label is a guard, not proof of channel identity or authorization.
 fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
@@ -240,7 +253,7 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                     || !value.CurrentValue()?.to_string().is_empty() {
                     println!("skipped: focus/draft changed"); return Ok(false);
                 }
-                let inserted = SendInput(&events, std::mem::size_of::<INPUT>() as i32);
+                let inserted = send_paired_input(&events);
                 println!("SendInput accepted {inserted}/{} events", events.len());
                 Ok(inserted as usize == events.len())
             }
@@ -271,7 +284,7 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                         wVk: VK_RETURN, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0
                     }}
                 });
-                let inserted = SendInput(&events, std::mem::size_of::<INPUT>() as i32);
+                let inserted = send_paired_input(&events);
                 println!("Enter accepted {inserted}/2 input events; server delivery unknown");
                 Ok(inserted == 2)
             }
@@ -321,7 +334,7 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                         wVk: VK_TAB, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0
                     }}
                 });
-                let inserted = SendInput(&events, std::mem::size_of::<INPUT>() as i32);
+                let inserted = send_paired_input(&events);
                 println!("Tab accepted {inserted}/2 input events; verify next snapshot");
                 Ok(inserted == 2)
             }
@@ -420,7 +433,7 @@ fn confirm_highlighted_target(automation:&IUIAutomation,hwnd:windows::Win32::Fou
                 wVk:VK_TAB,wScan:0,dwFlags:flags,time:0,dwExtraInfo:0
             }}
         });
-        let inserted=SendInput(&events,std::mem::size_of::<INPUT>() as i32);
+        let inserted=send_paired_input(&events);
         if inserted!=2{return Ok(Refused);}
         println!("Unique highlighted test candidate accepted; awaiting exact draft verification.");
         Ok(Accepted(name.clone()))
@@ -452,10 +465,12 @@ fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
             .map(|(key,flags)|INPUT{r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{wVk:key,wScan:0,dwFlags:flags,time:0,dwExtraInfo:0}}});
         let inserted=SendInput(&events,std::mem::size_of::<INPUT>() as i32);
         if inserted!=4{
-            // Release our synthetic Ctrl if input was only partially inserted.
-            if inserted>0{
-                let release=[VK_V,VK_CONTROL].map(|key|INPUT{r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{wVk:key,wScan:0,dwFlags:KEYEVENTF_KEYUP,time:0,dwExtraInfo:0}}});
-                let _=SendInput(&release,std::mem::size_of::<INPUT>() as i32);
+            // Ctrl+V is nested rather than adjacent down/up pairs.
+            // Release only keys whose down event was accepted without its up.
+            let release=&events[if inserted==2{2}else{3}..4];
+            if (1..=3).contains(&inserted){
+                let released=SendInput(release,std::mem::size_of::<INPUT>() as i32);
+                eprintln!("Partial clipboard key batch: releases {released}/{}; no paste retry.",release.len());
             }
             return Ok(false);
         }
@@ -475,7 +490,12 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
     let mut cleared=false;
     let mut result=None;
     loop{
-        if Instant::now()>=deadline||started.elapsed()>Duration::from_secs(30){return Err("template throw timed out; no retry".into());}
+        if Instant::now()>=deadline{return Err("test session time limit; no retry".into());}
+        if started.elapsed()>Duration::from_secs(30){
+            return Err(if verified.is_none(){"template readiness timed out; no retry"}
+                else if !cleared{"template draft clearance timed out; delivery may be unknown; no retry"}
+                else{"Tracker result timed out; delivery may be unknown; no retry"}.into());
+        }
         if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during template test".into());}
         let root=unsafe{automation.ElementFromHandle(hwnd)?};
         let s=snapshot(automation,&root,true)?.ok_or("template snapshot unavailable")?;
@@ -486,6 +506,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             let Some((_,verified_at))=verified.as_ref()else{return Err("response before draft verification".into());};
             if received<*verified_at||result.is_some()||automatic&&submitted_at.is_none_or(|t|received<t){return Err("unexpected template response".into());}
             crate::plan::verify(baseline,frame,Command::Throw).map_err(|e|format!("template throw rejected: {e}"))?;
+            if let Some(sent)=submitted_at{println!("Observed response latency: {} ms",received.saturating_duration_since(sent).as_millis());}
             result=Some(frame);
         }
         if s.value.is_empty(){
@@ -555,18 +576,31 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             break f;
         }
     };
-    println!("Fresh stats observed. Return to the authorized test channel within 5 seconds; then focus its empty composer.");
+    println!("Fresh stats observed. Return to the authorized test channel and focus its empty composer.");
     // Preserve the initial user handoff. Do not select or activate windows.
     thread::sleep(Duration::from_secs(5));
     if bridge.poll()?.is_some(){return Err("unexpected Tracker update during setup".into());}
     let _apartment=Apartment::new()?;
     let automation:IUIAutomation=unsafe{CoCreateInstance(&CUIAutomation,None,CLSCTX_INPROC_SERVER)?};
-    let hwnd=unsafe{GetForegroundWindow()};
-    let mut title=[0u16;512];let len=unsafe{GetWindowTextW(hwnd,&mut title)};
-    if len<=0||!String::from_utf16_lossy(&title[..len as usize]).ends_with("Discord"){return Err("foreground window is not Discord".into());}
-    let root=unsafe{automation.ElementFromHandle(hwnd)?};
-    let initial=snapshot(&automation,&root,true)?.ok_or("no unique visible composer")?;
-    if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during setup".into());}
+    let handoff_deadline=Instant::now()+Duration::from_secs(10);
+    // Only observe the foreground; never activate or search other windows.
+    // Extra handoff time is allowed only with an explicitly configured label.
+    let (hwnd,initial)=loop{
+        if bridge.poll()?.is_some(){return Err("Tracker changed during handoff; no input".into());}
+        if Instant::now()>=handoff_deadline{return Err("test window handoff timed out; no input".into());}
+        let hwnd=unsafe{GetForegroundWindow()};
+        let mut title=[0u16;512];let len=unsafe{GetWindowTextW(hwnd,&mut title)};
+        if len>0&&String::from_utf16_lossy(&title[..len as usize]).ends_with("Discord"){
+            let read_started=Instant::now();
+            let root=unsafe{automation.ElementFromHandle(hwnd)?};
+            let initial=snapshot(&automation,&root,true)?.ok_or("no unique visible composer")?;
+            if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during setup".into());}
+            println!("Setup UIA sample: {} ms",read_started.elapsed().as_millis());
+            break (hwnd,initial);
+        }
+        if requested_label.is_none(){return Err("foreground window is not Discord".into());}
+        thread::sleep(Duration::from_millis(250));
+    };
     let bound_label=initial.composer_name.clone();
     if bound_label.trim().is_empty()||requested_label.is_some_and(|s|s!=bound_label.as_str()){
         return Err("composer label missing or differs from configured channel".into());
@@ -596,6 +630,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         sample=snapshot(&automation,&root,true)?.ok_or("composer no longer unique during readiness wait")?;
     }
     let label=bound_label.as_str();
+    if bridge.poll()?.is_some(){return Err("Tracker changed after readiness; no input".into());}
     println!("Bound composer: {label}");
     let deadline=Instant::now()+Duration::from_secs(180);
     let total=cycle_steps.unwrap_or(commands.len());
@@ -640,13 +675,14 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         let mut no_target_reported=false;
         loop{
             if Instant::now()>=deadline||phase_start.elapsed()>Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}){
-                return Err("plan stopped: timeout; result may be unknown; no retry".into());
+                return Err(format!("plan stopped: timeout in {:?}; result may be unknown; no retry",p.phase).into());
             }
             if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed".into());}
             if let Some((f,received_at))=bridge.poll()?{
                 let Some(t)=submit_started else{return Err("plan stopped: Tracker updated before submission".into());};
                 if received_at<t||observed.is_some(){return Err("plan stopped: unexpected or multiple responses".into());}
                 plan::verify(baseline,f,command).map_err(|e|format!("plan stopped: {e}; no retry"))?;
+                println!("Observed response latency: {} ms",received_at.saturating_duration_since(t).as_millis());
                 observed=Some(f);
             }
             let root=unsafe{automation.ElementFromHandle(hwnd)?};

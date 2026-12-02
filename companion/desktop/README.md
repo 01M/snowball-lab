@@ -119,3 +119,18 @@ aborts without input. No automatic focus or draft clearing. Cycle mode
 no longer passes an unused explicit gap setting; fixed safety intervals
 and game cooldowns are unchanged. This is readiness handling, not
 randomized timing or human-behavior imitation.
+
+Test sessions now require the exact accessible composer label, stored
+with existing protected settings. Existing settings without the field
+load with an empty label; the user must enter it before the next test.
+The label is not a channel ID or independent proof of authorization.
+The initial five-second handoff is retained; an explicit label permits
+up to ten additional seconds for the user to return to Discord. Once
+a composer is observed, mismatch or ambiguity stops setup. No automatic
+window activation. Phase-specific timeout messages and measured local
+UIA/Tracker receipt latency are diagnostic only; action timing is unchanged.
+
+Partial keyboard batches now attempt only necessary key-up cleanup
+for adjacent pairs and the nested Ctrl+V sequence. The original action
+still fails and is never retried. Cleanup can also fail; it is not a
+guarantee that every key is released after external process termination.
