@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.18 — Temporary obsolete journal cleanup (audit step 5 revision)
+
+- On account load, request deletion of exactly the active account's journal v1 and v2 keys using the pinned SDK storage.delete API. The v3 journal, archive and other storage remain untouched; no migration or additional grants.
+- Cleanup is idempotent and temporary; remove after live verification. The host queues disk writes and delete returns no status. A log records the request, not confirmed deletion.
+- 87 expected native tests, unchanged; WASM compilation and live storage verification pending.
+
 ## 2.1.0-dev.17 — Fresh journal generation (audit step 5 revision)
 
 - Start the cumulative journal at a separate account-scoped v3 key. No legacy fallback, migration or deletion; schema 3 only. Existing v1/v2 keys, archive, other history and permissions are untouched.
