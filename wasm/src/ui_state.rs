@@ -46,6 +46,11 @@ pub fn receipt_age(receipt:Option<u64>,clock:u64)->ReceiptAge{
 }
 /// Fractional accuracy indicator in tenths of a percentage point.
 /// Keep the denominator wide and unknown accuracy distinct from zero.
+/// Bounded palette: 21 fill states, at most 5% of a cell error.
+/// Keep nonempty/nonfull partial cells distinct at the extremes.
+pub fn segment_palette(fill:u32)->u32{
+    match fill.min(1000){0=>0,1000=>20,n=>((n+25)/50).clamp(1,19)}
+}
 pub fn accuracy_fill(hits:u32,misses:u32)->Option<u32>{
     let total=u64::from(hits)+u64::from(misses);
     if total==0{return None;}
@@ -378,6 +383,15 @@ mod tests{
         assert_eq!(receipt_age(Some(1000),1000),ReceiptAge::Elapsed(0));
         assert_eq!(receipt_age(Some(1000),1234),ReceiptAge::Elapsed(234));
         assert_eq!(receipt_age(Some(1001),1000),ReceiptAge::ClockReversed);
+    }
+    #[test]fn progress_palette_is_bounded_monotonic_and_keeps_partial_cells(){
+        assert_eq!(segment_palette(0),0);assert_eq!(segment_palette(1000),20);
+        assert_eq!(segment_palette(500),10);assert_eq!(segment_palette(860),17);
+        assert_eq!(segment_palette(1),1);assert_eq!(segment_palette(999),19);
+        for i in 1..=1000{
+            assert!(segment_palette(i)>=segment_palette(i-1));
+            assert!(i.abs_diff(segment_palette(i)*50)<=50);
+        }
     }
     #[test]fn accuracy_fill_is_fractional_bounded_and_unknown_when_empty(){
         assert_eq!(accuracy_fill(0,0),None);

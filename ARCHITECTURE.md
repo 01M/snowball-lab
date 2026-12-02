@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.36); dev.33 passed 138 native tests, packing, principal live integration checks and the synthetic native benchmark. Further host/negative/performance checks remain pending. Dev.34 is isolated on experiment/ui-animation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
+The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.37); dev.33 passed 138 native tests, packing, principal live integration checks and the synthetic native benchmark. Further host/negative/performance checks remain pending. Dev.34 is isolated on experiment/ui-animation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -66,7 +66,7 @@ The UI rebuilds active content with lightweight tracker snapshots and shared imm
 
 The canonical build is [wasm/build.ps1](wasm/build.ps1), pinned to Sunbird 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20. It copies and verifies the entire src tree and refuses conflicting reused sources. Native tests compile from src/tests.rs. See [build instructions](wasm/README.md) and [release checklist](wasm/RELEASE_CHECKLIST.md).
 
-Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. Dev.33 passed 138/138 native tests in 0.25 s and packed a 251,028-byte component, SHA-256 827beb3d81dff5391245c729c7d8c9929f73028ae7c05fd24727a3304bca592d. The dev.36 candidate has 141 expected tests and requires a new build and test run. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
+Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. Dev.33 passed 138/138 native tests in 0.25 s and packed a 251,028-byte component, SHA-256 827beb3d81dff5391245c729c7d8c9929f73028ae7c05fd24727a3304bca592d. The dev.37 candidate has 145 expected tests and requires a new build and test run. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
 
 ## UI Polish 2.0 (dev.35 onward)
 
@@ -75,3 +75,7 @@ Actual dev.33 screenshots motivated a second visual pass, separate from the dev.
 ### Chart rendering (dev.36)
 
 Pinned Sunbird desktop draws SVG icons at 20px; its process-global SVG registry has a 1024-unique-content cap with no eviction in the inspected implementation (runtime-desktop/src/icons.rs). Additional tiled width would increase node and distinct-asset pressure. The existing renderer keeps 12×1/18×2 tiles, thicker strokes, larger endpoint markers for balance runs and explicit scales/segment count. No bridging of gaps. A manually enabled Diagnostics local PNG probe requests a 640×160 Image using a constant synthetic data URI; the runtime permission gate accepts non-HTTP schemes but desktop GPUI loading of data URIs is not verified. Node acceptance is not render success. No actual account data enters the URI. Existing charts remain independent; do not adopt Image for real charts until host capability is confirmed. See wasm/CHART_RENDERING.md.
+
+### Dev.37 follow-up
+
+Dev.36 screenshots confirmed the local PNG node was accepted but invisible; remove its fixture and controls. Wide Trends uses two columns, Compact one; number of SVG tiles per plot unchanged. Optional text charts use a bounded Braille raster (at most 72×12 characters, one code-text component per graph), in-memory account-session toggle; no external image, SVG registration, timer or storage key. Font alignment and legibility unverified; short gaps can merge at low raster resolution. SVG remains default. Overview groups metrics in one grid, uses compact metric/upgrade stacks, adds account heading and account totals, removes ordinary storage footer, and displays current effects only from stats or a matching shop (shovel). Shared progress geometry uses 21 fill states (up to 5% of a cell approximation; exact numeric values unchanged). No game schemas, grants or mechanics changed.

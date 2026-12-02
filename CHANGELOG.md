@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.37 — Compact Overview and chart layout (UI Polish 2.0, step 2b)
+
+- Add Account statistics heading; one metrics grid, tighter label/value spacing, consistent upgrade groups and observed effects. Move account-wide counters above upgrades; remove routine storage footer from Overview (Diagnostics retains it).
+- Unify bar geometry with a bounded 21-state fill palette; exact numeric values unchanged. Wide Trends two columns, Compact one, same plot tile count.
+- Remove invisible local PNG experiment after real dev.36 screenshots. Add optional local Braille text renderer for balance and Trends; distinct runs, bounded raster, no new SVG assets. Default remains SVG, actual font support and layout pending.
+- Four native tests added (145 expected). No changes to game rules, storage keys or permissions. Dev.37 build pending.
+
 ## 2.1.0-dev.36 — Chart clarity and local image probe (UI Polish 2.0, step 2a)
 
 - Keep existing tiled chart sizes; thicken lines and distinguish balance segment boundaries, including singleton segments, without connecting gaps. Add explicit scale/elapsed time and plotted segment counts. Compact repeated leaderboard metadata and distinguish current chart size from switch action.

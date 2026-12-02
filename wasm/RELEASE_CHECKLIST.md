@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.36: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.35–36 revalidation pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
+Status at dev.37: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 revalidation pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -75,7 +75,7 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [ ] Verify dev.26 nested scrolling in Phoenix: top-level tabs and Refresh remain reachable at normal window size; scroll to bottom, switch tabs, refresh, recover from redraw errors. Try a short/narrow window and confirm compact charts fit. Verify tile seams, same-time balance changes, flat series and segment breaks visually. Compare render latency with dev.23.
 
-- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 141 expected native tests (update count if further added).
+- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 145 expected native tests (update count if further added).
 
 - [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
 - [x] Static performance audit, bounded scenario cache, tile clipping fast rejection and synthetic native benchmark harness implemented in dev.32. See [PERFORMANCE.md](PERFORMANCE.md). No performance numbers asserted.
@@ -104,7 +104,9 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [x] Step 1, dev.35: compact Overview and grouped metrics, fractional accuracy bar, exact freshness details in Diagnostics. Native and host visual validation pending. Historical/unknown/stale states remain separate. Verify all numbers and partial fills, clock reversal and no-throws via native tests; compare English/Russian fresh and historical screenshots, normal and narrow windows.
 - [x] Step 2a, dev.36: chart labels and endpoint markers, thicker strokes, no bridged gaps; inspected SDK image/icon paths and 1024 unique SVG registry limit. Existing tile count unchanged. Added local synthetic PNG probe; native and live checks pending.
-- [ ] Step 2b: verify Diagnostics → Test local chart image displays both blue segments and gold endpoints at requested 640×160; node acceptance alone is not visibility. Try hide/reopen, check normal/narrow window. Only if supported, implement single-image rendering and measure resource/cache behavior. If unsupported, document limitation and retain tiled fallback; investigate bounded alternatives. Actual chart width/height and seams remain open.
+- [x] Step 2b evidence: dev.36 ran in Phoenix; screenshot shows PNG node accepted but blank, zero UI errors, Wide/Compact Trends visible and 13 balance segments. Full compile/test log not supplied. Reject PNG path for this host pending SDK improvement.
+- [x] Step 2c source, dev.37: account heading and compact metrics/upgrade layout, account counters separated from segment, routine storage footer removed, bounded progress palette; wide Trends two columns; optional bounded text charts, PNG probe removed. Native/WASM/host validation pending.
+- [ ] Verify dev.37 actual normal/narrow UI, English/Russian spacing and labels, known/unknown shovel effect, bar fills and two-column Trends. Try text charts on both screens, check glyph alignment, visible gaps, singletons, full width, switch back to SVG. If font unsuitable, remove experiment. SVG cap/seams and render cost still require measurement.
 - [ ] Step 3: Leaderboard/Session — personal rank placement, current segment before archive, compact tables and saved analytics with detailed methodology available; preserve evidence and pagination.
 - [ ] Step 4: Economy — compact offer effects, catalog columns (Russian cooldown text nearly overlaps price), comparison/simulation/timing clarity, no changed model or purchase mechanics.
 - [ ] Step 5: Diagnostics/Settings — group technical statuses, separate settings, preserve export contract and caveats.
