@@ -22,4 +22,4 @@ Use same host version, machine, channel and window size; no automated commands o
 4. Open Simulation with validated shop; repeat Refresh, change only interval A, open Simulation again. Compare Comparison and Simulation B/C outputs before/after. Record responsiveness and native benchmark output; do not infer host timings from it.
 5. Check Diagnostics for errors and normal restart persistence. Growing working set alone is not proof of a leak; repeat cycles and compare private memory after idle. Do not force GC, delete cache, kill process or change settings merely to improve measurements.
 
-No measurements have yet been executed for dev.32. Track outcomes in RELEASE_CHECKLIST.md.
+Dev.33 synthetic optimized native measurements were executed and recorded in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), section 6 (one run, rustc 1.100.1). Full-record encoded sizes: board 213020 B, archive 3549 B, journal 9135 B, history 7206 B. These are fixture sizes, not host limits or disk durability. Dev.43 repeat measurements and Phoenix measurements remain pending. See [ROADMAP.md](ROADMAP.md), stages 1 and 9.

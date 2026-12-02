@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.43: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 host screenshots confirm both renderers; dev.41 native tests passed; WASM failed, dev.42 build passed and visual review of all main sections completed; dev.43 rebuild pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
+Status at dev.43: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 host screenshots confirm both renderers; dev.41 native tests passed; WASM failed, dev.42 build passed and visual review of all main sections completed; dev.43 running UI evidenced; exact build/test log pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -123,3 +123,12 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [ ] Grouped dev.38–42 host checks: all screens EN/RU at normal/narrow width; control wrapping and scroll position, balance scope/renderer changes, comparison/timing, diagnostics/settings, no data/account/stale states where naturally available; confirm unchanged exports and saved history. Host Close and fixed viewport are outside plugin control; no live corruption or account switching required. Full dynamic translations and rendering require visual inspection.
 - [ ] Step 7: animations — dev.34 experiment isolated, first establish intermediate frame visibility and host cost, then decide whether to integrate. Do not merge blindly or change main history.
 - [ ] Step 8: final build, host functional/visual/negative checks and measurement, release only on explicit approval.
+
+## 7. Dev.43 visual evidence and master roadmap (2026-12-02)
+
+- [x] Remote baseline verified at db1ff2b8be5e9be3cb33218c4cc0dda3d1aab61a, Cargo version 2.1.0-dev.43, build script pin 3c0869fec4353e1dd46355c78f9b515c9eb0ffda. Local checkout not inspected.
+- [x] User supplied 17 screenshots of 15 subviews running dev.43 in Phoenix: Overview, Scores/Trends/My rank history, Current segment/Saved analytics/Event journal, Shop/Comparison/Simulation/Timing/Catalog, Status/Storage/Settings. Session scrolled screenshots show both navigation rows stay visible at tested size. No claim for narrow/short viewport.
+- [x] Snapshot evidence: balance 745, inventory 13/20, hits 175, misses 119, displayed accuracy 59.5%, listed chance 74%; saved analytics 117 observations, 46 hits, 19 misses, 70 collected, earned 517, spent 262, net +255. Retention 117/128 and archive 28/32. Journal cumulative equals retained in this capture; post-eviction UI not verified. Diagnostic UI errors 0, rejected 0, uncertain updates 0; queued storage is not disk confirmation.
+- [x] Economy visible Comparison baseline values agree with arithmetic (720/360/238 throws at 74%, 8.18 expected coins per throw); visible A/B simulation results and next offers reviewed. This is not a new Monte Carlo execution or comprehensive functional validation.
+- [x] Consolidated visual/functional backlog in [ROADMAP.md](ROADMAP.md), retaining all earlier unchecked gates. Rank history summary, storage retention, model selection objective, sampling robustness, payback, chart readability, dynamic locale and settings are proposed improvements, not shipped features.
+- [ ] Exact dev.43 native test output (155 expected), build log and component hash not supplied. Running UI confirms installation, not test execution. Active segment four-column metrics, lower Simulation C output, dev.43 Russian localization, normal restart, actual storage write durability, negative cases and host measurements remain open. No user-local files inspected or changed.
