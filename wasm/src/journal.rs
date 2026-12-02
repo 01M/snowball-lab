@@ -268,25 +268,22 @@ impl Journal{
             let t=token.trim();if t.is_empty()||!t.bytes().all(|b|b.is_ascii_digit()){return None;}
             v.push(t.parse::<u64>().ok()?);
         }
-        let h=v.pop()?;if v.len()<3||!matches!(v[0],1|2|3)||v[1]!=account||checksum(&v)!=h{return None;}
+        let h=v.pop()?;if v.len()<3||v[0]!=3||v[1]!=account||checksum(&v)!=h{return None;}
         let n=usize::try_from(v[2]).ok()?;
-        let header=if v[0]==3{3+TOTAL_WIDTH}else{3};
+        let header=3+TOTAL_WIDTH;
         if n>LIMIT||v.len()!=header+WIDTH*n{return None;}
         let mut j=Self::new(account);
-        // Rebuild only retained contributions. Legacy versions have no older totals.
+        // Rebuild retained contributions to validate the stored cumulative totals.
         for x in v[header..].chunks_exact(WIDTH){
-            if v[0]==1&&x[3]>6{return None;}
             let e=Entry{message:x[0],time:x[1],segment:x[2],event:Event::from_numbers(x[3],x[4])?,
                 balls:u32::try_from(x[5]).ok()?,capacity:u32::try_from(x[6]).ok()?,coins:u32::try_from(x[7]).ok()?,chance:u32::try_from(x[8]).ok()?};
             if !j.push(e){return None;}
         }
-        if v[0]==3{
-            let totals=Totals::from_numbers(&v[3..header])?;
-            let prefix=totals.without(j.totals)?;
-            // Eviction is possible only once the retained window has filled.
-            if prefix.observations>0&&n!=LIMIT{return None;}
-            j.totals=totals;
-        }
+        let totals=Totals::from_numbers(&v[3..header])?;
+        let prefix=totals.without(j.totals)?;
+        // Eviction is possible only once the retained window has filled.
+        if prefix.observations>0&&n!=LIMIT{return None;}
+        j.totals=totals;
         Some(j)
     }
 }
@@ -331,12 +328,9 @@ mod tests{
         assert!(!j.push(j.entries[0].clone()));
         assert_eq!(Journal::decode(&j.encode(),42),Some(j));
     }
-    #[test]fn purchase_archive_and_legacy(){
+    #[test]fn purchase_archive_roundtrip(){
         let mut j=Journal::new(42);
         assert!(j.push(Entry{message:1,time:1000,segment:1,event:Event::Snapshot,balls:18,capacity:20,coins:506,chance:54}));
-        let legacy=[1,42,1,1,1000,1,0,0,18,20,506,54];
-        let raw=format!("[{},{}]",legacy.iter().map(u64::to_string).collect::<Vec<_>>().join(","),checksum(&legacy));
-        assert_eq!(Journal::decode(&raw,42),Some(j.clone()));
         assert!(j.push(Entry{message:2,time:2000,segment:1,event:Event::Purchase{index:3,cost:40},balls:18,capacity:20,coins:466,chance:54}));
         assert_eq!(Journal::decode(&j.encode(),42),Some(j.clone()));
         assert_eq!(j.entries[1].event.label(),"Warm Mittens −40 coins");
@@ -456,16 +450,17 @@ mod tests{
         assert_eq!(restored.cumulative().observations,201);
         assert_eq!(restored.entries.len(),LIMIT);
     }
-    #[test]fn cumulative_legacy_v1_v2_migration_counts_once(){
+    #[test]fn fresh_journal_rejects_legacy_and_starts_empty(){
         let a=[1,42,1,1,1000,1,2,0,18,20,506,54];
         let b=[2,42,2,1,1000,1,2,0,18,20,506,54,2,2000,1,9,164,18,20,342,54];
-        let j=Journal::decode(&rechecksum(a.to_vec()),42).unwrap();
+        assert!(Journal::decode(&rechecksum(a.to_vec()),42).is_none());
+        assert!(Journal::decode(&rechecksum(b.to_vec()),42).is_none());
+        let mut j=Journal::new(42);
+        assert_eq!(j.cumulative(),Totals::default());assert!(j.entries.is_empty());
+        assert_eq!(Journal::decode(&j.encode(),42),Some(j.clone()));
+        assert!(j.push(entry(1,Event::Hit)));
         assert_eq!((j.cumulative().observations,j.cumulative().earned()),(1,10));
-        let j=Journal::decode(&rechecksum(b.to_vec()),42).unwrap();
-        let t=j.cumulative();
-        assert_eq!((t.observations,t.earned(),t.spent,t.net()),(2,10,164,-154));
-        let j2=Journal::decode(&j.encode(),42).unwrap();assert_eq!(j2,j);
-        assert_eq!(j2.export_json(),j.export_json());
+        assert_eq!(Journal::decode(&j.encode(),42),Some(j));
     }
     #[test]fn cumulative_ignores_duplicate_invalid_and_snapshot_deltas(){
         let mut j=Journal::new(42);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.17 — Fresh journal generation (audit step 5 revision)
+
+- Start the cumulative journal at a separate account-scoped v3 key. No legacy fallback, migration or deletion; schema 3 only. Existing v1/v2 keys, archive, other history and permissions are untouched.
+- New journal counters start at zero when no v3 value is returned; subsequent reloads restore v3 totals and retained rows. Invalid v3 data blocks journal writes rather than falling back.
+- Replace legacy migration coverage with explicit legacy rejection and fresh-start/roundtrip coverage (87 expected tests). Compilation and live validation pending.
+
 ## 2.1.0-dev.16 — Cumulative journal analytics (audit step 5)
 
 - Preserve cumulative accepted observation counts, hits, misses, purchases, spending and collected snowballs as retained rows are evicted. Derive earned coins from hit/miss counts and distinguish net observed flow from account balance. Display cumulative and retained analytics separately.
