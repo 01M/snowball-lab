@@ -8,6 +8,8 @@ impl Language{
 pub fn text(language:Language,value:&str)->&str{
     if language==Language::English{return value;}
     match value{
+        "SVG may disappear during long sessions. Switch to Text if blank."=>"SVG может исчезать при долгой работе. Если график пуст, выберите «Текст».",
+        "Includes cooldown and empty-inventory responses."=>"Включает ответы об ожидании и отсутствии снежков.",
         "Wide"=>"Широкий",
         "Compact"=>"Компактный",
         "Text"=>"Текст",
@@ -710,6 +712,8 @@ mod tests{
             "Storage",
             "Storage error",
             "Text charts · approximate resolution",
+            "SVG may disappear during long sessions. Switch to Text if blank.",
+            "Includes cooldown and empty-inventory responses.",
             "Throws span different listed chances; observed accuracy and the throw-weighted mean are descriptive only. No common-probability interval is shown.",
             "Time filters end at the last saved receipt, not now; no synthetic baseline.",
             "Timing",

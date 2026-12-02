@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.48 — Final host feedback
+
+- Default to the verified Text chart renderer on load/account reset. Keep optional Wide/Compact SVG with an explicit blank-chart fallback hint. The host's global 1024-asset registry remains a limitation; no claim to fix its implementation.
+- Hide unavailable page moves and skip no-op boundary redraws. Clarify throw filters include cooldown/empty-inventory responses; remove duplicate export note. No schema, model or grant changes.
+- Dev.47 host screenshots confirm journal/archive filter counts, archive arithmetic, restored history vs live stats, and Russian Overview. Dev.48 requires a fresh build and targeted smoke test; 166 native tests expected, no new test execution claimed.
+
 ## 2.1.0-dev.47 — Pre-validation review
 
 - Preserve ambiguous-read status across rejected journal/archive mutations; check both value and key presence before first writes to historical records, including legacy Hits fallback destination. If a record reappears or the first write returns an error, block further writes to that record until reload. No transactional absence/disk guarantee from SDK.

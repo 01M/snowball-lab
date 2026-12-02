@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.47.
+//! Snowball Bot observation; local archive 2.1.0-dev.48.
 mod core;
 mod archive;
 mod board;
@@ -82,7 +82,9 @@ thread_local! {
     static QUICK_OPEN: Cell<bool> = const { Cell::new(false) };
     static UI_ERRORS: Cell<u32> = const { Cell::new(0) };
     static CHART_SIZE: Cell<PlotSize> = const { Cell::new(PlotSize::Wide) };
-    static CHART_TEXT: Cell<bool> = const { Cell::new(false) };
+    // Dynamic SVG assets consume the host's process-wide, non-evicting registry.
+    // Use the verified Braille renderer by default; SVG remains opt-in.
+    static CHART_TEXT: Cell<bool> = const { Cell::new(true) };
     // Index, not a stored segment ID: resolve Current at render time.
     static BALANCE_SCOPE: Cell<Hook> = const { Cell::new(Hook::BalanceAll) };
     static DIAGNOSTIC_DETAILS: Cell<bool> = const { Cell::new(false) };
@@ -264,7 +266,7 @@ fn sync_account()->Option<u64>{
         OWNER_VERIFIED.set(0);OWNER_FOREIGN.set(0);OWNER_UNVERIFIED.set(0);RESTORED_SKIPPED.set(0);
         FRESHNESS.set(ui_state::Freshness::default());
         OBSERVATION_SPAN.set(ui_state::ObservationSpan::default());
-        CHART_SIZE.set(PlotSize::Wide);CHART_TEXT.set(false);BALANCE_SCOPE.set(Hook::BalanceAll);BOARD_DETAILS.set(false);DIAGNOSTIC_DETAILS.set(false);SESSION_DETAILS.set(false);ECONOMY_DETAILS.set(false);DIAGNOSTIC_SECTION.set(Hook::DiagnosticStatus);
+        CHART_SIZE.set(PlotSize::Wide);CHART_TEXT.set(true);BALANCE_SCOPE.set(Hook::BalanceAll);BOARD_DETAILS.set(false);DIAGNOSTIC_DETAILS.set(false);SESSION_DETAILS.set(false);ECONOMY_DETAILS.set(false);DIAGNOSTIC_SECTION.set(Hook::DiagnosticStatus);
         let mut navigation=LAST_SCREEN.get();navigation.reset();LAST_SCREEN.set(navigation);
         JOURNAL_PAGE.set(0);RANK_PAGE.set(0);ARCHIVE_PAGE.set(0);JOURNAL_FILTER.set(journal::EventFilter::All);ARCHIVE_THROWS.set(false);
         TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);SHOP_STATUS.set("Waiting for shop");*old=user;
@@ -275,7 +277,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.47: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.48: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -361,7 +363,7 @@ fn persist(me:u64,message:u64,time:u64){
         match storage::set(&key,&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
             Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.47: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.48: storage error: {e:?}"));}
         }
     });
 }
@@ -542,7 +544,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.47: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.48: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -675,7 +677,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.47: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.48: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -699,7 +701,8 @@ fn chart_size_button(root:&Node,size:PlotSize)->Result<(),String>{
         controls.insert(&node(tag,button(label,active))?,None);
     }
     root.insert(&controls,None);
-    if CHART_TEXT.get(){text(root,"Text charts · approximate resolution",TextStyle::Muted,None)?;}
+    if is_text{text(root,"Text charts · approximate resolution",TextStyle::Muted,None)?;}
+    else{text(root,"SVG may disappear during long sessions. Switch to Text if blank.",TextStyle::Muted,Some(GOLD))?;}
     Ok(())
 }
 /// The renderer fixes each SVG icon at 20px, so compose a bounded tile grid.
@@ -748,10 +751,10 @@ fn history_controls(root:&Node,kind:HistoryKind,p:ui_state::HistoryPage)->Result
     text(&controls,&lf!("Page {} / {} · {}–{} of {}","Стр. {} / {} · {}–{} из {}",p.index+1,p.pages,p.start+1,p.end,p.total),TextStyle::Label,Some(ICE))?;
     if p.pages>1{
         for (i,(tag,label)) in kind.hooks().into_iter().zip(["Newest","Newer","Older","Oldest"]).enumerate(){
+            // The desktop host may not visually distinguish disabled buttons.
+            // Only offer valid moves; page handlers still clamp stale requests.
             let disabled=if i<2{p.index==0}else{p.index+1==p.pages};
-            let mut component=button(label,false);
-            if let Component::Button(b)=&mut component{b.disabled=disabled;}
-            controls.insert(&node(tag,component)?,None);
+            if !disabled{controls.insert(&node(tag,button(label,false))?,None);}
         }
     }
     root.insert(&controls,None);
@@ -789,7 +792,9 @@ fn move_history(tag:Hook)->Result<(),String>{
         HistoryKind::Rank=>rank_count(BOARD_METRIC.with_borrow(|m|*m)),
         HistoryKind::Archive=>ARCHIVE.with_borrow(|a|a.as_ref().map_or(0,archive_count)),
     };
-    let p=kind.slice(total).moved([ui_state::PageMove::Newest,ui_state::PageMove::Newer,ui_state::PageMove::Older,ui_state::PageMove::Oldest][i]);
+    let current=kind.slice(total);
+    let p=current.moved([ui_state::PageMove::Newest,ui_state::PageMove::Newer,ui_state::PageMove::Older,ui_state::PageMove::Oldest][i]);
+    if p.index==current.index{return Ok(());}
     kind.set(p.index);
     update(screen.expect("active history"))
 }
@@ -1239,7 +1244,8 @@ fn journal_view(root:&Node)->Result<(),String>{
     let filters=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
     for (tag,f,label) in JOURNAL_FILTERS{filters.insert(&node(tag,button(label,filter==f))?,None);}
     root.insert(&filters,None);
-    if total>0{text(root,&lf!("{} of {} retained · export includes all","{} из {} сохранённых · экспорт включает все",p.total,total),TextStyle::Muted,None)?;}
+    if total>0{text(root,&lf!("{} of {} retained","{} из {} сохранённых",p.total,total),TextStyle::Muted,None)?;}
+    if filter==journal::EventFilter::Throws{text(root,"Includes cooldown and empty-inventory responses.",TextStyle::Muted,None)?;}
     history_controls(root,kind,p)?;
     if rows.is_empty(){
         let status=JOURNAL_STATUS.with_borrow(|s|*s);
@@ -1287,7 +1293,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.1.0-dev.47",&sunbird_version(),statuses);
+    let data=report.render("2.1.0-dev.48",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1733,7 +1739,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.47", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.48", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1937,15 +1943,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.47",
-    version: "2.1.0-dev.47",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.48",
+    version: "2.1.0-dev.48",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.47".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.48".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1959,7 +1965,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.0-dev.47: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.48: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -2105,7 +2111,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.47: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.48: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }
