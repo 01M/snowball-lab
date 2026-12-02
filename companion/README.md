@@ -263,3 +263,9 @@ overwritten; this is not a general clipboard backup. User copying during
 the session is preserved. Templates still use explicit Save / Load.
 CI loads WPF XAML in STA as a smoke test, without opening a session.
 The bounded cycle and WASM protocol v3 are unchanged from 0.10.1.
+
+### Avalonia desktop migration (preview 0.11.0)
+A separate C#/.NET 10 Avalonia desktop application lives in
+`companion/desktop`. The initial preview is a diagnostic frontend, not
+a replacement for the existing authorized test-cycle WPF launcher.
+Both artifacts remain available. No Rust or WASM behavior changes.

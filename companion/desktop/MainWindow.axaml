@@ -1,0 +1,70 @@
+<Window xmlns="https://github.com/avaloniaui"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:vm="using:Snowball.Desktop.ViewModels"
+ x:Class="Snowball.Desktop.MainWindow" x:DataType="vm:SessionViewModel"
+ Title="Snowball Companion · Avalonia preview" Width="1060" Height="740" MinWidth="780" MinHeight="560"
+ Background="#11151D" Foreground="#E8EDF6" WindowStartupLocation="CenterScreen">
+ <Grid Margin="24" RowDefinitions="Auto,*,Auto" RowSpacing="18">
+  <Grid ColumnDefinitions="*,Auto">
+   <StackPanel Spacing="4">
+    <TextBlock Classes="eyebrow" Text="SNOWBALL LAB / DESKTOP"/>
+    <TextBlock Text="Companion" FontSize="34" FontWeight="SemiBold"/>
+    <TextBlock Classes="muted" Text="Avalonia preview · Local diagnostics"/>
+   </StackPanel>
+   <Border Grid.Column="1" Classes="panel" Padding="16,10" VerticalAlignment="Center">
+    <StackPanel Spacing="4"><TextBlock Text="{Binding State}" FontSize="17" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="Bridge v3 · 0.11.0"/></StackPanel>
+   </Border>
+  </Grid>
+  <Grid Grid.Row="1" ColumnDefinitions="300,*" ColumnSpacing="16">
+   <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="12">
+     <Border Classes="panel">
+      <StackPanel Spacing="12">
+       <TextBlock Text="Connection" FontSize="18" FontWeight="SemiBold"/>
+       <TextBlock Classes="muted" Text="{Binding PairStatus}" TextWrapping="Wrap"/>
+       <Button Content="Copy pairing key" Click="CopyKey" IsEnabled="{Binding CanStart}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+       <Button Content="Rotate key" Click="RotateKey" IsEnabled="{Binding CanStart}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+       <TextBlock Classes="muted" Text="Key stays encrypted in your Windows profile. Rotate only when necessary." TextWrapping="Wrap"/>
+      </StackPanel>
+     </Border>
+     <Border Classes="panel">
+      <StackPanel Spacing="10">
+       <TextBlock Text="Session" FontSize="18" FontWeight="SemiBold"/>
+       <TextBlock Classes="eyebrow" Text="DIAGNOSTIC STREAM"/>
+       <TextBlock Classes="muted" Text="Start the receiver, then start the diagnostic stream in Sunbird. Run /stats manually to refresh the observation." TextWrapping="Wrap"/>
+       <TextBlock Classes="muted" Text="This preview does not submit commands. Keep the existing WPF launcher for the authorized test plan." TextWrapping="Wrap"/>
+       <TextBlock Classes="muted" Text="{Binding WorkerStatus}" TextWrapping="Wrap"/>
+      </StackPanel>
+     </Border>
+    </StackPanel>
+   </ScrollViewer>
+   <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="12">
+    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+     <Border Classes="panel" Padding="14"><StackPanel Spacing="5"><TextBlock Classes="muted" Text="Inventory"/><TextBlock Classes="metric" Text="{Binding Inventory}"/></StackPanel></Border>
+     <Border Grid.Column="1" Classes="panel" Padding="14"><StackPanel Spacing="5"><TextBlock Classes="muted" Text="Coins"/><TextBlock Classes="metric" Text="{Binding Coins}"/></StackPanel></Border>
+     <Border Grid.Column="2" Classes="panel" Padding="14"><StackPanel Spacing="5"><TextBlock Classes="muted" Text="Collect cooldown"/><TextBlock Classes="metric" Text="{Binding Cooldown}"/></StackPanel></Border>
+    </Grid>
+    <Border Grid.Row="1" Classes="panel">
+     <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="9">
+      <Grid ColumnDefinitions="*,Auto">
+       <TextBlock Text="Session activity" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       <Button Grid.Column="1" Content="Clear log" Click="ClearLog"/>
+      </Grid>
+      <TextBlock Grid.Row="1" Classes="muted" Text="{Binding Activity}" TextWrapping="Wrap"/>
+      <TextBlock Grid.Row="2" Classes="muted" Text="{Binding Counters}" TextWrapping="Wrap"/>
+      <TextBox Grid.Row="3" Name="LogBox" Text="{Binding Log, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+       FontFamily="Consolas" FontSize="12" Background="#101620" BorderBrush="#293548" Padding="12" VerticalContentAlignment="Top"
+       ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+     </Grid>
+    </Border>
+   </Grid>
+  </Grid>
+  <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+   <TextBlock Classes="muted" Text="Loopback only · No direct Discord requests" VerticalAlignment="Center"/>
+   <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+    <Button Content="Stop" Click="StopSession" IsEnabled="{Binding CanStop}" MinWidth="90" HorizontalContentAlignment="Center"/>
+    <Button Classes="accent" Content="Start session" Click="StartSession" IsEnabled="{Binding CanStart}" MinWidth="145" HorizontalContentAlignment="Center"/>
+   </StackPanel>
+  </Grid>
+ </Grid>
+</Window>

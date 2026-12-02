@@ -1,0 +1,54 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Input.Platform;
+using Avalonia.Threading;
+using Snowball.Desktop.ViewModels;
+
+namespace Snowball.Desktop;
+
+public partial class MainWindow : Window
+{
+    private readonly SessionViewModel model;
+    private readonly DispatcherTimer timer;
+    private bool closing;
+    public MainWindow()
+    {
+        InitializeComponent();
+        var logBox = this.FindControl<TextBox>("LogBox") ?? throw new InvalidOperationException("Missing log control");
+        model = new SessionViewModel();
+        DataContext = model;
+        timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            if (model.Drain()) logBox.CaretIndex = logBox.Text?.Length ?? 0;
+        };
+        timer.Start();
+        Closing += OnWindowClosing;
+        Closed += (_, _) => timer.Stop();
+    }
+    private async void CopyKey(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Clipboard is null) throw new InvalidOperationException("Clipboard unavailable");
+            await Clipboard.SetTextAsync(model.Key);
+            model.KeyCopied();
+        }
+        catch (Exception ex) { model.Report("Clipboard: " + ex.GetType().Name); }
+    }
+    private void RotateKey(object? sender, RoutedEventArgs e) => model.Rotate();
+    private async void StartSession(object? sender, RoutedEventArgs e) => await model.StartAsync();
+    private void StopSession(object? sender, RoutedEventArgs e) => model.Stop();
+    private void ClearLog(object? sender, RoutedEventArgs e) => model.Clear();
+    private async void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (!model.IsRunning) return;
+        e.Cancel = true;
+        if (closing) return;
+        closing = true;
+        model.Stop();
+        // Keep the window alive until the owned worker has actually exited.
+        if (await model.WaitStoppedAsync(TimeSpan.FromSeconds(5))) Close();
+        else { closing = false; model.Report("Worker has not exited; retry Stop before closing."); }
+    }
+}
