@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.16 — Cumulative journal analytics (audit step 5)
+
+- Preserve cumulative accepted observation counts, hits, misses, purchases, spending and collected snowballs as retained rows are evicted. Derive earned coins from hit/miss counts and distinguish net observed flow from account balance. Display cumulative and retained analytics separately.
+- Store totals and retained rows together in journal schema 3 under the existing v2 key. Read v1/v2 and seed totals exactly once from retained entries. Validate cumulative totals against retained contributions and feasible evicted-prefix counts; reject overflow before mutation. Historical omissions and earlier identity assumptions cannot be repaired by migration.
+- Keep the 128-row window, retained plots, JSON/CSV export schema and grants unchanged. Older builds cannot read schema 3 after it is written; preserve the data on rollback. Host write durability is not confirmed.
+- Five additional host-independent tests (87 expected); native compilation and live migration validation pending.
+
 ## 2.1.0-dev.15 — Archive and journal restart boundary (audit step 4)
 
 - At account load, use the newer message ID from the independently decoded archive and journal as a fixed personal-response boundary. Do not restore live stats, merge records, or rewrite old history. Ignore old responses before owner parsing and in the host-independent tracker, including after a fresh snapshot.
