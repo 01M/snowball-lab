@@ -10,4 +10,4 @@ pwsh -File .\experiments\wasm-ui-alpha3\build.ps1 -Reuse -WorkDir <previous dedi
 ```
 Or omit both switches for a fresh checkout. Output: out/snowball-lab-ui-preview-alpha3.wasm. Install separately.
 
-Check Diagnostics for six filled and four outlined segments. Verify leaderboard columns align, toggle switches correctly and tab close/reopen works. The Rust source is not compiled or visually verified yet.
+Check Diagnostics for six filled and four outlined segments. Verify leaderboard columns align, toggle switches correctly and tab close/reopen works. Windows visual validation passed: SVG segments, aligned leaderboard cells, and the five screens rendered. Performance was not measured.

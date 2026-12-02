@@ -1,12 +1,65 @@
 # Changelog
 
+## Unreleased — documentation
+
+- Synchronize documentation with the current JS and WASM implementations and observed test results.
+- Retain the latest UI/documentation wording changes; no functional changes.
+
+## 2.0.0-beta.4 — Economy
+
+- Parse and validate observed upgrade shop quotes.
+- Port one-step projections and seeded Monte Carlo from JS; cache results by inputs.
+- Add native shop and model comparisons.
+- Preserve Beta 2 plugin identity and archive keys.
+- 37/37 Rust tests passed on Windows; current Phoenix Economy integration check pending.
+
+## 2.0.0-beta.3 — Leaderboard
+
+- Add public top-10 capture, bounded local history, own rank, and SVG trends.
+- Display UTC dates and fractional inventory indicators.
+- Preserve personal archive schema and plugin identity.
+- 28 tests included; user reported integration checklist passed.
+
+## 2.0.0-beta.2 — Persistence
+
+- Account-scoped archive of up to 32 observation segments.
+- Versioned checksummed storage; historical data stays separate from live state.
+- Normal restart recovery and creation of a fresh segment verified in Phoenix.
+
+## 2.0.0-beta.1.1 — Parser hotfix
+
+- Accept formatted upgrade names and identify the specific invalid stats field.
+- Verified live collect/throw accounting and reconciliation (216 to 245 coins, five throws, matched).
+
+## 2.0.0-beta.1 — Observer core
+
+- Port incoming event routing, current-account lookup, stats and incremental parser, reconciliation and session review to Rust.
+- Seven core tests and WASM build passed; initial live stats format required the subsequent hotfix.
+
+## 2.0.0-alpha.4 / alpha.3 / alpha.2 / alpha.1 — Native UI
+
+- Alpha 1: native screens and tabs; compiled and visually verified.
+- Alpha 2: grids and inline SVG icons rendered; PNG data URI probes were blank.
+- Alpha 3: aligned leaderboard cells and reusable SVG segments.
+- Alpha 4: inventory and exact level segments, composite SVG trends and reduced header clutter.
+
+## JavaScript 1.2.1 — Current comparison baseline
+
+- Native page navigation with sheet fallback, five separate views.
+- Public leaderboard history, session review and offline economy comparison.
+- Local regression and synthetic event workload available.
+
+## 1.0.1
+
+- Recognize observed throw cooldown responses without changing the last valid state; verified subsequent reconciliation.
+
 ## 1.0.0
 
 - Bound deduplication window and recover with a fresh stats snapshot at capacity.
 - Save historical observation segment without merging accounts or sessions after reload.
 - Revalidate shop effects against fresh stats.
 - Add reproducible local regression tests.
-- Live QuickJS verification pending.
+- Initial live QuickJS verification was pending at publication; later versions were tested in Phoenix.
 
 ## 0.9.0
 

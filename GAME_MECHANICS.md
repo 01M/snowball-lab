@@ -1,14 +1,39 @@
 # Game mechanics
 
-Observed: initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; hit earns 10 coins, miss 3. Leaderboard counts hits. Collection is capped by available inventory. Throw has a cooldown of unknown duration.
+Observations from Snowball Bot responses and shop snapshots, as of 2026-12-02. Values may change with the event or bot configuration.
 
-| Upgrade | Confirmed next effect | Cost |
-|---|---|---:|
-| Bigger Pockets I | 5 to 8 | 20 |
-| Snow Shovel I | 1 to 2 | 30 |
-| Snow Shovel II | 2 to 3 | 54 |
-| Snow Shovel III | 3 to 4 | 97 |
-| Aim Training I | 50% to 54% | 25 |
-| Warm Mittens I | 30s to 26s | 40 |
+## Confirmed baseline
 
-Unknown: later levels, exact throw cooldown, cooldown independence, channel slow mode interaction. Price growth of 1.8 for shovel is a hypothesis, not a confirmed general rule.
+Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; hit earns 10 coins, miss 3. Leaderboard counts hits. Collection is capped by available inventory. An accepted throw consumes one snowball; a cooldown rejection does not. Repeated throws at the same target were accepted. Exact throw cooldown remains unknown.
+
+## Observed upgrade levels and quotes
+
+| Upgrade | Level reached / quoted | Effect | Cost (coins) | Evidence |
+| --- | --- | --- | ---: | --- |
+| Bigger Pockets | I | 5 → 8 capacity | 20 | Purchased |
+| Bigger Pockets | II | 8 → 11 | 30 | Purchased |
+| Bigger Pockets | III | 11 → 14 | 45 | Purchased |
+| Bigger Pockets | IV | 14 → 17 | 68 | Purchased |
+| Bigger Pockets | V | 17 → 20 | 101 | Purchased |
+| Snow Shovel | I | 1 → 2 per collect | 30 | Purchased |
+| Snow Shovel | II | 2 → 3 | 54 | Purchased |
+| Snow Shovel | III | 3 → 4 | 97 | Purchased |
+| Snow Shovel | IV | 4 → 5 | 175 | Shop quote |
+| Aim Training | I | 50% → 54% hit chance | 25 | Purchased |
+| Aim Training | II | 54% → 58% | 40 | Shop quote |
+| Warm Mittens | I | 30s → 26s cooldown | 40 | Shop quote |
+
+Observed maximum levels: Bigger Pockets 10, Snow Shovel 5, Aim Training 10, Warm Mittens 5.
+
+The observed capacity sequence matches 5 + 3 × level through level V. The observed Pockets prices match rounded 20 × 1.5^(level − 1) through level V; 152 for level VI is an extrapolation, not a confirmed quote. Price growth of 1.8 for shovel is a hypothesis, not a confirmed general rule. Later levels should be verified from actual shop responses.
+
+## Reconciled examples
+
+- Beta 1.1: 216 → 245 coins, 8 → 7 snowballs, 53 → 55 hits, 52 → 55 misses, 110 → 114 collected. One collection of four, two hits and three misses; matched.
+- Beta 2: 245 → 271 coins, 15 → 15 snowballs, 55 → 57 hits, 55 → 57 misses, 122 → 126 collected. Four throws and four collected snowballs; matched.
+
+## Model assumptions and unknowns
+
+Throw intervals of 5/10/15 seconds are hypothetical scenarios, not measured cooldowns. Collect/throw cooldown independence and a two-second interaction gap are assumptions. Channel slow mode interaction is unknown. The simulation assumes independent hit outcomes, uses a one-hour horizon, and evaluates each currently observed offer at most once. It does not establish future prices or guaranteed outcomes.
+
+Small samples cannot establish whether the listed hit chance is accurate; session review uses a Wilson interval to show uncertainty.

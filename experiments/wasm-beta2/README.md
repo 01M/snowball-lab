@@ -14,6 +14,6 @@ if ($LASTEXITCODE -eq 0) { & $test }
 pwsh -File .\experiments\wasm-beta2\build.ps1 -Reuse -WorkDir <existing dedicated SDK checkout>
 ```
 
-18 tests (9 prior + 9 new). Rust compilation/tests not executed in authoring environment. Output: out/snowball-lab-beta2.wasm. Disable previous Beta, keep JS Observer. Run self /stats, observe a few actions, repeat /stats, confirm matched. Close and reopen client normally, open Beta 2 before new /stats: expect HISTORICAL and matching saved numbers; then run /stats and confirm new segment. Diagnostics shows queue status and segment count. Leaderboard/Economy still not ported.
+18 tests (9 prior + 9 new). Normal restart recovery, archived values, fresh stats reconciliation and creation of a new segment were verified in Phoenix on Windows. Standalone 18-test output was not retained; the later 37-test Beta 4 suite includes these regressions. Output: out/snowball-lab-beta2.wasm. Disable previous Beta, keep JS Observer. Run self /stats, observe a few actions, repeat /stats, confirm matched. Close and reopen client normally, open Beta 2 before new /stats: expect HISTORICAL and matching saved numbers; then run /stats and confirm new segment. Diagnostics shows queue status and segment count. Leaderboard/Economy still not ported.
 
 SDK references: [storage and host WIT](https://github.com/sunbird-tools/sunbird/blob/3c0869fec4353e1dd46355c78f9b515c9eb0ffda/wit/types.wit), [write-behind implementation](https://github.com/sunbird-tools/sunbird/blob/3c0869fec4353e1dd46355c78f9b515c9eb0ffda/crates/runtime/src/wasm/imports.rs).

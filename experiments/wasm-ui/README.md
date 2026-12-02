@@ -1,6 +1,6 @@
 # Snowball Lab — native WASM UI preview (2.0.0-alpha.1)
 
-**Source prototype; not compiled or visually verified yet.** The stable JavaScript observer is unchanged. This separately named plugin uses fixed sample numbers only, no live data, gateway listener, storage, transport, or extra permissions.
+**Compiled and visually verified on Windows.** The stable JavaScript observer is unchanged. This separately named plugin uses fixed sample numbers only, no live data, gateway listener, storage, transport, or extra permissions.
 
 ## What to verify
 
@@ -24,7 +24,7 @@ pwsh -File .\experiments\wasm-ui\build.ps1
 
 Expected output: `experiments/wasm-ui/out/snowball-lab-ui-preview.wasm`. The upstream packer converts the core module into a component and validates it; raw cargo output is not the final installable file.
 
-Try installing the resulting file through Sunbird Settings → Plugins → local file, if the installed loader supports WASM components. No need to remove the stable JS observer. If the file picker rejects the extension, do not rename the file to .js: report the loader version/error.
+Install the resulting file through Sunbird Settings → Plugins → local file. The tested Phoenix loader accepted the WASM component. No need to remove the stable JS observer. If the file picker rejects the extension, do not rename the file to .js: report the loader version/error.
 
 ## SDK references (pinned revision)
 

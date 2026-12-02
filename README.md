@@ -1,19 +1,58 @@
 # Snowball Lab
 
-Local personal Snowball statistics observer for Sunbird / Discord Phoenix.
+Local personal Snowball statistics observer for Sunbird / Discord Phoenix. Native statistics, public leaderboard history, session review and offline economy modeling.
 
-## Installation
+## Current versions
 
-Use Sunbird's + URL with the pinned release:
-https://raw.githubusercontent.com/01M/snowball-lab/37c5edc749b902b5a71be82cb606e11042ef0161/dist/snowball-lab-observer.js
+| Implementation | Version | Status |
+| --- | --- | --- |
+| Rust / WebAssembly | 2.0.0-beta.4 | Current development build; 37/37 host-independent Rust tests passed on Windows. Phoenix Economy integration pending. |
+| JavaScript / QuickJS | 1.2.1 | Existing observer and comparison baseline; native panel and storage verified in Phoenix. |
 
-Disable older copies first. Run `/stats` and `/upgrade`, then open Snowball Lab in the channel header.
+The WASM build provides five native screens: **Overview**, **Leaderboard**, **Session**, **Economy**, and **Diagnostics**. Refresh redraws local observations. Leaderboard history and personal archives are stored separately. Historical values remain distinct from fresh statistics.
 
-## Status
+## Install WASM (Windows)
 
-Observer 1.0.0: bounded 20,000-entry deduplication window; a fresh stats snapshot recovers a full window without reloading. Historical observation segment is saved locally, never merged into a new session. Old storage records remain supported.
+Prerequisites: PowerShell 7, Git, Rust via rustup, Windows Rust linker (MSVC Build Tools where required), and Binaryen's wasm-opt on PATH. The build script pins Sunbird SDK revision 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20.
 
-Native panel and storage were verified in earlier versions. 1.0.0 was tested against a mocked environment, not yet live in QuickJS. The offline model uses hypothetical throw cooldowns (5/10/15 seconds), independent cooldowns and a two-second action gap.
+From a new checkout:
+
+```powershell
+git clone https://github.com/01M/snowball-lab.git
+cd snowball-lab
+```
+
+From an existing synchronized checkout, run git pull --ff-only instead of cloning.
+
+Run the core tests and build:
+
+```powershell
+$test = Join-Path $env:TEMP "snowball-beta4-tests.exe"
+rustc --edition=2024 --test .\experiments\wasm-beta4\src\tests.rs -o $test
+if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
+& $test
+if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
+
+pwsh -File .\experiments\wasm-beta4\build.ps1
+if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
+explorer .\experiments\wasm-beta4\out
+```
+
+Install snowball-lab-beta2.wasm through the Sunbird local plugin installer. The filename is intentional: Beta 2–4 share a plugin identity so existing archives remain available. The internal version is 2.0.0-beta.4. Update the existing WASM plugin without removing its storage; retain the earlier binary for rollback. Use a fresh SDK checkout for each different version. If the output already exists, specify a new -OutputDir rather than overwriting it.
+
+Run self /stats and /upgrade, then open Snowball Lab in the channel header. Keep the JavaScript observer until the current integration checks pass.
+
+See [Beta 4 notes](experiments/wasm-beta4/README.md) for model assumptions and validation.
+
+## Install JavaScript (QuickJS)
+
+Use Sunbird's + URL with this pinned v1.2.1 source:
+
+```text
+https://raw.githubusercontent.com/01M/snowball-lab/376dcf40ceecb2cb6fe45bda3974a65d4a2bfb04/dist/snowball-lab-observer.js
+```
+
+Disable older copies first. Run /stats and /upgrade, then open Snowball Lab in the channel header. JS and WASM have separate storage; no history migration has been performed.
 
 ## Local tests
 
@@ -22,6 +61,25 @@ node tests/observer-regression.mjs
 node tests/mock-executor.mjs 60
 ```
 
-The timed test runs at a target 100 synthetic events per second in Node.js. It does not measure native UI, actual storage, or prove absence of memory leaks. The workload ends with a deliberately malformed event; its reported truth refers to the last valid state.
+The timed Node.js test targets 100 synthetic events per second. It does not measure native UI, actual storage, or prove absence of memory leaks. The workload ends with a deliberately malformed event; its reported truth refers to the last valid state.
 
-See GAME_MECHANICS.md for confirmed facts and open questions.
+The Rust tests cover the parser, archive, leaderboard and economy, including numerical parity with the JS model on a fixed synthetic shop. The offline model uses hypothetical throw intervals (5/10/15 seconds), independent cooldowns and a two-second action gap.
+
+## Project history
+
+| Stage | Milestone | Validation |
+| --- | --- | --- |
+| [Alpha 1](experiments/wasm-ui/README.md) | Native WASM UI | Compiled and visually checked |
+| [Alpha 2](experiments/wasm-ui-alpha2/README.md) | Grids and SVG/PNG probes | SVG and grids rendered; embedded PNG did not |
+| [Alpha 3](experiments/wasm-ui-alpha3/README.md) | Aligned tables and SVG segments | Visually checked |
+| [Alpha 4](experiments/wasm-ui-alpha4/README.md) | Composite SVG trends | Visually checked |
+| [Beta 1](experiments/wasm-beta1/README.md) | Observer core | 7 tests passed; initial live stats format failed |
+| [Beta 1.1](experiments/wasm-beta1-hotfix/README.md) | Parser hotfix | Live reconciliation passed |
+| [Beta 2](experiments/wasm-beta2/README.md) | Persistent archives | Normal restart recovery passed |
+| [Beta 3](experiments/wasm-beta3/README.md) | Leaderboard and history | User reported checklist passed |
+| [Beta 4](experiments/wasm-beta4/README.md) | Economy and Monte Carlo | 37/37 core tests passed; integration pending |
+| RC | Performance and reliability | Planned |
+
+More: [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Game mechanics](GAME_MECHANICS.md).
+
+Do not commit personal logs, credentials or generated local binaries.
