@@ -1,10 +1,17 @@
 # Changelog
 
+## 2.1.0-dev.9 — Retained session analytics
+
+- Separate active-segment review from retained journal totals: earned, spent, net observed flow, purchases, collected and accuracy grouped by reported chance. Totals exclude missing/evicted events; never combine journal totals with segment archive totals.
+- Plot absolute balance across the latest nondecreasing receipt-clock range; segment boundaries are not joined. Keep existing storage schemas and keys.
+- Diagnostics retains the last rejection across stats recovery until account change/reload; group diagnostic sections. Exercise previously untested display helpers and use the declared window list.
+- Four additional host-independent tests (62 expected). Compilation and runtime validation pending. No new grants or outgoing actions.
+
 ## 2.1.0-dev.8 — Verified purchase observations
 
 - Parse successful upgrade confirmations. Require a fresh tracker and a previously validated matching shop quote, next level, old/new effect, and exact balance after cost. Duplicate detection precedes validation; unknown or mismatched responses require /stats. Invalidate the used quote; no inferred next price or effect.
 - Record verified purchases and costs in journal v2, reading legacy v1 if v2 is absent. Preserve the legacy key; existing session, leaderboard and shop history archives are unchanged. Session shows verified earned/spent/net for the current segment and distinguishes mixed listed hit chances.
-- Five added host-independent tests; combined development suite has 58 expected tests. Raw confirmation format and live reconciliation still need a smoke test. No new grants or outgoing requests.
+- Five added host-independent tests; combined development suite has 58 expected tests. Windows validation: 58/58 tests in 0.07 s, WASM packed (158956 bytes, SHA-256 93E8112352F816C44D44386B128E63C5C1C258051A2F17D6E7C6E54E29E83FFE), one unused-constant build warning. Phoenix screenshots show all primary tabs, composer menu, three accepted leaderboard categories, preserved Hits history, and verified Aim Training V purchase (410 → 246 coins, 66% → 70%). Journal accepted the purchase at 07:58:08 UTC, before matching server values at 07:58:29 UTC; an intervening rejection caused a new segment (reason unknown). Clipboard action, all window switches and post-restart persistence not independently confirmed. No new grants or outgoing requests.
 
 ## 2.1.0-dev.7 — Quick Actions
 

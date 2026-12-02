@@ -24,7 +24,8 @@ Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; h
 | Aim Training | II | 54% → 58% | 40 | Purchased |
 | Aim Training | III | 58% → 62% | 64 | Purchased |
 | Aim Training | IV | 62% → 66% | 102 | Purchased |
-| Aim Training | V | 66% → 70% | 164 | Shop quote |
+| Aim Training | V | 66% → 70% | 164 | Purchased |
+| Aim Training | VI | 70% → 74% | 262 | Shop quote |
 | Warm Mittens | I | 30s → 26s cooldown | 40 | Purchased |
 | Warm Mittens | II | 26s → 22s cooldown | 76 | Purchased |
 | Warm Mittens | III | 22s → 18s cooldown | 144 | Purchased |
@@ -36,7 +37,7 @@ The observed capacity sequence matches 5 + 3 × level through level V. The obser
 
 Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The confirmed table now contains 19 of 30 upgrade levels, including unpurchased quotes.
 
-Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40 − 64 − 102 = 99 coins. The observed effects through the level V quote increase listed hit chance by four percentage points per level. Prices 25, 40, 64, 102 and 164 are consistent with rounding 25 × 1.6^(level − 1) to the nearest integer; levels VI–X remain unverified.
+Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40 − 64 − 102 = 99 coins. The observed effects through the level V quote increase listed hit chance by four percentage points per level. Prices 25, 40, 64, 102 and 164 are consistent with rounding 25 × 1.6^(level − 1) to the nearest integer; levels VII–X remain unverified; VI was subsequently quoted at 262 coins.
 
 ## Reconciled examples
 

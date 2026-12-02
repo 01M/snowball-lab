@@ -213,6 +213,14 @@ mod tests{
         assert!(p[1].1<p[0].1&&p[2].1>p[0].1);
         assert!(!tile_path(&p,0).is_empty());assert!(!tile_path(&p,5).is_empty());
     }
+    #[test]fn presentation_labels_and_windows(){
+        for (i,m) in Metric::ALL.into_iter().enumerate(){
+            assert_eq!(m.index(),i);assert!(!m.label().is_empty());assert!(!m.unit().is_empty());assert!(m.key().starts_with("snowball-board-"));
+        }
+        assert_eq!(Window::ALL.map(Window::label),["15m","1h","6h","24h","All"]);
+        assert_eq!(Window::ALL.map(Window::millis),[Some(900_000),Some(3_600_000),Some(21_600_000),Some(86_400_000),None]);
+        assert_eq!(span_text(3_888_000),"1h 4m");
+    }
     #[test]fn categories_and_units(){
         let coins=RAW.replace(" hits"," coins");
         let pelted=RAW.replace(" hits"," times hit");

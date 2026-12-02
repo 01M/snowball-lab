@@ -104,3 +104,86 @@ mod tests {
         assert_eq!(dry_run(c).unwrap().len(), 2);
     }
 }
+
+#[derive(Clone, Debug)]
+pub struct Run {
+    config: Config, steps: Vec<Step>, cursor: usize, pending: Option<Step>,
+    time: u32, balls: u32, status: &'static str, active: bool,
+}
+impl Run {
+    pub fn start(config: Config) -> Option<Self> {
+        let steps=dry_run(config)?;
+        let active=!steps.is_empty();
+        Some(Self { config, steps, cursor:0, pending:None, time:0,
+            balls:config.balls, status:if active{"Ready"}else{"Complete"}, active })
+    }
+    pub fn active(&self)->bool{self.active}
+    pub fn status(&self)->&'static str{self.status}
+    pub fn time(&self)->u32{self.time}
+    pub fn balls(&self)->u32{self.balls}
+    pub fn capacity(&self)->u32{self.config.capacity}
+    pub fn completed(&self)->usize{self.cursor}
+    pub fn total(&self)->usize{self.steps.len()}
+    pub fn pending(&self)->Option<Step>{self.pending}
+    pub fn stop(&mut self,reason:&'static str){
+        if self.active{self.active=false;self.pending=None;self.status=reason;}
+    }
+    pub fn advance(&mut self){
+        if !self.active||self.pending.is_some(){return;}
+        if let Some(step)=self.steps.get(self.cursor).copied(){
+            self.time=step.at;self.pending=Some(step);self.status="Waiting for mock response";
+        }else{self.stop("Complete");}
+    }
+    fn reply(&mut self,observed:u32){
+        if !self.active{return;}
+        let Some(step)=self.pending else{return;};
+        if observed!=step.balls_after{self.stop("Mock response mismatch");return;}
+        self.balls=observed;self.cursor+=1;self.pending=None;
+        if self.cursor==self.steps.len(){self.stop("Complete");}else{self.status="Ready";}
+    }
+    pub fn success(&mut self){
+        if let Some(step)=self.pending{self.reply(step.balls_after);}
+    }
+    pub fn mismatch(&mut self){
+        if let Some(step)=self.pending{self.reply(if step.balls_after==0{1}else{0});}
+    }
+    pub fn timeout(&mut self){
+        if self.active&&self.pending.is_some(){self.time=self.time.saturating_add(10);self.stop("Mock timeout");}
+    }
+}
+#[cfg(test)]
+mod executor_tests{
+    use super::*;
+    fn start()->Run{
+        Run::start(Config{balls:0,capacity:5,gain:1,collect_interval:30,throw_interval:5}).unwrap()
+    }
+    #[test] fn one_pending_and_confirmed_only(){
+        let mut r=start();r.advance();let pending=r.pending();r.advance();
+        assert_eq!(r.pending(),pending);assert_eq!(r.balls(),0);assert_eq!(r.completed(),0);
+        r.success();assert_eq!(r.balls(),1);assert_eq!(r.completed(),1);
+        r.success();assert_eq!(r.completed(),1);assert!(r.pending().is_none());
+    }
+    #[test] fn successful_run_finishes(){
+        let mut r=start();let n=r.total();
+        for _ in 0..n{r.advance();r.success();}
+        assert!(!r.active());assert_eq!(r.status(),"Complete");assert_eq!(r.completed(),n);
+        r.advance();assert!(r.pending().is_none());
+    }
+    #[test] fn timeout_stops_without_applying(){
+        let mut r=start();r.advance();r.timeout();assert_eq!(r.status(),"Mock timeout");
+        assert_eq!(r.time(),10);assert_eq!(r.balls(),0);assert_eq!(r.completed(),0);assert!(!r.active());
+        r.success();assert_eq!(r.balls(),0);
+    }
+    #[test] fn mismatch_stops_without_applying(){
+        let mut r=start();r.advance();r.mismatch();assert_eq!(r.status(),"Mock response mismatch");
+        assert!(!r.active());assert_eq!(r.balls(),0);assert_eq!(r.completed(),0);
+    }
+    #[test] fn stop_clears_pending_and_is_terminal(){
+        let mut r=start();r.advance();r.stop("Account changed");r.success();r.advance();r.stop("other");
+        assert_eq!(r.status(),"Account changed");assert!(r.pending().is_none());assert_eq!(r.completed(),0);
+    }
+    #[test] fn responses_without_pending_are_noops(){
+        let mut r=start();r.success();r.timeout();r.mismatch();
+        assert!(r.active());assert_eq!(r.status(),"Ready");assert_eq!(r.capacity(),5);assert_eq!(r.time(),0);
+    }
+}
