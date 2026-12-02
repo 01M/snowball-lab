@@ -8,6 +8,19 @@ impl Language{
 pub fn text(language:Language,value:&str)->&str{
     if language==Language::English{return value;}
     match value{
+        "Wide"=>"Широкий",
+        "Compact"=>"Компактный",
+        "Text"=>"Текст",
+        "Receipt span · includes idle time"=>"Интервал получения · включая простой",
+        "Export includes all retained entries · no account/message IDs."=>"Экспорт включает все сохранённые записи · без ID аккаунта и сообщений.",
+        "Unobserved events are not reconstructed; older recorded events may be evicted."=>"Ненаблюдаемые события не восстанавливаются; старые записанные события могут вытесняться.",
+        "Hide details"=>"Скрыть подробности",
+        "Show details"=>"Показать подробности",
+        "Interface language"=>"Язык интерфейса",
+        "Desktop only · disable before changing preset. Shortcut off after reload."=>"Только ПК · отключите перед сменой сочетания. После перезапуска сочетание выключено.",
+        "Focused client only; shortcut conflicts may go undetected."=>"Только активное окно; конфликты сочетаний могут не обнаруживаться.",
+        "Reset: English, Composer on, Ctrl+Alt+9, shortcut off. Game history is untouched."=>"Сброс: английский, кнопка ввода вкл., Ctrl+Alt+9, сочетание выкл. История игры не изменяется.",
+        "— means unavailable."=>"— означает недоступные данные.",
         "LAST OBSERVED"=>"ПОСЛЕДНЕЕ МЕСТО",
         "BEST OBSERVED"=>"ЛУЧШЕЕ МЕСТО",
         "WORST OBSERVED"=>"ХУДШЕЕ МЕСТО",
@@ -451,6 +464,17 @@ pub fn text(language:Language,value:&str)->&str{
         _=>value,
     }
 }
+/// Group integer digits for presentation only; never use for IDs, dates or exports.
+pub fn grouped(language:Language,value:u128)->String{
+    let raw=value.to_string();let sep=if language==Language::Russian{'\u{202f}'}else{','};
+    let mut out=String::with_capacity(raw.len()+raw.len()/3);
+    for (i,c) in raw.chars().enumerate(){if i>0&&(raw.len()-i)%3==0{out.push(sep);}out.push(c);}
+    out
+}
+pub fn signed_integer(language:Language,value:i64)->String{
+    let digits=grouped(language,u128::from(value.unsigned_abs()));
+    if value>0{format!("+{digits}")}else if value<0{format!("−{digits}")}else{digits}
+}
 /// Numeric display only; never apply to timestamps, versions or exports.
 pub fn decimal(language:Language,value:String)->String{
     if language==Language::Russian{value.replace('.',",")}else{value}
@@ -497,6 +521,14 @@ pub fn event(language:Language,event:crate::journal::Event)->String{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn integer_grouping_is_locale_only_and_handles_extremes(){
+        assert_eq!(grouped(Language::English,10053),"10,053");
+        assert_eq!(grouped(Language::Russian,10053),"10\u{202f}053");
+        assert_eq!(grouped(Language::English,0),"0");
+        assert_eq!(signed_integer(Language::English,0),"0");
+        assert_eq!(signed_integer(Language::English,873),"+873");
+        assert_eq!(signed_integer(Language::English,i64::MIN),"−9,223,372,036,854,775,808");
+    }
     #[test]fn presentation_translation_and_unknown_fallback(){
         assert_eq!(text(Language::Russian,"Overview"),"Обзор");
         assert_eq!(text(Language::English,"Overview"),"Overview");
@@ -636,6 +668,19 @@ mod tests{
             "Segment archive · prior eviction count unknown.",
             "Segment counters exclude earlier history and unobserved activity.",
             "Selected plans are not proven optimal.",
+            "Wide",
+            "Compact",
+            "Text",
+            "Receipt span · includes idle time",
+            "Export includes all retained entries · no account/message IDs.",
+            "Unobserved events are not reconstructed; older recorded events may be evicted.",
+            "Hide details",
+            "Show details",
+            "Interface language",
+            "Desktop only · disable before changing preset. Shortcut off after reload.",
+            "Focused client only; shortcut conflicts may go undetected.",
+            "Reset: English, Composer on, Ctrl+Alt+9, shortcut off. Game history is untouched.",
+            "— means unavailable.",
             "LAST OBSERVED",
             "BEST OBSERVED",
             "WORST OBSERVED",

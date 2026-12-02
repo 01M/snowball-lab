@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0-dev.46 — Cross-screen polish
+
+- Tighten plugin-owned page/content gaps; distinguish leaderboard metric/view groups, keep exact receipt coverage in methodology and use locale-aware grouped integer values and neutral zero deltas.
+- Direct Wide / Compact / Text chart controls, shared scale and elapsed scope outside the plot grid; retain proven SVG tile dimensions and text fallback.
+- Compact empty current segment, separate cumulative and retained journal summaries with throws/hits/accuracy/collected, keep full export with journal heading and distinguish collects from hits.
+- Collapsible diagnostic explanations, explicit reconciliation and tracked response labels, fill percentages with near-capacity warning, simplified settings. No new persistence, SDK permissions or model changes.
+- One integer formatting regression test (165 expected); source-only candidate. Host layout/behavior, tests, build and performance not yet verified.
+
 ## 2.1.0-dev.45 — Practical analytics
 
 - Journal filters (all, throws including failed attempts, collects including cooldown, purchases, stats), matching-count pagination and full retained export independent of filter.

@@ -9,7 +9,7 @@ This is the implementation backlog; [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)
 The detailed sections below remain a technical reference, not a mandatory list of release features. Work in five cohesive blocks; avoid documentation-only micro-iterations.
 1. Storage: expand journal/archive, preserve current data, test compatibility and cost.
 2. Analytics: dev.45 source adds practical filters/rank summary/model explanation; synthetic JS sensitivity check complete, native/host validation pending. Keep more ambitious model features optional.
-3. UI: screenshot-driven fixes, supported chart improvements, consistent layout and EN/RU.
+3. UI: dev.46 source implements targeted screenshot-driven polish, direct chart modes, compact summaries and diagnostics; native/host verification pending. Defer speculative renderer, full animation and further features.
 4. Validation: native/WASM tests, Phoenix, normal restart and practical performance; fix blockers.
 5. Release: documentation and stable publication only with explicit approval.
 
