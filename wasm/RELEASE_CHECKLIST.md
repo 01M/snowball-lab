@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.24: cleanup removed in source; pre-release polish reopened (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
+Status at dev.25: cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -28,7 +28,7 @@ Tested host: 2026.12.01.1955-39ea140. Evidence: supplied build output, screensho
 
 - [x] Dev.23 physical storage inspection after normal close: valid JSON, no journal v1/v2 keys, schema 3 with 20 retained and 20 cumulative observations. Archive, category and legacy board keys, catalog and rank keys present. User reports restart restoration passed.
 - [x] Dev.24 source removes both temporary storage::delete calls and cleanup log/comment from load_journal(). v3 load path unchanged; no migration added.
-- [ ] Build/test dev.24; update without deleting storage, verify existing journal persists, fresh self stats and normal restart work. Review final sources for absence of temporary cleanup.
+- [ ] Build/test the polished candidate; update without deleting storage, verify existing journal persists, fresh self stats and normal restart work. Review final sources for absence of temporary cleanup.
 
 ## 4. Release gate
 
@@ -42,11 +42,11 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 ### P1 — correctness of presentation and usable navigation
 
-- [ ] Overview: label account-wide accuracy separately from active-segment accuracy; display age of last accepted observation and distinguish last /stats where necessary. Do not equate old observation age with a proven parser error.
-- [ ] Leaderboard: show last saved personal rank with explicit Historical label and receipt time when no current own footer exists; never imply that it belongs to a newer public snapshot.
+- [x] Overview: label account-wide accuracy separately from active-segment accuracy; display age of last accepted observation and distinguish last /stats where necessary. Do not equate old observation age with a proven parser error. Implemented in dev.25; live verification pending.
+- [x] Leaderboard: show last saved personal rank with explicit Historical label and receipt time when no current own footer exists; never imply that it belongs to a newer public snapshot. Implemented in dev.25; live verification pending.
 - [ ] Remove redundant Back to shop button in Catalog. Keep main navigation accessible on long pages. Investigate bounded body Scroll(max-height) with navigation outside it; the pinned SDK has no sticky-position or viewport-size API, so validate actual window behavior before claiming fixed navigation.
 - [ ] Improve Leaderboard and Balance history chart readability and utilization of available space. Desktop renders SVG icons at fixed 20 px; do not promise arbitrary responsive dimensions. Preserve elapsed-time scale, segment gaps, common scale, flat series and bounds; test seams and narrow windows in Phoenix.
-- [ ] Clarify storage absence/read-failure ambiguity in remaining status text. Do not interpret a missing SDK get result as proof of new or erased data.
+- [x] Clarify storage absence/read-failure ambiguity in remaining status text. Do not interpret a missing SDK get result as proof of new or erased data. Implemented in dev.25 status labels and Diagnostics; underlying SDK limitation unchanged.
 
 ### P2 — complete originally proposed usability improvements
 
@@ -58,6 +58,8 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [ ] Review remaining partial/invalid storage and empty screen messages, explicit refresh behavior, and whether redundant controls can be removed.
 
 ### Verification before final build/release
+
+- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 108 expected native tests (update count if further added).
 
 - [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
 - [ ] Measure full-capacity serialization cost and repeated panel opening/closing in a controlled test; distinguish native timings from Phoenix measurements. Check graph behavior at multiple window sizes and document the host's limits.

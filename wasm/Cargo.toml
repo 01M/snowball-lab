@@ -1,6 +1,6 @@
 [package]
 name = "snowball-lab"
-version = "2.1.0-dev.24"
+version = "2.1.0-dev.25"
 edition.workspace = true
 publish.workspace = true
 

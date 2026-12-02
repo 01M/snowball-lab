@@ -19,6 +19,16 @@ impl Quote{
     }
 }
 impl Rank{fn valid(&self)->bool{self.message>0&&self.time>0&&self.rank>0}}
+/// A saved record is never promoted to live evidence, even if its message
+/// happens to equal the latest restored public snapshot.
+pub fn display_rank<'a>(live:Option<&'a Rank>,saved:Option<&'a Rank>,latest:Option<u64>)->Option<(&'a Rank,bool)>{
+    if let Some(live)=live{
+        if saved.is_none_or(|saved|saved.message<=live.message){
+            return Some((live,latest==Some(live.message)));
+        }
+    }
+    saved.map(|rank|(rank,false))
+}
 use crate::storage_codec::{checksum,encode_numbers};
 impl History{
     pub fn new(account:u64)->Self{Self{account,quotes:vec![],ranks:vec![]}}
@@ -114,6 +124,20 @@ mod tests{
         assert!(h.observe_rank(&Personal{rank:48,hits:74},200,201));assert_eq!(h.ranks.last().unwrap().time,200);
         assert!(!h.observe_rank(&Personal{rank:45,hits:77},199,202));
         assert_eq!(History::decode(&h.encode(),42),Some(h));
+    }
+    #[test]fn restored_rank_never_becomes_live(){
+        let r=Rank{message:10,time:100,rank:42,hits:118};
+        assert_eq!(display_rank(None,Some(&r),Some(10)),Some((&r,false)));
+        assert_eq!(display_rank(None,Some(&r),None),Some((&r,false)));
+        assert_eq!(display_rank(None,None,Some(10)),None);
+    }
+    #[test]fn rank_display_prefers_latest_evidence_without_false_currency(){
+        let old=Rank{message:10,time:100,rank:42,hits:118};
+        let new=Rank{message:11,time:200,rank:40,hits:120};
+        assert_eq!(display_rank(Some(&new),Some(&old),Some(11)),Some((&new,true)));
+        assert_eq!(display_rank(Some(&new),Some(&old),Some(12)),Some((&new,false)));
+        assert_eq!(display_rank(Some(&old),Some(&new),Some(11)),Some((&new,false)));
+        assert_eq!(display_rank(Some(&new),None,None),Some((&new,false)));
     }
     #[test]fn invalidate_only_exact_rank_preserves_other_history(){
         let mut h=History::new(42);assert!(h.observe_shop(&shop(),10,100));

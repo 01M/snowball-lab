@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.25 — Observation freshness and rank presentation (polish step 1)
+
+- Record accepted-state and verified stats receipt times separately in account-session memory. Cooldowns, duplicates, shop and rejected responses do not advance state freshness. Archive and journal writes share the same receipt timestamp for an event. Display account accuracy and segment accuracy separately; age does not guarantee current state.
+- Show last known own rank with explicit historical label and receipt time when no live own response matches the latest public snapshot. Saved rank history is never promoted to live evidence. Applies to all three categories.
+- Clarify missing-storage ambiguity in status messages and Diagnostics; no change to storage API, schemas, keys or permissions. Temporary journal cleanup remains removed.
+- Five added host-independent tests (108 expected); native/WASM compilation and real-client verification pending. Navigation and charts remain the next polish step.
+
 ## 2.1.0-dev.24 — Remove verified temporary journal cleanup
 
 - Remove both obsolete journal deletion calls and the associated log/comment. Journal v3 storage and all other keys remain unchanged. No migration, game logic or grant changes.
