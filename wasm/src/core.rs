@@ -26,6 +26,7 @@ pub struct Review { pub hits:u32, pub misses:u32, pub coins:u32, pub spent:u64, 
 #[derive(Clone, Debug)]
 pub struct Tracker {
     pub state: Option<Stats>, pub review: Review, pub stale: Option<&'static str>,
+    pub last_rejection: Option<&'static str>,
     pub reconciliation: &'static str, pub accepted:u32, pub duplicates:u32,
     pub segment:u64,
     pub rejected:u32, pub cooldowns:u32,
@@ -35,6 +36,7 @@ pub struct Tracker {
 #[derive(Clone, Debug)]
 pub struct TrackerView {
     pub state: Option<Stats>, pub review: Review, pub stale: Option<&'static str>,
+    pub last_rejection: Option<&'static str>,
     pub reconciliation: &'static str, pub accepted:u32, pub duplicates:u32,
     pub rejected:u32, pub cooldowns:u32,
     seen_len:usize,
@@ -42,7 +44,7 @@ pub struct TrackerView {
 impl TrackerView { pub fn seen_len(&self)->usize { self.seen_len } }
 impl Default for Tracker {
     fn default() -> Self {
-        Self { state:None, review:Review::default(), stale:None,
+        Self { state:None, review:Review::default(), stale:None, last_rejection:None,
             reconciliation:"Waiting for /stats", accepted:0, duplicates:0, segment:0,
             rejected:0, cooldowns:0, latest:0, checkpoint:0, seen:BTreeMap::new() }
     }
@@ -148,12 +150,12 @@ pub fn parse_content(command:&str,body:&str)->Response {
 }
 impl Tracker {
     pub fn view(&self)->TrackerView {
-        TrackerView { state:self.state.clone(),review:self.review.clone(),stale:self.stale,
+        TrackerView { state:self.state.clone(),review:self.review.clone(),stale:self.stale,last_rejection:self.last_rejection,
             reconciliation:self.reconciliation,accepted:self.accepted,duplicates:self.duplicates,
             rejected:self.rejected,cooldowns:self.cooldowns,seen_len:self.seen.len() }
     }
     fn reject(&mut self,reason:&'static str)->&'static str {
-        self.stale=Some(reason);self.rejected=self.rejected.saturating_add(1);reason
+        self.stale=Some(reason);self.last_rejection=Some(reason);self.rejected=self.rejected.saturating_add(1);reason
     }
     pub fn apply(&mut self,id:u64,key:u64,response:Response)->&'static str {
         self.apply_with_shop(id,key,response,None)
@@ -349,6 +351,17 @@ mod tests {
         assert_eq!(t.apply(4,4,Response::Throw{hit:false,reward:3,left:0}),"event accepted");
         assert_eq!(t.state.as_ref().unwrap().coins,227);assert_eq!(t.review.coins,13);assert_eq!(t.review.spent,40);
         assert_eq!(t.review.throw_chance,Some(54));assert!(t.review.mixed_chance);
+    }
+    #[test]fn last_rejection_survives_recovery(){
+        let mut t=seeded();
+        assert_eq!(t.last_rejection,None);
+        t.apply(2,2,Response::Invalid("first rejection"));
+        t.apply(3,3,Response::Stats(parse_stats(&fields()).unwrap()));
+        assert!(t.stale.is_none());
+        assert_eq!(t.view().last_rejection,Some("first rejection"));
+        t.apply(4,4,Response::Invalid("second rejection"));
+        assert_eq!(t.view().last_rejection,Some("second rejection"));
+        assert_eq!(Tracker::default().last_rejection,None);
     }
     #[test]fn precise_field_errors(){
         let mut f=fields();f[1].1="oops".into();

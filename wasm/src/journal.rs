@@ -71,6 +71,40 @@ impl Entry{
         e.valid().then_some(e)
     }
 }
+/// Totals of retained accepted events only. Not a lifetime balance statement.
+#[derive(Clone,Debug,Default,PartialEq,Eq)]
+pub struct Summary{
+    pub observations:usize,pub segments:usize,pub hits:u32,pub misses:u32,
+    pub earned:u64,pub spent:u64,pub purchases:u32,pub collected:u64,
+    pub chance_groups:Vec<(u32,u32,u32)>,
+}
+impl Summary{
+    pub fn net(&self)->i128{i128::from(self.earned)-i128::from(self.spent)}
+}
+pub const BALANCE_TILES:u32=12;
+/// Receipt-time plot of the newest nondecreasing clock suffix. Never connect
+/// distinct observation segments; points and lines are display-only.
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct BalancePlot{
+    pub first:u64,pub last:u64,pub min:u32,pub max:u32,pub count:usize,
+    pub runs:Vec<Vec<(u32,u32)>>,
+}
+impl BalancePlot{
+    pub fn tile(&self,tile:u32)->String{
+        let mut svg=String::new();
+        if tile>=BALANCE_TILES{return svg;}
+        let left=tile*24;let right=left+24;
+        for run in &self.runs{
+            svg.push_str(&format!(r#"<path d="{}" stroke="currentColor" stroke-width="1.5" fill="none"/>"#,crate::board::tile_path(run,tile)));
+            for &(x,y) in run{
+                if x>=left&&(x<right||(tile+1==BALANCE_TILES&&x==right)){
+                    svg.push_str(&format!(r#"<circle cx="{}" cy="{y}" r="0.9" fill="currentColor"/>"#,x-left));
+                }
+            }
+        }
+        svg
+    }
+}
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Journal{pub account:u64,pub entries:Vec<Entry>}
 fn checksum(ns:&[u64])->u64{
@@ -79,6 +113,42 @@ fn checksum(ns:&[u64])->u64{
 }
 impl Journal{
     pub fn new(account:u64)->Self{Self{account,entries:vec![]}}
+    pub fn summary(&self)->Summary{
+        let mut out=Summary::default();let mut segment=None;
+        let mut groups=std::collections::BTreeMap::<u32,(u32,u32)>::new();
+        for e in &self.entries{
+            out.observations+=1;
+            if segment!=Some(e.segment){out.segments+=1;segment=Some(e.segment);}
+            match e.event{
+                Event::Hit=>{out.hits+=1;out.earned+=10;groups.entry(e.chance).or_default().0+=1;}
+                Event::Miss=>{out.misses+=1;out.earned+=3;groups.entry(e.chance).or_default().1+=1;}
+                Event::Collect(n)=>out.collected+=u64::from(n),
+                Event::Purchase{cost,..}=>{out.purchases+=1;out.spent+=u64::from(cost);}
+                _=>{}
+            }
+        }
+        out.chance_groups=groups.into_iter().map(|(chance,(hits,misses))|(chance,hits,misses)).collect();
+        out
+    }
+    pub fn balance_plot(&self)->Option<BalancePlot>{
+        let start=self.entries.windows(2).rposition(|w|w[1].time<w[0].time).map_or(0,|i|i+1);
+        let rows=&self.entries[start..];
+        let first=rows.first()?.time;let last=rows.last()?.time;
+        let duration=last.checked_sub(first)?;
+        if duration==0{return None;}
+        let min=rows.iter().map(|e|e.coins).min()?;
+        let max=rows.iter().map(|e|e.coins).max()?;
+        let span=u64::from(max-min);
+        let mut runs:Vec<Vec<(u32,u32)>>=vec![];let mut previous=None;
+        for e in rows{
+            if previous!=Some(e.segment){runs.push(vec![]);previous=Some(e.segment);}
+            let x=(u128::from(e.time-first)*u128::from(BALANCE_TILES*24)/u128::from(duration)) as u32;
+            let y=if span==0{12}else{21-((u64::from(e.coins-min)*18+span/2)/span) as u32};
+            let run=runs.last_mut().expect("segment started");
+            if run.last()!=Some(&(x,y)){run.push((x,y));}
+        }
+        Some(BalancePlot{first,last,min,max,count:rows.len(),runs})
+    }
     pub fn push(&mut self,e:Entry)->bool{
         if !e.valid()||self.entries.last().is_some_and(|p|e.message<=p.message||e.segment<p.segment){return false;}
         if self.entries.len()>=LIMIT{self.entries.remove(0);}
@@ -165,6 +235,32 @@ mod tests{
         assert_eq!(Journal::decode(&j.encode(),42),Some(j.clone()));
         assert_eq!(j.entries[1].event.label(),"Warm Mittens −40 coins");
         let mut bad=j.entries[1].clone();bad.message=3;bad.event=Event::Purchase{index:4,cost:40};assert!(!j.push(bad));
+    }
+    #[test]fn retained_summary_after_segment_reset(){
+        let mut j=Journal::new(42);
+        for (message,time,segment,event,coins,chance) in [
+            (1,1000,1,Event::Snapshot,410,66),
+            (2,2000,1,Event::Purchase{index:2,cost:164},246,70),
+            (3,3000,3,Event::Snapshot,246,70),
+            (4,4000,3,Event::Hit,256,70),
+            (5,5000,3,Event::Miss,259,70),
+        ]{assert!(j.push(Entry{message,time,segment,event,balls:18,capacity:20,coins,chance}));}
+        let s=j.summary();assert_eq!((s.observations,s.segments,s.hits,s.misses,s.earned,s.spent,s.net()),(5,2,1,1,13,164,-151));
+        assert_eq!(s.chance_groups,vec![(70,1,1)]);
+        assert_eq!(Journal::decode(&j.encode(),42).unwrap().summary(),s);
+        assert_eq!(j.balance_plot().unwrap().runs.len(),2);
+    }
+    #[test]fn balance_plot_breaks_and_clock_rollback(){
+        let mut j=Journal::new(42);
+        for (message,time,segment,coins) in [(1,1000,1,100),(2,2000,1,200),(3,3000,3,250),(4,500,3,300),(5,1000,3,350),(6,1500,6,350)]{
+            assert!(j.push(Entry{message,time,segment,event:Event::Snapshot,balls:0,capacity:5,coins,chance:50}));
+        }
+        let p=j.balance_plot().unwrap();
+        assert_eq!((p.first,p.last,p.min,p.max,p.count),(500,1500,300,350,3));
+        assert_eq!(p.runs,vec![vec![(0,21),(144,3)],vec![(288,3)]]);
+        assert!(p.tile(11).contains("circle"));assert!(p.tile(BALANCE_TILES).is_empty());
+        assert_eq!(j.summary().observations,6);
+        let empty=Journal::new(42);assert!(empty.balance_plot().is_none());assert_eq!(empty.summary(),Summary::default());
     }
     #[test]fn invalid_storage_and_account(){
         let j=Journal::new(42);let raw=j.encode();
