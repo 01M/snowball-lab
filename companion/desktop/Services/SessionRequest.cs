@@ -4,7 +4,7 @@ namespace Snowball.Desktop.Services;
 
 // Only the existing bounded CLI contract is exposed. No arbitrary shell,
 // network command, or unattended/repeating launch is accepted here.
-internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Template)
+internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Template, int ExpectedSteps = 0)
 {
     internal static SessionRequest Diagnostic => new(["--bridge"], null);
     internal static SessionRequest Create(int mode, string actions, string steps, string own, string target,
@@ -31,12 +31,14 @@ internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Templat
             Normalize(own) == Normalize(target) || own.Length > 256 || target.Length > 256 ||
             own.Any(char.IsControl) || target.Any(char.IsControl)))
             throw new InvalidDataException("Specify distinct own and approved participant display names.");
-        if (template is not null && (!hasThrow || Normalize(template.Display) == Normalize(own)))
+        // A retained selection must not prevent a collect-only test.
+        if (!hasThrow) template = null;
+        if (template is not null && Normalize(template.Display) == Normalize(own))
             throw new InvalidDataException("Template does not match the test plan.");
         var argv = new List<string> { "--run-plan", actions, "--allow-submit", "--capture-composer",
             "--self-display", own, "--target-display", target, "--gap-seconds", seconds.ToString(CultureInfo.InvariantCulture) };
         if (cycle) { argv.Add("--cycle-steps"); argv.Add(count.ToString(CultureInfo.InvariantCulture)); }
-        argv.Add(template is null ? "--confirm-target" : "--clipboard-template");
-        return new(argv.ToArray(), template);
+        if (hasThrow) argv.Add(template is null ? "--confirm-target" : "--clipboard-template");
+        return new(argv.ToArray(), template, cycle ? count : list.Length);
     }
 }

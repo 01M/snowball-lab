@@ -119,6 +119,44 @@ internal static class SmokeTests
             for (int i = 0; i < 10; i++) drained.AddRange(queue.Drain());
             if (drained.Count != 1025 || drained[0] != "Log queue overflow: 76 lines omitted." ||
                 drained.Skip(1).Any(s => s != "fixture") || queue.Drain().Any()) return 34;
+            var collectOnly = SessionRequest.Create(1, "collect", "", "", "", "5", template, true);
+            if (collectOnly.Template is not null || collectOnly.ExpectedSteps != 1 ||
+                collectOnly.Arguments.Contains("--clipboard-template") || collectOnly.Arguments.Contains("--confirm-target")) return 35;
+            var outcome = new SessionOutcome(2);
+            outcome.Observe("Step 1/2: matching Tracker event observed (collected)");
+            if (outcome.Finish(0, false).State != "Error") return 36;
+            outcome.Observe("Step 2/2: matching Tracker event observed (hit)");
+            outcome.Observe("Plan finished: all 2 steps matched observed outcomes. No further input.");
+            if (outcome.Finish(0, false).State != "Completed" || outcome.Finish(0, true).State != "Error") return 37;
+            var stopped = new SessionOutcome(2);
+            stopped.RequestStop();
+            if (stopped.Finish(1, false).State != "Stopped") return 38;
+            var bad = new SessionOutcome(2);
+            bad.Observe("Step 2/2: matching Tracker event observed (hit)");
+            if (bad.Finish(0, false).State != "Error" || !bad.Faulted) return 39;
+            var stream = new SessionOutcome(0);
+            if (stream.Finish(0, false).State != "Stopped") return 40;
+            stream.Observe("Bridge ended by plugin. Rejected requests: 0");
+            if (stream.Finish(0, false).State != "Completed") return 41;
+            using (var job = new OwnedWorkerJob())
+            using (var child = new System.Diagnostics.Process())
+            {
+                child.StartInfo = new System.Diagnostics.ProcessStartInfo(
+                    Environment.ProcessPath ?? throw new InvalidOperationException("Missing executable path"))
+                    { UseShellExecute = false, CreateNoWindow = true };
+                child.StartInfo.ArgumentList.Add("--self-test-child");
+                if (!child.Start()) return 42;
+                try
+                {
+                    job.Attach(child);
+                    job.Dispose();
+                    if (!child.WaitForExit(5000) || child.ExitCode == 0) return 43;
+                }
+                finally
+                {
+                    if (!child.HasExited) { child.Kill(); child.WaitForExit(); }
+                }
+            }
             return 0;
         }
         catch { return 5; }

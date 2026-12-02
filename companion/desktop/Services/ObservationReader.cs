@@ -15,6 +15,7 @@ internal sealed class ObservationReader
     private double percent;
     private bool observed, receivedInventory, receivedTiming, ended, faulted;
     internal bool Faulted => faulted;
+    internal bool HasIncompleteFrame => header is not null;
     internal void Reset()
     {
         lastSequence = 0; ended = faulted = false; ClearPending();

@@ -22,6 +22,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private string progress = "—", channel = "Not bound", batch = "—";
     private readonly ObservationHistory history = new();
     private readonly ObservationReader observationReader = new();
+    private SessionOutcome? sessionOutcome;
     private double inventoryPercent, progressPercent;
     private bool followLog = true;
     private int pageIndex, logFilter;
@@ -283,6 +284,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         try { request = SessionRequest.Create(ModeIndex, Actions, Steps, Own, Target, Gap, SelectedTemplate, Consent); }
         catch (Exception ex) { Report(ex.Message); return; }
         Clear(); observationReader.Reset(); history.Reset(); HistoryChanged();
+        var outcome = new SessionOutcome(request.ExpectedSteps);
+        sessionOutcome = outcome;
         InventoryPercent = ProgressPercent = 0;
         Inventory = Coins = Cooldown = Batch = Progress = "—"; Channel = "Not bound"; Counters = "Waiting for observation";
         SetRunning(true); State = "Connecting";
@@ -299,15 +302,17 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                 : "Start plugin diagnostic stream, then manually run /stats.");
             var exitCode = await worker.RunAsync(key, request);
             while (Drain()) { }
-            State = observationReader.Faulted ? "Error" : exitCode == 0 ? "Completed" : "Stopped";
-            Report($"Worker exited: {exitCode}. Stop the plugin stream before restarting.");
+            var result = outcome.Finish(exitCode, observationReader.Faulted || observationReader.HasIncompleteFrame);
+            State = result.State;
+            Report($"Worker exited: {exitCode}. {result.Summary} Stop the plugin stream before restarting.");
         }
         catch (Exception ex) { while (Drain()) { } State = "Error"; Report(ex is InvalidDataException ? ex.Message : "Worker: " + ex.GetType().Name); }
         finally
         {
             InvalidateObservation();
             if (history.Gap()) HistoryChanged();
-            if (lease is not null) Report(lease.Restore());
+            if (lease is not null) AddLog(lease.Restore());
+            LogChanged();
             Consent = false;
             SetRunning(false);
         }
@@ -315,6 +320,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     internal void Stop()
     {
         if (!running) return;
+        sessionOutcome?.RequestStop();
         State = "Stopping";
         try { worker.Stop(); }
         catch (Exception ex) { Report("Stop failed: " + ex.GetType().Name); }
@@ -332,6 +338,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         bool graphChanged = false;
         foreach (var line in lines)
         {
+            sessionOutcome?.Observe(line);
             var wasFaulted = observationReader.Faulted;
             var observation = observationReader.Read(line);
             if (!wasFaulted && observationReader.Faulted)

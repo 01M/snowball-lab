@@ -88,3 +88,15 @@ worker exit clear live metrics, retaining previous graph history.
 A synthetic receiver replay and loopback malformed/truncated request
 tests are included in CI. The existing bounded scheduler has an
 additional fixed fixture; no execution changes. No visual redesign.
+
+### Unreleased functional changes
+The launcher attaches its native child to a Windows kill-on-close job;
+assignment failure aborts the session. A clean process exit is not
+sufficient to mark a test completed: all expected step markers and the
+completion marker must match, without observation faults. Manual stop
+is reported separately and never retries. Collect-only plans ignore
+a retained throw template. Added synthetic wire/result replay and
+completion tests; Windows integration has not yet been verified.
+The session limits, input contract and visual layout are unchanged.
+
+The job smoke test uses only an inert local child. An abrupt launcher crash can still leave staged clipboard contents; restoration remains best-effort on ordinary exit. No claim is made of atomic process creation and assignment.

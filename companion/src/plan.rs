@@ -95,6 +95,40 @@ mod tests{
         b.snapshot=b.snapshot.with_timing(14,5);
         assert!(verify(a,b,Command::Collect).is_err());
     }
+    #[test]fn replay_mixed_observations(){
+        // Offline replay of a fixed eight-step fixture: no UI, no network,
+        // no real accounts. Exercise wire decoding and result verification.
+        let mut before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
+        before.snapshot=before.snapshot.with_timing(18,6);
+        let t=std::time::Instant::now();
+        let mut scheduler=crate::cycle::Scheduler::new(t,18,6).unwrap();
+        for (second,command,result,b,m) in [
+            (4,Command::Throw,ResultCode::Hit,17,434),
+            (8,Command::Throw,ResultCode::Miss,16,437),
+            (12,Command::Throw,ResultCode::Hit,15,447),
+            (16,Command::Throw,ResultCode::Hit,14,457),
+            (19,Command::Collect,ResultCode::Collected,20,457),
+            (20,Command::Throw,ResultCode::Miss,19,460),
+            (24,Command::Throw,ResultCode::Hit,18,470),
+            (28,Command::Throw,ResultCode::Hit,17,480),
+        ]{
+            let now=t+std::time::Duration::from_secs(second);
+            let (balls,capacity,_)=before.snapshot.inventory.unwrap();
+            assert_eq!(scheduler.next(now,balls,capacity),Some(command));
+            let wire=match command{Command::Collect=>WireCommand::Collect,Command::Throw=>WireCommand::Throw};
+            let mut after=frame(before.seq+1,b,m,wire,result);
+            after.snapshot=after.snapshot.with_timing(18,6);
+            let decoded=Frame::parse(after.encode().as_bytes()).unwrap();
+            assert!(ready(before,command));
+            assert!(verify(before,decoded,command).is_ok());
+            let mut wrong=decoded;
+            wrong.snapshot.counters[3]+=1;
+            assert!(verify(before,wrong,command).is_err());
+            scheduler.completed(command,now);
+            before=decoded;
+        }
+        assert_eq!(before.snapshot.inventory,Some((17,20,480)));
+    }
     #[test]fn no_retry_on_refusal_or_gap(){
         let a=frame(2,18,788,WireCommand::Stats,ResultCode::Stats);
         for result in [ResultCode::Cooldown,ResultCode::SelfTarget,ResultCode::Duplicate,ResultCode::Empty,ResultCode::Rejected,ResultCode::Unverified]{

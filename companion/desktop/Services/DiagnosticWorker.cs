@@ -52,11 +52,15 @@ internal sealed class DiagnosticWorker(string executable)
             info.Environment["SNOWBALL_TEMPLATE_HASH"] = template.Hash;
             info.Environment["SNOWBALL_TEMPLATE_METADATA"] = template.Decoded;
         }
+        using var job = new OwnedWorkerJob();
         using var child = new Process { StartInfo = info };
         if (!child.Start()) throw new InvalidOperationException("Worker failed to start");
         process = child;
+        bool attached = false;
         try
         {
+            job.Attach(child);
+            attached = true;
             var stdout = Pump(child.StandardOutput, "");
             var stderr = Pump(child.StandardError, "Error: ");
             await child.WaitForExitAsync();
@@ -65,8 +69,19 @@ internal sealed class DiagnosticWorker(string executable)
         }
         finally
         {
-            if (!child.HasExited) { child.Kill(); await child.WaitForExitAsync(); }
-            process = null;
+            try
+            {
+                if (!child.HasExited)
+                {
+                    if (attached) job.Dispose();
+                    else
+                    {
+                        try { child.Kill(); } catch (InvalidOperationException) when (child.HasExited) { }
+                    }
+                    await child.WaitForExitAsync();
+                }
+            }
+            finally { process = null; }
         }
     }
     private async Task Pump(StreamReader reader, string prefix)
