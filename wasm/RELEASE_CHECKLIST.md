@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.33: cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
+Status at dev.35: UI Polish 2.0 started (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.35 revalidation pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -18,11 +18,11 @@ Tested host: 2026.12.01.1955-39ea140. Evidence: supplied build output, screensho
 - [x] Collect, hit, miss, shop and Aim Training VI purchase accepted. Matched fresh stats preserved current segment, purchase and throw-weighted chance counters. No rejected personal responses or duplicates in observed positive run.
 - [x] Journal analytics, retained export (20 matching JSON/CSV rows), segment separation and normal restart restoration checked. Eviction and invalid records covered by native tests; live eviction not exercised.
 - [x] Hits, Coins and Pelted snapshots received; scores, trends, personal rank history and actual interval labels observed. Pelted checked in all three views.
-- [x] Economy shop, comparison, simulation, independent timing change in simulation and catalog rendered. User reported UI, Quick Actions and optional shortcut checks passed. Zero UI errors in supplied diagnostics.
+- [x] Economy shop, comparison, simulation, change to scenario A timing in simulation and catalog rendered. User reported UI, Quick Actions and optional shortcut checks passed. Zero UI errors in supplied diagnostics.
 - [x] User reported full normal-restart check passed, including no live-state restoration before fresh self stats and a new segment after it.
 - [ ] Remaining negative cases: foreign-target stats, incomplete/ambiguous responses, cooldown/empty, stale recovery, delayed/duplicate edits and account switching where feasible. Native tests cover several of these; live failures were not induced. Verify or explicitly document limits before release.
 - [ ] Comparison after a timing change was not independently evidenced; verify if needed. Forced UI error recovery was not exercised in Phoenix. Live storage failure/crash durability and real performance are not established.
-- [ ] Earlier five retained v3 entries predate the tested plugin session; exact origin not established. No legacy journal keys remain in the inspected store. Do not infer migration solely from older timestamps.
+- [ ] Earlier five retained v3 entries predate the tested segment; exact session origin not established. No legacy journal keys remain in the inspected store. Do not infer migration solely from older timestamps.
 
 ## 3. Mandatory temporary cleanup removal (release blocker)
 
@@ -75,12 +75,12 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [ ] Verify dev.26 nested scrolling in Phoenix: top-level tabs and Refresh remain reachable at normal window size; scroll to bottom, switch tabs, refresh, recover from redraw errors. Try a short/narrow window and confirm compact charts fit. Verify tile seams, same-time balance changes, flat series and segment breaks visually. Compare render latency with dev.23.
 
-- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 138 expected native tests (update count if further added).
+- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 140 expected native tests (update count if further added).
 
 - [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
 - [x] Static performance audit, bounded scenario cache, tile clipping fast rejection and synthetic native benchmark harness implemented in dev.32. See [PERFORMANCE.md](PERFORMANCE.md). No performance numbers asserted.
 - [ ] Execute the native harness and full tests; measure repeated panel opening/closing in a controlled Phoenix test. Distinguish native timings from host measurements; check graph layout and memory at multiple window sizes. Performance validation remains open.
-- [ ] Investigate the five pre-session v3 records if feasible; their presence alone does not demonstrate migration. Preserve v3, do not reset it merely to explain provenance.
+- [ ] Investigate the five pre-segment v3 records if feasible; their presence alone does not demonstrate migration. Preserve v3, do not reset it merely to explain provenance.
 - [ ] Rebuild and revalidate the polished candidate; retain cleanup-removal check from section 3.
 
 ### Lower-priority scope decisions (not yet implemented)
@@ -89,3 +89,24 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [x] Russian localization source implemented in dev.31 (English/Russian selector; static/dynamic presentation, event labels, preferences schema 2 backward reads schema 1). Canonical parser/export/log tokens unchanged. Unknown strings fall back to English; real-client translation and layout coverage pending.
 - Large lib.rs module split was explicitly deferred to after stabilization to avoid unnecessary regressions. No broad refactor or automation-branch changes as part of this polish.
 
+
+## 6. UI Polish 2.0 — actual dev.33 evidence and remaining work
+
+### Dev.33 evidence (2026-12-02)
+
+- [x] Exact main 21c406fa7d7d72c1e8d3f2831e686194273ce580; 138/138 native tests, 0.25 s, one unused shortcut label warning in native harness, successful clean pinned SDK pack with 11 src files plus Cargo.toml hash verification. No WASM warnings shown. 251028 bytes, SHA-256 827beb3d81dff5391245c729c7d8c9929f73028ae7c05fd24727a3304bca592d. Existing companion untracked directory not changed.
+- [x] Synthetic optimized native harness, rustc 1.100.1, one run. All equality/round-trip assertions passed. Median/p95 ms: board encode 0.6235/0.6683, decode 0.6994/0.8694; archive encode 0.0217/0.0233, decode 0.0147/0.0238; journal encode 0.0270/0.0342, decode 0.0352/0.0366; history encode 0.0197/0.0240, decode 0.0264/0.0270; JSON 0.0280/0.0355, CSV 0.0213/0.0364; trend Compact 0.8495/0.8654, Wide 1.3281/1.4945; balance Compact 0.0825/0.1072, Wide 0.1228/0.1591; uncached model 5.5147/5.5834, same cache 0.0002/0.0002, changed interval 2.6768/3.0129. Encoded sizes 213020, 3549, 9135, 7206 bytes respectively. Not host/disk measurements.
+- [x] Actual host 2026.12.01.1955-39ea140: Overview 606 coins, inventory 18/20 then 20/20, hits 162, misses 116, account accuracy 58.3%, chance 74%; English/Russian screenshots and translated navigation including Refresh. User reported pagination and navigation checks, settings/restart sequence. Post-restart screenshot confirms Russian and fresh stats; diagnostics confirm Composer registered, shortcut off, restored history. Exact selected preset not visible in submitted evidence. Normal restart supports persistence; latest writes queued, not disk confirmation.
+- [x] Diagnostics export supplied; no identifiers/raw message/path in report. After restart and negative checks: 3 accepted, 1 cooldown, 2 verified own stats, 1 foreign, zero rejected/duplicate/UI errors, journal 93/93, 21 archive segments, 6 quotes. Saved analytics screenshot: 9 segments, 3/7 at 70% (42.9%, Wilson 15.8–75.0), 31/44 at 74% (70.5%, Wilson 55.8–81.8); net +129, one purchase; 61 collected. Foreign stats and cooldown positively evidenced. Ordinary throws in this particular post-restart segment are not evidenced (Overview says no accepted throws). Do not mark the remaining live negative cases complete.
+- [ ] Still pending: direct comparison after timing change, rare malformed/partial/delayed cases, account/Composer epoch race, narrow-window and repeated-open memory/latency checks, physical storage inspection if needed. No forced corruption or live gateway injection.
+
+### Visual backlog (user-approved plan)
+
+- [x] Step 1, dev.35: compact Overview and grouped metrics, fractional accuracy bar, exact freshness details in Diagnostics. Native and host visual validation pending. Historical/unknown/stale states remain separate. Verify all numbers and partial fills, clock reversal and no-throws via native tests; compare English/Russian fresh and historical screenshots, normal and narrow windows.
+- [ ] Step 2: charts — inspect SDK alternatives, meaningful segment breaks/endpoints, axis labels, useful width/height, seams and resource cost. Never invent continuity between segments or observed intermediate values. The user identified balance chart appearing broken, and trends still use too little width.
+- [ ] Step 3: Leaderboard/Session — personal rank placement, current segment before archive, compact tables and saved analytics with detailed methodology available; preserve evidence and pagination.
+- [ ] Step 4: Economy — compact offer effects, catalog columns (Russian cooldown text nearly overlaps price), comparison/simulation/timing clarity, no changed model or purchase mechanics.
+- [ ] Step 5: Diagnostics/Settings — group technical statuses, separate settings, preserve export contract and caveats.
+- [ ] Step 6: localization and visual regression — terminology, label lengths, all screens, empty/error states, narrow layout; host Close is outside plugin control.
+- [ ] Step 7: animations — dev.34 experiment isolated, first establish intermediate frame visibility and host cost, then decide whether to integrate. Do not merge blindly or change main history.
+- [ ] Step 8: final build, host functional/visual/negative checks and measurement, release only on explicit approval.

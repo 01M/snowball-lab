@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.33); dev.23 passed native tests, packing and principal live integration checks. Dev.24–33 validation is pending. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
+The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.35); dev.33 passed 138 native tests, packing, principal live integration checks and the synthetic native benchmark. Further host/negative/performance checks remain pending. Dev.34 is isolated on experiment/ui-animation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -66,4 +66,8 @@ The UI rebuilds active content with lightweight tracker snapshots and shared imm
 
 The canonical build is [wasm/build.ps1](wasm/build.ps1), pinned to Sunbird 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20. It copies and verifies the entire src tree and refuses conflicting reused sources. Native tests compile from src/tests.rs. See [build instructions](wasm/README.md) and [release checklist](wasm/RELEASE_CHECKLIST.md).
 
-Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. The polished candidate has 138 expected tests and requires a new build and test run. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
+Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. Dev.33 passed 138/138 native tests in 0.25 s and packed a 251,028-byte component, SHA-256 827beb3d81dff5391245c729c7d8c9929f73028ae7c05fd24727a3304bca592d. The dev.35 candidate has 140 expected tests and requires a new build and test run. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
+
+## UI Polish 2.0 (dev.35 onward)
+
+Actual dev.33 screenshots motivated a second visual pass, separate from the dev.34 animation probe. Overview uses two figure columns and two indicator columns: each indicator owns its label, number, bar and context. Accuracy uses fractional fill (tenths of a percentage point; no bar for no throws). A single accepted-snapshot age replaces duplicated technical lines; detailed accepted receipt and verified stats timestamps remain in Diagnostics, including age caveat. Stale and historical warnings remain explicit. No data, exports, grants, or game rules changed. Chart, Session, Economy, Diagnostics and localization polish remain planned; no claim that new layout was tested.

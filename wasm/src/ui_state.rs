@@ -32,6 +32,25 @@ impl Freshness{
         }
     }
 }
+/// Age of a receipt is presentation metadata, not proof of freshness.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ReceiptAge{Unknown,Elapsed(u64),ClockReversed}
+pub fn receipt_age(receipt:Option<u64>,clock:u64)->ReceiptAge{
+    match receipt{
+        None=>ReceiptAge::Unknown,
+        Some(time)=>match clock.checked_sub(time){
+            Some(age)=>ReceiptAge::Elapsed(age),
+            None=>ReceiptAge::ClockReversed,
+        },
+    }
+}
+/// Fractional accuracy indicator in tenths of a percentage point.
+/// Keep the denominator wide and unknown accuracy distinct from zero.
+pub fn accuracy_fill(hits:u32,misses:u32)->Option<u32>{
+    let total=u64::from(hits)+u64::from(misses);
+    if total==0{return None;}
+    Some(((u64::from(hits)*1000+total/2)/total) as u32)
+}
 /// Account and segment accuracy use their own counts. Widen before addition.
 pub fn accuracy(hits:u32,misses:u32)->Option<f64>{
     let n=u64::from(hits)+u64::from(misses);
@@ -228,6 +247,7 @@ mod tests{
                     assert_eq!(Preferences::decode(&p.encode()),Some(p));
                 }
                 assert_eq!(shortcut.key(),shortcut.digit().to_string());
+                assert_eq!(shortcut.label(),format!("Ctrl+Alt+{}",shortcut.key()));
             }
         }
         assert_eq!(Preferences::DEFAULT.shortcut,ShortcutPreset::Nine);
@@ -352,6 +372,21 @@ mod tests{
         assert_eq!(f.accepted,Some(90));assert_eq!(f.stats,Some(100));
         assert_eq!(80u64.checked_sub(f.accepted.unwrap()),None);
         f=Freshness::default();assert_eq!((f.accepted,f.stats),(None,None));
+    }
+    #[test]fn receipt_age_distinguishes_missing_zero_and_clock_reversal(){
+        assert_eq!(receipt_age(None,1000),ReceiptAge::Unknown);
+        assert_eq!(receipt_age(Some(1000),1000),ReceiptAge::Elapsed(0));
+        assert_eq!(receipt_age(Some(1000),1234),ReceiptAge::Elapsed(234));
+        assert_eq!(receipt_age(Some(1001),1000),ReceiptAge::ClockReversed);
+    }
+    #[test]fn accuracy_fill_is_fractional_bounded_and_unknown_when_empty(){
+        assert_eq!(accuracy_fill(0,0),None);
+        assert_eq!(accuracy_fill(0,1),Some(0));
+        assert_eq!(accuracy_fill(1,0),Some(1000));
+        assert_eq!(accuracy_fill(162,116),Some(583));
+        assert_eq!(accuracy_fill(1,2),Some(333));
+        assert_eq!(accuracy_fill(u32::MAX,u32::MAX),Some(500));
+        assert_eq!(accuracy_fill(u32::MAX,0),Some(1000));
     }
     #[test]fn accuracy_is_unknown_without_throws_and_widens_counts(){
         assert_eq!(accuracy(0,0),None);assert_eq!(accuracy(4,6),Some(40.0));

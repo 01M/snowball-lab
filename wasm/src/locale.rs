@@ -8,6 +8,10 @@ impl Language{
 pub fn text(language:Language,value:&str)->&str{
     if language==Language::English{return value;}
     match value{
+        "Observation freshness"=>"Свежесть наблюдений",
+        "Accepted snapshot · receipt time unavailable"=>"Принятый снимок · время получения неизвестно",
+        "Accepted snapshot · clock moved backwards"=>"Принятый снимок · часы переведены назад",
+        "No recorded throws"=>"Нет зарегистрированных бросков",
         "Overview"=>"Обзор",
         "Leaderboard"=>"Рейтинг",
         "Session"=>"Сеанс",

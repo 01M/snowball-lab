@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.35 — Overview visual hierarchy (UI Polish 2.0, step 1)
+
+- Group balance and hits, and pair each inventory/accuracy label and figure with its own fractional indicator and compact context. Reuse the same metrics for the clearly labeled historical Overview. Keep stale and empty states explicit; no unknown-accuracy bar.
+- Replace redundant technical lines with a single accepted-snapshot receipt age, distinguishing missing receipt and clock reversal. Move exact accepted and verified stats receipt timestamps and caveat to Diagnostics. Keep upgrades ahead of secondary segment context.
+- Two new native tests (140 expected); existing shortcut preset test now covers labels. Build and visual validation pending. Main is based on tested dev.33; dev.34 animation branch remains separate. No game storage, parsing or grants changes.
+
 ## 2.1.0-dev.33 — Regression hardening (polish step 8)
 
 - Guard pending Quick Actions dialog across detected account transitions and Composer unmount/remount, including language changes. Track account epochs on rendered pages to catch observed A→B→A before redraw. Same-tag host events after redraw cannot be uniquely attributed.

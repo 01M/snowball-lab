@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.33.
+//! Snowball Bot observation; local archive 2.1.0-dev.35.
 mod core;
 mod archive;
 mod board;
@@ -14,7 +14,7 @@ use crate::history::{History,Rank,display_rank,clear_exact_live};
 use crate::economy::{Shop,ModelCache,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project};
 use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,inventory_fill,window_rows,trend_range,trend_coords,tile_path,PlotSize};
 use crate::archive::{Archive,Record};
-use crate::core::{Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,classify_update,UpdateDecision,StatsOwner,stats_owner,stats_title};
+use crate::core::{Stats,Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,classify_update,UpdateDecision,StatsOwner,stats_owner,stats_title};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use exports::sunbird::plugin::ui_handler::Event;
@@ -236,7 +236,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.33: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.35: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -297,7 +297,7 @@ fn persist(me:u64,message:u64,time:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.33: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.35: storage error: {e:?}"));}
         }
     });
 }
@@ -459,7 +459,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.33: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.35: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -592,7 +592,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.33: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.35: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -602,7 +602,11 @@ fn inventory_bar(parent:&Node,value:u32,max:u32)->Result<(),String>{
     let r=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
     for i in 0..slots{
         let fill=inventory_fill(value,max,slots,i);
-        let svg=if fill==0{SEGMENT_EMPTY.to_owned()}else if fill==1000{SEGMENT_FULL.to_owned()}else{
+        // Keep full/empty/partial cells at the same bounds; partial accuracy
+        // uses the same geometry as inventory instead of rounding to 10% steps.
+        let svg=if fill==0{SEGMENT_EMPTY.to_owned()}else if fill==1000{
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="1" fill="currentColor"/></svg>"#.to_owned()
+        }else{
             format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="8" width="{:.3}" height="8" fill="currentColor"/></svg>"#,18.0*f64::from(fill)/1000.0)
         };
         r.insert(&node(Hook::Static,Component::Icon(Icon::Svg(svg)))?,None);
@@ -1031,17 +1035,63 @@ fn copy_diagnostics()->Result<(),String>{
     let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
     let statuses=[SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
         boards[0],boards[1],boards[2],ranks[0],ranks[1]];
-    let data=report.render("2.1.0-dev.33",&sunbird_version(),statuses);
+    let data=report.render("2.1.0-dev.35",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
+}
+/// Build both figures and their corresponding indicators in the same
+/// columns. No cross-grid alignment or assumed host justify/width support.
+fn overview_metrics(root:&Node,s:&Stats)->Result<(),String>{
+    let coins=s.coins.to_string();let hits=s.hits.to_string();
+    grid(root,&[("BALANCE",&coins,GOLD),("TOTAL HITS",&hits,GREEN)])?;
+    let indicators=grid_node(2)?;
+    let inv=column()?;
+    text(&inv,"INVENTORY",TextStyle::Label,None)?;
+    text(&inv,&format!("{} / {}",s.balls,s.capacity),TextStyle::Heading,Some(ICE))?;
+    inventory_bar(&inv,s.balls,s.capacity)?;
+    if s.capacity>0{
+        text(&inv,&lf!("{:.1}% filled","Заполнено {:.1}%",100.0*f64::from(s.balls)/f64::from(s.capacity)),TextStyle::Muted,None)?;
+    }
+    indicators.insert(&inv,None);
+    let acc=column()?;
+    text(&acc,"ACCOUNT ACCURACY",TextStyle::Label,None)?;
+    let accuracy=ui_state::accuracy(s.hits,s.misses).map_or("—".to_owned(),|p|format!("{p:.1}%"));
+    text(&acc,&accuracy,TextStyle::Heading,Some(VIOLET))?;
+    if let Some(fill)=ui_state::accuracy_fill(s.hits,s.misses){
+        inventory_bar(&acc,fill,1000)?;
+    }else{text(&acc,"No recorded throws",TextStyle::Muted,None)?;}
+    text(&acc,&lf!("Misses: {} · Listed chance: {}%","Промахи: {} · Заявленный шанс: {}%",s.misses,s.chance),TextStyle::Muted,None)?;
+    indicators.insert(&acc,None);root.insert(&indicators,None);
+    Ok(())
+}
+fn freshness_details(root:&Node)->Result<(),String>{
+    let freshness=FRESHNESS.get();let clock=now();
+    let stamp=|t:Option<u64>|t.map_or(tr("Not observed this account session").to_owned(),|ms|receipt_label(ms,clock));
+    text(root,"Observation freshness",TextStyle::Heading,Some(ICE))?;
+    text(root,&lf!("Last accepted state: {}","Последнее принятое состояние: {}",stamp(freshness.accepted)),TextStyle::Body,None)?;
+    text(root,&lf!("Last verified /stats: {}","Последний подтверждённый /stats: {}",stamp(freshness.stats)),TextStyle::Body,None)?;
+    text(root,"Receipt age is not a freshness guarantee. Refresh redraws local data only.",TextStyle::Muted,None)?;
+    Ok(())
+}
+fn overview_receipt(root:&Node)->Result<(),String>{
+    let (label,color)=match ui_state::receipt_age(FRESHNESS.get().accepted,now()){
+        ui_state::ReceiptAge::Elapsed(age)=>(lf!("Accepted snapshot · {} ago","Принятый снимок · {} назад",display_span(age)),GREEN),
+        ui_state::ReceiptAge::Unknown=>(tr("Accepted snapshot · receipt time unavailable").to_owned(),GOLD),
+        ui_state::ReceiptAge::ClockReversed=>(tr("Accepted snapshot · clock moved backwards").to_owned(),GOLD),
+    };
+    text(root,&label,TextStyle::Label,Some(color))
 }
 fn content(screen: Hook) -> Result<Node,String>{
     sync_account();
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,if russian(){"2.1.0-dev.33 · Наблюдение · Локальный архив"}else{"2.1.0-dev.33 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
-    divider(&root)?;
+    // The modal title already carries the version. Overview does not
+    // repeat it or insert another divider before the primary figures.
+    if screen!=Hook::Overview{
+        text(&root,if russian(){"2.1.0-dev.35 · Наблюдение · Локальный архив"}else{"2.1.0-dev.35 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
+        divider(&root)?;
+    }
     if screen==Hook::Diagnostics {
         root.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
         text(&root,"Clipboard only · aggregate counts and status labels; no account or message IDs, raw content or paths.",TextStyle::Muted,None)?;
@@ -1050,6 +1100,7 @@ fn content(screen: Hook) -> Result<Node,String>{
         grid(&root,&[("RUNTIME","WASM",GREEN),("STORAGE",save_status,ICE),("GATEWAY","Incoming only",GREEN),("HISTORY","JS remains separate",ICE)])?;
         text(&root,&lf!("Archive: {} / 32 segments · schema 1","Архив: {} / 32 сегмента · схема 1",ARCHIVE.with_borrow(|a|a.as_ref().map_or(0,|a|a.records.len()))),TextStyle::Body,None)?;
         text(&root,"A missing storage result can mean absent data or a read error; queued writes are not disk confirmation.",TextStyle::Muted,None)?;
+        divider(&root)?;freshness_details(&root)?;
         divider(&root)?;text(&root,"Parser",TextStyle::Heading,Some(ICE))?;
         let entries=t.seen_len().to_string();let accepted=t.accepted.to_string();let duplicates=t.duplicates.to_string();let rejected=t.rejected.to_string();let cooldowns=t.cooldowns.to_string();
         grid(&root,&[("ACCEPTED",&accepted,GREEN),("DUPLICATES",&duplicates,ICE),("REJECTED",&rejected,GOLD),("WINDOW",&entries,ICE),("COOLDOWNS",&cooldowns,ICE)])?;
@@ -1158,9 +1209,13 @@ fn content(screen: Hook) -> Result<Node,String>{
     let Some(s)=t.state else{
         if let Some(r)=archive.as_ref().and_then(Archive::last){
             text(&root,"HISTORICAL · Not current · Fresh /stats required",TextStyle::Heading,Some(GOLD))?;
-            let coins=r.stats.coins.to_string();let balls=format!("{} / {}",r.stats.balls,r.stats.capacity);
-            let hits=r.stats.hits.to_string();let misses=r.stats.misses.to_string();
-            grid(&root,&[("BALANCE",&coins,GOLD),("INVENTORY",&balls,ICE),("TOTAL HITS",&hits,GREEN),("TOTAL MISSES",&misses,VIOLET)])?;
+            if screen==Hook::Overview{
+                overview_metrics(&root,&r.stats)?;
+            }else{
+                let coins=r.stats.coins.to_string();let balls=format!("{} / {}",r.stats.balls,r.stats.capacity);
+                let hits=r.stats.hits.to_string();let misses=r.stats.misses.to_string();
+                grid(&root,&[("BALANCE",&coins,GOLD),("INVENTORY",&balls,ICE),("TOTAL HITS",&hits,GREEN),("TOTAL MISSES",&misses,VIOLET)])?;
+            }
             text(&root,&lf!("Saved: {} · Segment: {} hits / {} misses · {} coins earned","Сохранено: {} · сегмент: {} попад. / {} пром. · заработано {} монет",receipt_label(r.time,now()),r.hits,r.misses,r.earned),TextStyle::Body,None)?;
             text(&root,"Historical segment is not resumed or added to the current session.",TextStyle::Muted,None)?;
             divider(&root)?;
@@ -1173,34 +1228,25 @@ fn content(screen: Hook) -> Result<Node,String>{
     if let Some(reason)=t.stale{
         text(&root,"STALE · Last accepted snapshot; run /stats again",TextStyle::Heading,Some(GOLD))?;
         text(&root,reason,TextStyle::Body,None)?;
-    }else{text(&root,"OBSERVED · Last accepted snapshot",TextStyle::Label,Some(GREEN))?;}
+    }else if screen==Hook::Overview{overview_receipt(&root)?;}
+    else{text(&root,"OBSERVED · Last accepted snapshot",TextStyle::Label,Some(GREEN))?;}
     match screen {
         Hook::Overview=>{
-            let total=s.hits+s.misses;
-            let accuracy=ui_state::accuracy(s.hits,s.misses).map_or("—".to_owned(),|p|format!("{p:.1}%"));
-            let freshness=FRESHNESS.get();let clock=now();
-            let stamp=|t:Option<u64>|t.map_or(tr("Not observed this account session").to_owned(),|ms|receipt_label(ms,clock));
-            text(&root,&lf!("Last accepted state: {}","Последнее принятое состояние: {}",stamp(freshness.accepted)),TextStyle::Muted,None)?;
-            text(&root,&lf!("Last verified /stats: {}","Последний подтверждённый /stats: {}",stamp(freshness.stats)),TextStyle::Muted,None)?;
-            text(&root,"Receipt age is not a freshness guarantee. Refresh redraws local data only.",TextStyle::Muted,None)?;
-            let coins=s.coins.to_string();let inventory=format!("{} / {}",s.balls,s.capacity);let hits=s.hits.to_string();
-            let metrics=grid_node(4)?;
-            for (label,value,color) in [("BALANCE",coins.as_str(),GOLD),("INVENTORY",inventory.as_str(),ICE),("TOTAL HITS",hits.as_str(),GREEN),("ACCOUNT ACCURACY",accuracy.as_str(),VIOLET)]{
-                let c=column()?;text(&c,label,TextStyle::Label,None)?;text(&c,value,TextStyle::Heading,Some(color))?;metrics.insert(&c,None);
-            }
-            root.insert(&metrics,None);
-            let indicators=grid_node(2)?;
-            let inv=column()?;text(&inv,&lf!("Inventory · {:.1}% filled","Инвентарь · заполнено {:.1}%",100.0*f64::from(s.balls)/f64::from(s.capacity)),TextStyle::Label,None)?;inventory_bar(&inv,s.balls,s.capacity)?;indicators.insert(&inv,None);
-            let acc=column()?;text(&acc,&lf!("Account accuracy · {} misses · {}% current listed chance","Точность аккаунта · промахов {} · текущий заявленный шанс {}%",s.misses,s.chance),TextStyle::Label,None)?;
-            if total>0{segments(&acc,s.hits,total,10)?;}
-            indicators.insert(&acc,None);root.insert(&indicators,None);
-            let segment=ui_state::accuracy(t.review.hits,t.review.misses).map_or(tr("No accepted throws").to_owned(),|p|lf!("{p:.1}% · {} throws","{p:.1}% · бросков {}",t.review.throws()));
-            text(&root,&lf!("Segment accuracy: {segment}{}","Точность сегмента: {segment}{}",tr(if t.stale.is_some(){" · review paused (stale)"}else{""})),TextStyle::Body,None)?;
+            // Primary snapshot values first, then upgrades; session context
+            // stays secondary. Stale and historical warnings remain visible.
+            overview_metrics(&root,&s)?;
             divider(&root)?;text(&root,"Upgrades",TextStyle::Heading,None)?;
             let ups=grid_node(2)?;
             for (i,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){upgrade(&ups,NAMES[i],s.upgrades[i].0,s.upgrades[i].1,path)?;}
             root.insert(&ups,None);divider(&root)?;
-            text(&root,&lf!("Collected {} · Times hit (last /stats) {} · Listed collect cooldown {}s","Собрано {} · попаданий по вам (последний /stats) {} · задержка сбора {} с",s.collected,s.times_hit,s.cooldown),TextStyle::Body,None)?;
+            text(&root,"Current segment",TextStyle::Heading,None)?;
+            if t.stale.is_some(){
+                text(&root,"Review paused until a fresh /stats.",TextStyle::Body,Some(GOLD))?;
+            }else{
+                let segment=ui_state::accuracy(t.review.hits,t.review.misses).map_or(tr("No accepted throws").to_owned(),|p|lf!("{p:.1}% · {} throws","{p:.1}% · бросков {}",t.review.throws()));
+                text(&root,&lf!("Segment accuracy: {segment}","Точность сегмента: {segment}"),TextStyle::Body,None)?;
+            }
+            text(&root,&lf!("Collected: {} · Times hit (last /stats): {} · Collect cooldown: {}s","Собрано: {} · Попадания по вам (последний /stats): {} · Задержка сбора: {} с",s.collected,s.times_hit,s.cooldown),TextStyle::Muted,None)?;
         }
         Hook::Session=>{
             text(&root,t.reconciliation,TextStyle::Heading,Some(ICE))?;
@@ -1274,7 +1320,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let body = content(screen)?;
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.33", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.35", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1470,15 +1516,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.33",
-    version: "2.1.0-dev.33",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.35",
+    version: "2.1.0-dev.35",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.33".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.35".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1492,7 +1538,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.0-dev.33: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.35: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1591,7 +1637,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.33: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.35: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }
