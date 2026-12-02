@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.22 — UI recovery and navigation (audit step 9)
+
+- Detach an outdated body when building its replacement fails and reject body actions until a successful redraw. Keep top-level navigation and Refresh for recovery; count UI errors and explain local-only refresh. SDK insert/remove return no status, so visual delivery is not confirmed.
+- Update only old/new navigation buttons on normal screen transitions; retry all buttons after an update failure. Catalog is accessible as a regular Economy subtab.
+- Header and shortcut refresh an existing page instead of doing nothing; Quick Actions has a scoped dialog guard, still only copies literal commands or opens local statistics. Required initialization handles are published after both gateway subscriptions succeed.
+- Four additional host-independent UI state tests (103 expected); native/WASM compilation and real-client verification pending. No storage or grant changes.
+
 ## 2.1.0-dev.21 — Session review semantics (audit step 8)
 
 - Count verified collections, collected snowballs and purchases within the active observation segment. Track opening balance and show gross earnings, spending and net observed flow even before the first throw.
