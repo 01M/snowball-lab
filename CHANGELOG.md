@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.4 — Event journal
+
+- Save up to 128 validated incoming observations per account, including stats, collection, hit/miss, cooldown responses and empty inventory responses.
+- Optional Session journal shows recent receipt times and validated post-event inventory and balance. Duplicate, stale or rejected events do not become successful observations.
+- Independent checksummed storage; existing archives and models are unchanged. No outgoing requests.
+- Four additional host-independent tests, including a synthetic replay of observed inventory and coin arithmetic. Combined local validation pending.
+
 ## 2.1.0-dev.3 — Saved observations
 
 - Save latest validated shop quote per observed upgrade level and account, separately from current shop data.

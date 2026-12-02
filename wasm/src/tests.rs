@@ -3,3 +3,4 @@ mod archive;
 mod board;
 mod economy;
 mod history;
+mod journal;
