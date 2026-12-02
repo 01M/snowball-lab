@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.18.
+//! Snowball Bot observation; local archive 2.1.0-dev.19.
 mod core;
 mod archive;
 mod board;
@@ -8,7 +8,7 @@ mod journal;
 use crate::journal::Journal;
 use crate::history::History;
 use crate::economy::{Shop,Input,Multi,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project,multi,effect};
-use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_scores_for,parse_personal_for,utc,inventory_fill,window_rows,span_text,trend_range,trend_coords,tile_path};
+use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,inventory_fill,window_rows,span_text,trend_range,trend_coords,tile_path};
 use crate::archive::{Archive,Record};
 use crate::core::{Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,classify_update,UpdateDecision,StatsOwner,stats_owner,stats_title};
 use std::cell::{Cell, RefCell};
@@ -198,7 +198,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.18: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.19: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("No archive returned by host");}
         }
@@ -264,7 +264,7 @@ fn persist(me:u64,message:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.18: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.19: storage error: {e:?}"));}
         }
     });
 }
@@ -302,6 +302,19 @@ fn record_rank(me:u64,metric:Metric,p:&Personal,message:u64,time:u64){
         EXTRA_RANK_STATUS.with_borrow_mut(|s|s[i]=status);
     });
 }
+fn invalidate_rank(me:u64,metric:Metric,message:u64){
+    if metric==Metric::Hits{update_history(me,|h|h.invalidate_rank(message));return;}
+    let i=metric.index()-1;
+    EXTRA_RANK.with_borrow_mut(|slot|{
+        let Some(h)=slot[i].as_mut() else{return;};
+        if h.account!=me||!h.invalidate_rank(message){return;}
+        let status=match storage::set(&extra_rank_key(me,metric),&h.encode()){
+            Ok(())=>"Rank correction queued by host",
+            Err(_)=>"Rank storage error; disk not confirmed",
+        };
+        EXTRA_RANK_STATUS.with_borrow_mut(|s|s[i]=status);
+    });
+}
 fn load_board(){
     for metric in Metric::ALL{
         let (raw,legacy)=match storage::get(metric.key()){
@@ -330,13 +343,14 @@ fn observe_board(v:&Value,meta:&Value,me:u64,flags:u64){
     let Some((metric,e))=recognized.next() else{return;};
     if recognized.next().is_some(){return;}
     let i=metric.index();
-    let Some(scores)=named(&e,"description").and_then(|d|parse_scores_for(metric,&d)) else{
+    let Some(parsed)=named(&e,"description").and_then(|d|parse_board(metric,&d)) else{
         BOARD_REJECTED.with_borrow_mut(|n|*n=n.saturating_add(1));
         write(Level::Warn,"Snowball: invalid leaderboard rows");return;
     };
+    let scores=parsed.scores;
     let time=now();
-    let change=BOARD.with_borrow_mut(|slot|{
-        let Some(b)=slot[i].as_mut() else{return Change::Invalid;};
+    let (change,observed_at)=BOARD.with_borrow_mut(|slot|{
+        let Some(b)=slot[i].as_mut() else{return (Change::Invalid,time);};
         let change=b.push(Snapshot{id:message,time,scores});
         if matches!(change,Change::Added|Change::Replaced){
             let status=match storage::set(metric.key(),&b.encode()){
@@ -345,13 +359,26 @@ fn observe_board(v:&Value,meta:&Value,me:u64,flags:u64){
             };
             BOARD_STATUS.with_borrow_mut(|s|s[i]=status);
         }
-        change
+        (change,b.rows.last().map_or(time,|s|s.time))
     });
-    if matches!(change,Change::Added|Change::Replaced|Change::Duplicate)
-        && meta.get("user").and_then(|u|id(&u,"id"))==Some(me){
-        let p=e.get("footer").and_then(|f|named(&f,"text")).and_then(|s|parse_personal_for(metric,&s,&scores));
-        if let Some(p)=p.as_ref(){record_rank(me,metric,p,message,time);}
-        PERSONAL.with_borrow_mut(|slot|slot[i]=p.map(|p|(message,p)));
+    if matches!(change,Change::Added|Change::Replaced|Change::Duplicate){
+        // A public footer belongs to its verified interaction caller, not to
+        // every viewer. Top-ten membership must independently agree.
+        let own=meta.get("user").and_then(|u|id(&u,"id"))==Some(me);
+        let p=if own{e.get("footer").and_then(|f|named(&f,"text")).and_then(|s|parsed.personal(metric,&s,me))}else{None};
+        if let Some(p)=p{
+            record_rank(me,metric,&p,message,observed_at);
+            PERSONAL.with_borrow_mut(|slot|slot[i]=Some((message,p)));
+        }else{
+            // Same-message edits can invalidate an old rank even if the
+            // numeric position totals were unchanged.
+            if own||matches!(change,Change::Replaced|Change::Duplicate){
+                invalidate_rank(me,metric,message);
+                PERSONAL.with_borrow_mut(|slot|{
+                    if own||slot[i].as_ref().is_some_and(|(id,_)|*id==message){slot[i]=None;}
+                });
+            }
+        }
     }
     if matches!(change,Change::Added|Change::Replaced){write(Level::Info,&format!("Snowball: {} leaderboard snapshot accepted",metric.label()));}
 }
@@ -392,7 +419,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.18: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.19: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -516,7 +543,7 @@ fn observe(tag:Hook,payload:&Payload){
     }
     if matches!(outcome,"stats accepted"|"event accepted"){persist(me,message);}
     if let Some(event)=event{persist_journal(me,event,outcome,message);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.18: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.19: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -581,11 +608,17 @@ fn board_view(root:&Node)->Result<(),String>{
     let Some(b)=b else{text(root,status,TextStyle::Body,Some(GOLD))?;return Ok(());};
     let Some(last)=b.rows.last() else{text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;return Ok(());};
     text(root,&format!("{} · {} / {} retained snapshots",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;
+    let age=now().checked_sub(last.time).map_or_else(||"Receipt time is ahead of local clock".to_owned(),|ms|format!("Last snapshot received {} ago",span_text(ms)));
+    text(root,&format!("{age} · window ends at last receipt, not now"),TextStyle::Muted,None)?;
     let rows=window_rows(&b.rows,window);
     let first=rows.first().filter(|s|s.time<last.time);
     if let Some(first)=first{
         let span=last.time-first.time;
-        let coverage=if window.millis().is_some_and(|ms|span<ms){" · partial coverage"}else{""};
+        let coverage=match window.millis(){
+            Some(ms) if span<ms=>" · partial coverage",
+            Some(ms) if span>ms=>" · baseline older than requested window",
+            _=>"",
+        };
         text(root,&format!("{} window · actual span {}{} · baseline {}",window.label(),span_text(span),coverage,utc(first.time)),TextStyle::Muted,None)?;
     }else{text(root,"Not enough distinct timestamps for changes in this window.",TextStyle::Muted,None)?;}
     if section==BoardSection::Trends{
@@ -836,7 +869,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"2.1.0-dev.18 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,"2.1.0-dev.19 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         text(&root,"Runtime and archive",TextStyle::Heading,Some(ICE))?;
@@ -1004,7 +1037,7 @@ fn show() -> Result<(), String> {
     root.insert(&tabs, None);
     let body = content(Hook::Overview)?;
     root.insert(&body, None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.18", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.19", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, root, body, nav, screen: Hook::Overview }));
     Ok(())
 }
@@ -1080,15 +1113,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.18",
-    version: "2.1.0-dev.18",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.19",
+    version: "2.1.0-dev.19",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.18".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.19".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1106,7 +1139,7 @@ impl Plugin for Preview {
                 write(Level::Warn,&format!("Snowball Lab: optional composer entry: {e}"));
             }
         }
-        write(Level::Info, "Snowball Lab 2.1.0-dev.18: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.19: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1176,8 +1209,8 @@ impl Plugin for Preview {
             _ => Ok(()),
         };
         if let Err(e) = result {
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.18: {e}"));
-            toast("Snowball Lab 2.1.0-dev.18 could not draw this screen");
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.19: {e}"));
+            toast("Snowball Lab 2.1.0-dev.19 could not draw this screen");
         }
     }
 }

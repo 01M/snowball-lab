@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.19 — Leaderboard evidence and time labels (audit step 6)
+
+- Reject duplicate numeric player IDs within all three top-ten categories. Validate own footer rank against exact transient player membership, including ties and outside-top-ten claims. Never persist or log player identifiers.
+- For processed latest snapshots, clear invalidated same-message rank records and live rank when footer evidence is no longer sufficient; use the original snapshot receipt time for accepted corrections. Old/partial or malformed responses are not reconstructed; existing historical records are not retroactively certified.
+- Label baseline spans exceeding the selected interval and snapshot age relative to local clock; windows end at the last observed snapshot, not now. No storage schema or grant changes.
+- Four additional host-independent tests (91 expected). Native/WASM compilation and real-client verification pending. README contains a blocking checklist item to remove temporary journal deletion after verifying it in Phoenix.
+
 ## 2.1.0-dev.18 — Temporary obsolete journal cleanup (audit step 5 revision)
 
 - On account load, request deletion of exactly the active account's journal v1 and v2 keys using the pinned SDK storage.delete API. The v3 journal, archive and other storage remain untouched; no migration or additional grants.
