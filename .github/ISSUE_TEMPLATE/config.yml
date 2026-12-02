@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Installation and documentation
+    url: https://github.com/01M/snowball-lab#-get-started
+    about: Read the setup instructions and troubleshooting notes before reporting an installation problem.
+  - name: Latest stable release
+    url: https://github.com/01M/snowball-lab/releases/latest
+    about: Download the latest release and review its changes.

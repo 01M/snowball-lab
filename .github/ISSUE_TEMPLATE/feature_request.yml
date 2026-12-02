@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest an improvement to Snowball Lab
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Russian suggestions are welcome. Please check existing issues before posting.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to improve?
+      description: Describe the problem or missing capability and why it matters during normal use.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed improvement
+      description: Describe how you would like the feature to work.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or examples (optional)
+      description: Other approaches, mockups, or relevant examples. Remove personal information from screenshots.

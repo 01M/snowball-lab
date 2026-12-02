@@ -8,12 +8,13 @@
 
 Your snowball stats, leaderboard trends and upgrade strategies — right inside Discord Phoenix.
 
-[**Install via URL**](#option-1-install-via-url-recommended) · [Download WASM](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) · [What's new](https://github.com/01M/snowball-lab/releases/latest) · [Report an issue](https://github.com/01M/snowball-lab/issues)
+[**Install via URL**](#option-1-install-via-url-recommended) · [Download WASM](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) · [What's new](https://github.com/01M/snowball-lab/releases/latest) · [Report an issue](https://github.com/01M/snowball-lab/issues/new/choose)
 
 ![Release](https://img.shields.io/github/v/release/01M/snowball-lab?color=6baed6)
 [![CI](https://github.com/01M/snowball-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/01M/snowball-lab/actions/workflows/ci.yml)
 ![Built with Rust](https://img.shields.io/badge/Rust-WebAssembly-30363d?logo=rust)
 ![Languages](https://img.shields.io/badge/languages-EN%20%2F%20RU-6baed6)
+[![Release asset downloads](https://img.shields.io/github/downloads/01M/snowball-lab/total?label=release%20downloads&color=6baed6)](https://github.com/01M/snowball-lab/releases)
 
 </div>
 
