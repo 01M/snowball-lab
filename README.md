@@ -1,96 +1,70 @@
-# Snowball Lab
+<div align="center">
 
-Local personal Snowball statistics observer for Sunbird / Discord Phoenix. Native statistics, public leaderboard history, session review and offline economy modeling.
+# ❄️ Snowball Lab
 
-## Current versions
+**A little companion for the Snowsgiving snowball game.**
 
-| Implementation | Version | Status |
-| --- | --- | --- |
-| Rust / WebAssembly | 2.0.0 | Stable release; 39/39 tests passed, component built and Phoenix smoke check passed (user report). |
-| JavaScript / QuickJS | 1.2.1 | Existing observer and comparison baseline; native panel and storage verified in Phoenix. |
+Track your snowballs, see how you're doing, and keep a history of your games — right inside Discord Phoenix.
 
-The WASM build provides five native screens: **Overview**, **Leaderboard**, **Session**, **Economy**, and **Diagnostics**. Refresh redraws local observations. Leaderboard history and personal archives are stored separately. Historical values remain distinct from fresh statistics.
+[**Download Snowball Lab**](https://github.com/01M/snowball-lab/releases/download/v2.0.0/snowball-lab.wasm) · [Releases](https://github.com/01M/snowball-lab/releases) · [Report an issue](https://github.com/01M/snowball-lab/issues)
 
-The main branch also contains **2.1.0-dev.1**, an unvalidated development build with shared Economy timing settings. The v2.0.0 release remains the stable download. See [WASM source notes](wasm/README.md) for development build instructions.
+![Release](https://img.shields.io/badge/release-v2.0.0-6baed6)
+![Built with Rust](https://img.shields.io/badge/Rust-WebAssembly-30363d?logo=rust)
 
-## Install WASM (Windows)
+</div>
 
-Download [snowball-lab.wasm](https://github.com/01M/snowball-lab/releases/download/v2.0.0/snowball-lab.wasm) from [v2.0.0](https://github.com/01M/snowball-lab/releases/tag/v2.0.0). The [SHA-256 checksum](https://github.com/01M/snowball-lab/releases/download/v2.0.0/SHA256SUMS.txt) is included in the release. Disable earlier observers and install the component through the Sunbird local plugin installer. No compiler is required for the released binary.
+---
 
-### Build the development version from source (optional)
+## What is Snowball Lab?
 
-Prerequisites: PowerShell 7, Git, Rust via rustup, Windows Rust linker (MSVC Build Tools where required), and Binaryen's wasm-opt on PATH. The build script pins Sunbird SDK revision 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20.
+Snowball Lab is a [Sunbird](https://github.com/sunbird-tools/sunbird) plugin for Discord Phoenix, built for the 2026 Snowsgiving Snowball Bot. Instead of scrolling back through bot messages to see your progress, you can open a dedicated panel with your stats, leaderboard history and upgrade information in one place.
 
-From a new checkout:
+It's written in Rust, runs as a small WebAssembly plugin and uses Phoenix's native interface.
 
-```powershell
-git clone https://github.com/01M/snowball-lab.git
-cd snowball-lab
-```
+## What's inside
 
-From an existing synchronized checkout, run git pull --ff-only instead of cloning.
+| Screen | What you can see |
+| :--- | :--- |
+| 🎯 **Overview** | Snowball inventory, coins, hits, accuracy and current upgrades. |
+| 🏆 **Leaderboard** | The top ten, your current position and charts of previous leaderboard snapshots. |
+| 📊 **Session** | Hits, misses, coins earned, accuracy and a history of saved sessions. |
+| 🛒 **Economy** | Current upgrade prices and effects, with offline what-if comparisons. |
+| 🔍 **Diagnostics** | Data freshness, connection and parser status, and saved history. |
 
-Run the core tests and build:
+Your history is stored locally, so you can look back at previous sessions even after restarting the client. The economy estimates are hypothetical, not guaranteed game outcomes.
 
-```powershell
-$test = Join-Path $env:TEMP "snowball-dev1-tests.exe"
-rustc --edition=2024 --test .\wasm\src\tests.rs -o $test
-if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
-& $test
-if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
+## Get started
 
-pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev1
-if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
-explorer .\wasm\out\dev1
-```
+**You'll need Discord Phoenix with Sunbird installed.**
 
-Install snowball-lab.wasm through the Sunbird local plugin installer. Version 2.0.0 introduced the stable identity snowball-lab and separate local storage from beta/RC. Development version 2.1.0-dev.1 keeps that identity and storage. Disable the previous beta/RC observer and retain its binary and storage for rollback. Old archives are not migrated or deleted. A dedicated SDK checkout at the pinned revision can be reused with -Reuse and -WorkDir; the build script refuses mismatched existing sources. If the output already exists, specify a new -OutputDir rather than overwriting it.
+1. Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/download/v2.0.0/snowball-lab.wasm) from the latest stable release.
+2. Open Sunbird's plugin manager and install the local WASM file.
+3. In the Snowball Bot channel, run `/stats` for yourself.
+4. Open **Snowball Lab** from the channel header.
 
-Run self /stats and /upgrade, then open Snowball Lab in the channel header. The JavaScript observer remains available as a separate fallback.
+Run `/upgrade` to populate the shop and `/leaderboard` to capture a leaderboard snapshot. Press **Refresh** in the panel whenever you want to see the latest observations.
 
-See [WASM source notes](wasm/README.md) for validation and [game mechanics](GAME_MECHANICS.md) for model assumptions.
+That's it. No Rust toolchain or separate application needed.
 
-## Install JavaScript (QuickJS)
+> If you're upgrading from an old beta or the JavaScript version, disable the old plugin first. Their existing history is separate from the stable WASM release.
 
-Use Sunbird's + URL with this pinned v1.2.1 source:
+## Under the hood
 
-```text
-https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js
-```
+Snowball Lab is an independent community project, not an official Discord or Snowsgiving application. The current stable release is **2.0.0**. It has been tested on Windows with Phoenix.
 
-Disable older copies first. Run /stats and /upgrade, then open Snowball Lab in the channel header. JS and WASM have separate storage; no history migration has been performed.
+Curious about how it works, or want to build it yourself?
 
-## Local tests
+- [Build from source](wasm/README.md)
+- [Game mechanics and observations](GAME_MECHANICS.md)
+- [Architecture](ARCHITECTURE.md)
+- [Changelog](CHANGELOG.md)
 
-```sh
-node tests/observer-regression.mjs
-node tests/mock-executor.mjs 60
-```
+The original [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available if you prefer it.
 
-The timed Node.js test targets 100 synthetic events per second. It does not measure native UI, actual storage, or prove absence of memory leaks. The workload ends with a deliberately malformed event; its reported truth refers to the last valid state.
+---
 
-The Rust tests cover the parser, archive, leaderboard and economy, including numerical parity with the JS model on a fixed synthetic shop. The offline model defaults to hypothetical throw intervals (5/10/15 seconds), separate cooldowns and a two-second action gap assumption. Development version 2.1.0-dev.1 lets the user adjust the scenario intervals; the observed three-second throw cooldown is labeled separately.
+<div align="center">
 
-## Project history
+Made for Snowsgiving 2026. ☃️
 
-| Stage | Milestone | Validation |
-| --- | --- | --- |
-| [Alpha 1](experiments/wasm-ui/README.md) | Native WASM UI | Compiled and visually checked |
-| [Alpha 2](experiments/wasm-ui-alpha2/README.md) | Grids and SVG/PNG probes | SVG and grids rendered; embedded PNG did not |
-| [Alpha 3](experiments/wasm-ui-alpha3/README.md) | Aligned tables and SVG segments | Visually checked |
-| [Alpha 4](experiments/wasm-ui-alpha4/README.md) | Composite SVG trends | Visually checked |
-| [Beta 1](experiments/wasm-beta1/README.md) | Observer core | 7 tests passed; initial live stats format failed |
-| [Beta 1.1](experiments/wasm-beta1-hotfix/README.md) | Parser hotfix | Live reconciliation passed |
-| [Beta 2](experiments/wasm-beta2/README.md) | Persistent archives | Normal restart recovery passed |
-| [Beta 3](experiments/wasm-beta3/README.md) | Leaderboard and history | User reported checklist passed |
-| [Beta 4](experiments/wasm-beta4/README.md) | Economy and Monte Carlo | 37/37 core tests passed; Economy screen verified |
-| [RC 1](experiments/wasm-rc1/README.md) | Lightweight UI snapshot and reproducible benchmarks | 38/38 tests, build and user integration checklist passed |
-| [2.0.0](wasm/README.md) | Stable version | 39/39 tests passed; built, smoke-tested and published |
-
-More: [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Game mechanics](GAME_MECHANICS.md).
-
-Do not commit personal logs, credentials or generated local binaries.
-
-## Release candidate benchmarks
-
-See [RC 1 benchmark protocol](benchmarks/README.md). RC 1 passed the integration checklist on Windows. Native measurements are historical; they are not QuickJS/WASM runtime benchmarks. Further performance work is optional if a practical issue arises.
+</div>
