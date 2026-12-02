@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.13 — Partial message update handling (audit step 2)
+
+- Distinguish MESSAGE_CREATE from MESSAGE_UPDATE. Pinned SDK forwards the dispatch JSON, not a fully merged cached message. Route only updates with independently present bot identity, relevant flags, command, required result field and (for personal responses) own caller and interaction key. Normal response validation still applies. Never merge partial data or invent missing fields.
+- Ignore incomplete updates to unknown messages and metadata-only patches; a body-bearing incomplete update to a known personal response marks the tracker stale without applying it, invalidates the live shop, and requires fresh stats. Full updates still use normal deduplication and reconciliation. Retired messages are not retained for patch lookup.
+- Diagnostics counts routed, ignored and uncertain in-scope updates (not acceptance counts); resets on account change. No raw payload logging, new grants or storage changes. Four new host-independent regression tests (74 expected); SDK integration and real update fixtures still need validation.
+
 ## 2.1.0-dev.12 — Deduplication recovery hardening (audit step 1)
 
 - Track the highest observed response message ID even if the response is rejected. Recovery requires a newer stats snapshot. An exact known duplicate still does not apply twice or clear a stale state.

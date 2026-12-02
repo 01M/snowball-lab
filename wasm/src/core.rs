@@ -155,7 +155,25 @@ pub fn parse_content(command:&str,body:&str)->Response {
         _=>Response::Invalid("unsupported command"),
     }
 }
+/// MESSAGE_UPDATE is a patch, not necessarily a complete message. Do not
+/// reconstruct missing identity or result fields from unrelated observations.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum UpdateDecision { Ignore, Uncertain, Route }
+pub fn classify_update(known_personal:bool,body_touched:bool,complete_context:bool,complete_body:bool)->UpdateDecision{
+    if complete_context&&complete_body{return UpdateDecision::Route;}
+    if known_personal&&body_touched{return UpdateDecision::Uncertain;}
+    UpdateDecision::Ignore
+}
 impl Tracker {
+    pub fn knows_message(&self,id:u64)->bool{
+        id!=0&&id>=self.checkpoint&&self.seen.values().any(|(message,_)|*message==id)
+    }
+    /// Incomplete edits cannot be applied or counted as another result.
+    pub fn note_partial_update(&mut self,id:u64)->bool{
+        if !self.knows_message(id){return false;}
+        self.reject("incomplete update to known response; refresh stats");
+        true
+    }
     pub fn view(&self)->TrackerView {
         TrackerView { state:self.state.clone(),review:self.review.clone(),stale:self.stale,last_rejection:self.last_rejection,
             reconciliation:self.reconciliation,accepted:self.accepted,duplicates:self.duplicates,
@@ -364,6 +382,49 @@ mod tests {
         assert_eq!(t.reconciliation,"matched");assert_eq!(t.review.coins,10);
         assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());
         assert!(key<t.retired_key_max);
+    }
+    #[test]fn update_classification_requires_context_and_body(){
+        use UpdateDecision::*;
+        for known in [false,true]{
+            assert_eq!(classify_update(known,false,false,false),Ignore);
+            assert_eq!(classify_update(known,false,true,false),Ignore);
+            assert_eq!(classify_update(known,true,true,true),Route);
+            assert_eq!(classify_update(known,true,false,true),if known{Uncertain}else{Ignore});
+            assert_eq!(classify_update(known,true,true,false),if known{Uncertain}else{Ignore});
+            assert_eq!(classify_update(known,true,false,false),if known{Uncertain}else{Ignore});
+        }
+    }
+    #[test]fn partial_known_update_preserves_accounting(){
+        let mut t=seeded();
+        let r=Response::Throw{hit:true,reward:10,left:1};
+        assert_eq!(t.apply(3,2,r.clone()),"event accepted");
+        assert!(t.knows_message(3));assert!(!t.knows_message(2));
+        let s=t.state.clone().unwrap();
+        assert!(!t.note_partial_update(999));assert!(!t.note_partial_update(0));
+        assert!(t.stale.is_none());
+        assert!(t.note_partial_update(3));
+        assert_eq!(t.state,Some(s.clone()));assert_eq!(t.review.coins,10);
+        assert_eq!(t.accepted,2);assert_eq!(t.rejected,1);
+        assert_eq!(t.apply(3,2,r),"duplicate");assert!(t.stale.is_some());
+        assert_eq!(t.apply(4,4,Response::Stats(s)),"stats accepted");
+        assert!(t.stale.is_none());assert_eq!(t.review.coins,0);
+        assert_eq!(t.last_rejection,Some("incomplete update to known response; refresh stats"));
+    }
+    #[test]fn complete_update_is_deduplicated_and_changed_result_is_not_reapplied(){
+        let mut t=seeded();
+        let r=Response::Throw{hit:true,reward:10,left:1};
+        assert_eq!(t.apply(3,2,r.clone()),"event accepted");
+        assert_eq!(t.apply(3,2,r),"duplicate");
+        let s=t.state.clone();
+        assert_eq!(t.apply(3,2,Response::Throw{hit:false,reward:3,left:1}),"changed response; refresh stats");
+        assert_eq!(t.state,s);assert_eq!(t.review.coins,10);
+    }
+    #[test]fn retired_messages_are_not_treated_as_known_partial_updates(){
+        let mut t=full_window();let n=MAX_SEEN as u64;
+        let s=t.state.clone().unwrap();
+        assert_eq!(t.apply(n+1,n+1,Response::Stats(s)),"stats accepted");
+        assert!(!t.knows_message(2));assert!(!t.note_partial_update(2));
+        assert!(t.knows_message(n+1));assert!(t.stale.is_none());assert_eq!(t.rejected,0);
     }
     #[test]fn formatted_upgrades(){
         let mut f=fields();
