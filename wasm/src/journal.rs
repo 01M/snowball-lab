@@ -144,6 +144,31 @@ impl Totals{
 use crate::board::{PlotSize,tile_path};
 /// Receipt-time plot of the newest nondecreasing clock suffix. Never connect
 /// distinct observation segments; points and lines are display-only.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum BalanceWindow{All,Minutes15,Hour1,Current(u64)}
+impl BalanceWindow{
+    /// Time windows end at the last retained receipt, not the wall clock.
+    /// Filter the latest monotonic suffix before applying time/segment scope.
+    fn rows(self,entries:&[Entry])->&[Entry]{
+        let start=entries.windows(2).rposition(|w|w[1].time<w[0].time).map_or(0,|i|i+1);
+        let rows=&entries[start..];
+        let Some(last)=rows.last()else{return rows;};
+        match self{
+            Self::All=>rows,
+            Self::Minutes15|Self::Hour1=>{
+                let duration=if self==Self::Minutes15{900_000}else{3_600_000};
+                let cutoff=last.time.saturating_sub(duration);
+                &rows[rows.partition_point(|e|e.time<cutoff)..]
+            }
+            Self::Current(segment)=>{
+                if segment==0||last.segment!=segment{return &rows[rows.len()..];}
+                &rows[rows.partition_point(|e|e.segment<segment)..]
+            }
+        }
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum BalanceCoverage{Empty,SameReceiptTime,Plot}
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct BalancePlot{
     pub first:u64,pub last:u64,pub min:u32,pub max:u32,pub count:usize,
@@ -200,8 +225,18 @@ impl Journal{
         out
     }
     pub fn balance_plot(&self,size:PlotSize)->Option<BalancePlot>{
-        let start=self.entries.windows(2).rposition(|w|w[1].time<w[0].time).map_or(0,|i|i+1);
-        let rows=&self.entries[start..];
+        self.balance_plot_window(size,BalanceWindow::All)
+    }
+    pub fn balance_coverage(&self,window:BalanceWindow)->BalanceCoverage{
+        let rows=window.rows(&self.entries);
+        match (rows.first(),rows.last()){
+            (Some(first),Some(last)) if first.time!=last.time=>BalanceCoverage::Plot,
+            (Some(_),Some(_))=>BalanceCoverage::SameReceiptTime,
+            _=>BalanceCoverage::Empty,
+        }
+    }
+    pub fn balance_plot_window(&self,size:PlotSize,window:BalanceWindow)->Option<BalancePlot>{
+        let rows=window.rows(&self.entries);
         let first=rows.first()?.time;let last=rows.last()?.time;
         let duration=last.checked_sub(first)?;
         if duration==0{return None;}
@@ -369,6 +404,41 @@ mod tests{
         assert!(p.tile(11,0).contains("circle"));assert!(p.tile(12,0).is_empty());
         assert_eq!(j.summary().observations,6);
         let empty=Journal::new(42);assert!(empty.balance_plot(PlotSize::Compact).is_none());assert_eq!(empty.summary(),Summary::default());
+    }
+    #[test]fn balance_windows_include_cutoff_and_preserve_scope(){
+        let mut j=Journal::new(42);
+        for (message,time,segment,coins) in [(1,100,1,100),(2,900_000,1,200),(3,2_700_000,3,300),(4,3_600_000,3,400),(5,3_600_001,5,500)]{
+            assert!(j.push(Entry{message,time,segment,event:Event::Snapshot,balls:0,capacity:5,coins,chance:50}));
+        }
+        let p=j.balance_plot_window(PlotSize::Wide,BalanceWindow::Minutes15).unwrap();
+        assert_eq!((p.first,p.last,p.min,p.max,p.count,p.segment_count()),(3_600_000,3_600_001,400,500,2,2));
+        let p=j.balance_plot_window(PlotSize::Wide,BalanceWindow::Hour1).unwrap();
+        assert_eq!((p.first,p.count),(100,5));
+        assert_eq!(j.balance_coverage(BalanceWindow::Current(5)),BalanceCoverage::SameReceiptTime);
+        assert_eq!(j.balance_coverage(BalanceWindow::Current(3)),BalanceCoverage::Empty);
+        assert_eq!(j.balance_coverage(BalanceWindow::Current(0)),BalanceCoverage::Empty);
+        assert_eq!(j.summary().observations,5);
+    }
+    #[test]fn balance_windows_after_clock_reversal_and_current_segment(){
+        let mut j=Journal::new(42);
+        for (message,time,segment,coins) in [(1,10_000,1,100),(2,20_000,1,200),(3,500,3,300),(4,600,3,310),(5,600,3,320)]{
+            assert!(j.push(Entry{message,time,segment,event:Event::Snapshot,balls:0,capacity:5,coins,chance:50}));
+        }
+        for scope in [BalanceWindow::All,BalanceWindow::Hour1,BalanceWindow::Current(3)]{
+            let p=j.balance_plot_window(PlotSize::Compact,scope).unwrap();
+            assert_eq!((p.first,p.last,p.min,p.max,p.count,p.segment_count()),(500,600,300,320,3,1));
+            assert_eq!(p.runs[0][1].0,p.runs[0][2].0);
+        }
+        assert_eq!(j.balance_coverage(BalanceWindow::Current(4)),BalanceCoverage::Empty);
+    }
+    #[test]fn balance_window_includes_exact_cutoff(){
+        let mut j=Journal::new(42);
+        for (message,time) in [(1,99),(2,100),(3,900_100)]{
+            assert!(j.push(Entry{message,time,segment:1,event:Event::Snapshot,balls:0,capacity:5,coins:100,chance:50}));
+        }
+        let p=j.balance_plot_window(PlotSize::Compact,BalanceWindow::Minutes15).unwrap();
+        assert_eq!((p.first,p.last,p.count),(100,900_100,2));
+        assert_eq!(j.balance_coverage(BalanceWindow::Minutes15),BalanceCoverage::Plot);
     }
     #[test]fn balance_marks_segment_boundaries_without_bridging_gaps(){
         let p=BalancePlot{first:100,last:200,min:10,max:20,count:4,

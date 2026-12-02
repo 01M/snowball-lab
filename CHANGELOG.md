@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.38 — Balance scopes and reading order (UI Polish 2.0, steps 2/3)
+
+- Filter balance graph by 15m, 1h, all retained or exact active tracker segment, anchored to latest retained receipt and monotonic clock suffix. Distinguish empty and same-time scopes; leave journal summaries and exports unchanged.
+- Improve Braille proportions and use a sixth informational cell in Wide Trends; keep both renderers and preserve true gaps. Show essential caveats with expandable methodology in Leaderboard and Session.
+- Put personal rank before public scores and current segment before archived segments, including stale and empty states. Use wide throw count and fractional accuracy indicators in Review.
+- Three native tests added (148 expected). Dev.37 host screenshots confirm both renderers; dev.38 compilation and visual checks pending.
+
 ## 2.1.0-dev.37 — Compact Overview and chart layout (UI Polish 2.0, step 2b)
 
 - Add Account statistics heading; one metrics grid, tighter label/value spacing, consistent upgrade groups and observed effects. Move account-wide counters above upgrades; remove routine storage footer from Overview (Diagnostics retains it).
