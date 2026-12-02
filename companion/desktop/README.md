@@ -162,3 +162,11 @@ raw logs, participant/channel labels, clipboard data or credentials.
 The last observed values are not proof of final state after an error.
 Existing manual log copy remains. Diagnostic stream start/stop still
 requires its explicit plugin UI controls; no plugin change.
+
+CI job lifecycle test now synchronizes with an inert ready child,
+verifies actual membership, then requires termination within ten seconds
+of closing the job. The child cannot normally exit until its sixty-second
+wait expires. The test does not assume a particular kernel termination
+exit code. CI captures diagnostic stdout/stderr. A failure to terminate
+still fails the build; production job ownership and session logic are
+unchanged.

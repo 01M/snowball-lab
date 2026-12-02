@@ -138,6 +138,11 @@ internal static class SmokeTests
             if (stream.Finish(0, false).State != "Stopped") return 40;
             stream.Observe("Bridge ended by plugin. Rejected requests: 0");
             if (stream.Finish(0, false).State != "Completed") return 41;
+            // A job-close exit code is not part of the Windows API contract.
+            // Prove the child actually reached its inert wait, was alive in the
+            // configured job, and exited only after we close the job handle.
+            var eventName = @"Local\SnowballLab.SelfTest." + Guid.NewGuid().ToString("N");
+            using (var ready = new EventWaitHandle(false, EventResetMode.ManualReset, eventName))
             using (var job = new OwnedWorkerJob())
             using (var child = new System.Diagnostics.Process())
             {
@@ -145,12 +150,33 @@ internal static class SmokeTests
                     Environment.ProcessPath ?? throw new InvalidOperationException("Missing executable path"))
                     { UseShellExecute = false, CreateNoWindow = true };
                 child.StartInfo.ArgumentList.Add("--self-test-child");
+                child.StartInfo.ArgumentList.Add(eventName);
                 if (!child.Start()) return 42;
                 try
                 {
                     job.Attach(child);
+                    if (!ready.WaitOne(TimeSpan.FromSeconds(15)) || child.HasExited)
+                    {
+                        Console.Error.WriteLine("Job self-test: child did not reach its live ready state.");
+                        return 59;
+                    }
+                    if (!job.Contains(child))
+                    {
+                        Console.Error.WriteLine("Job self-test: child is not a member of its owned job.");
+                        return 60;
+                    }
                     job.Dispose();
-                    if (!child.WaitForExit(5000) || child.ExitCode == 0) return 43;
+                    if (!child.WaitForExit(10000))
+                    {
+                        Console.Error.WriteLine("Job self-test: child still running 10 seconds after closing job.");
+                        return 43;
+                    }
+                    if (child.ExitCode == 123)
+                    {
+                        Console.Error.WriteLine("Job self-test: child reached its normal timeout instead of being terminated.");
+                        return 61;
+                    }
+                    Console.WriteLine($"Job self-test: live member terminated on job close; exit code {child.ExitCode}.");
                 }
                 finally
                 {
@@ -214,7 +240,7 @@ internal static class SmokeTests
             if (!File.ReadAllText(Path.Combine(dir, "reports", "last-error.json")).Contains("worker_exit")) return 58;
             return 0;
         }
-        catch { return 5; }
+        catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
 }

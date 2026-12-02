@@ -41,6 +41,10 @@ internal sealed class OwnedWorkerJob : IDisposable
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool AssignProcessToJobObject(SafeFileHandle job, SafeProcessHandle process);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsProcessInJob(SafeProcessHandle process, SafeFileHandle job,
+        [MarshalAs(UnmanagedType.Bool)] out bool result);
     internal OwnedWorkerJob()
     {
         handle = CreateJobObject(IntPtr.Zero, IntPtr.Zero);
@@ -62,6 +66,12 @@ internal sealed class OwnedWorkerJob : IDisposable
     {
         if (!AssignProcessToJobObject(handle, process.SafeHandle))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not bind worker lifetime to launcher.");
+    }
+    internal bool Contains(Process process)
+    {
+        if (!IsProcessInJob(process.SafeHandle, handle, out var result))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not verify job membership.");
+        return result;
     }
     public void Dispose() => handle.Dispose();
 }

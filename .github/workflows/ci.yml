@@ -157,8 +157,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Avalonia publish failed' }
           Copy-Item ./companion/target/release/snowball-companion.exe $dir
           $app = Join-Path $dir 'Snowball.Desktop.exe'
-          $test = Start-Process -FilePath (Resolve-Path $app).Path -ArgumentList '--self-test' -Wait -PassThru
-          if ($test.ExitCode -ne 0) { throw "Avalonia pairing self-test failed: $($test.ExitCode)" }
+          $testOut = Join-Path $env:RUNNER_TEMP 'desktop-self-test.stdout.txt'
+          $testErr = Join-Path $env:RUNNER_TEMP 'desktop-self-test.stderr.txt'
+          $test = Start-Process -FilePath (Resolve-Path $app).Path -ArgumentList '--self-test' -RedirectStandardOutput $testOut -RedirectStandardError $testErr -Wait -PassThru
+          Get-Content $testOut, $testErr
+          if ($test.ExitCode -ne 0) { throw "Avalonia desktop self-test failed: $($test.ExitCode)" }
           $root = (Resolve-Path $dir).Path
           Get-ChildItem $root -File -Recurse | Sort-Object FullName | ForEach-Object {
             $relative = [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\','/')

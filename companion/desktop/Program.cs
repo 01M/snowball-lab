@@ -8,11 +8,14 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args.SequenceEqual(new[] { "--self-test-child" }))
+        if (args.Length == 2 && args[0] == "--self-test-child")
         {
-            // Inert child for the kernel job lifecycle test; never opens UI or a socket.
-            Thread.Sleep(TimeSpan.FromSeconds(15));
-            return 0;
+            // Inert child: signal managed startup with a private named event.
+            // No GUI, clipboard, socket or ordinary exit during the test window.
+            using var ready = EventWaitHandle.OpenExisting(args[1]);
+            ready.Set();
+            Thread.Sleep(TimeSpan.FromSeconds(60));
+            return 123;
         }
         if (args.SequenceEqual(new[] { "--self-test" }))
             return SmokeTests.Run();

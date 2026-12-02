@@ -80,7 +80,7 @@
         <StackPanel IsVisible="{Binding IsTest}" Spacing="10">
          <StackPanel IsVisible="{Binding IsCycle}" Spacing="5"><TextBlock Classes="muted" Text="Step limit (1–16)"/><TextBox Text="{Binding Steps}" MaxLength="3"/></StackPanel>
          <StackPanel IsVisible="{Binding IsPlan}" Spacing="5"><TextBlock Classes="muted" Text="Actions (1–8)"/><TextBox Text="{Binding Actions}" MaxLength="128"/><TextBlock Classes="muted" Text="Gap in seconds"/><TextBox Text="{Binding Gap}" MaxLength="3"/></StackPanel>
-         <TextBlock Classes="muted" Text="Exact test composer label"/><TextBox Text="{Binding Composer}" MaxLength="256" Watermark="Написать #test-channel"/>
+         <TextBlock Classes="muted" Text="Exact test composer label"/><TextBox Text="{Binding Composer}" MaxLength="256" PlaceholderText="Написать #test-channel"/>
          <TextBlock Classes="caption" Text="Use the exact accessible label of your authorized test channel. A label is not a channel ID." TextWrapping="Wrap"/>
          <TextBlock Classes="muted" Text="Your display name"/><TextBox Text="{Binding Own}" MaxLength="256"/>
          <TextBlock Classes="muted" Text="Approved participant"/><TextBox Text="{Binding Target}" MaxLength="256"/>
