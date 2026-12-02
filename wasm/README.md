@@ -4,7 +4,7 @@ The recommended installation is the ready-made [stable WASM release](https://git
 
 ## Source status
 
-**main: 2.1.0** — final build verified. Download the latest published stable component from GitHub Releases.
+**main: 2.1.1 release candidate** — five normal command refusals now handled without invalidating consistent state. Initial patch CI passed; final versioned build and host check pending. Published stable remains v2.1.0 until release approval.
 
 The 2.1 update adds expanded local history, cumulative journal analytics, three leaderboard categories, retained history filters, JSON/CSV export, offline upgrade comparison/simulation, English/Russian UI, optional Composer quick actions and shortcut, and redacted diagnostics. See [release notes](RELEASE_NOTES.md) and [architecture](../ARCHITECTURE.md). Detailed development history is preserved in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -38,20 +38,20 @@ cd snowball-lab
 For an existing checkout, use `git pull --ff-only`.
 
 ```powershell
-$test = Join-Path $env:TEMP "snowball-2.1.0-tests.exe"
+$test = Join-Path $env:TEMP "snowball-2.1.1-tests.exe"
 rustc --edition=2024 --test .\wasm\src\tests.rs -o $test
 if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
 & $test
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
-pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\v2.1.0
+pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\v2.1.1
 if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
-explorer .\wasm\out\v2.1.0
+explorer .\wasm\out\v2.1.1
 ```
 
-The final source contains 166 expected native tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary and pre-upgrade storage backup; do not silently downgrade after v4 writes. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The pinned script passed a clean dev.47 build with all 12 source files plus Cargo.toml verified. Build the final source afresh.
+The 2.1.1 candidate contains 173 expected native tests (166 prior + seven new); exact count and final packaging are verified by the candidate CI. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary and pre-upgrade storage backup; do not silently downgrade after v4 writes. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The pinned script passed a clean dev.47 build with all 12 source files plus Cargo.toml verified. Build the final source afresh.
 
-To build the released 2.0.0 source rather than the prepared 2.1.0 source, check out tag `v2.0.0` in a separate checkout and follow its build instructions.
+To build a previous release rather than the current candidate, check out its tag (`v2.1.0` or `v2.0.0`) in a separate checkout and follow its build instructions.
 
 ## Journal export
 

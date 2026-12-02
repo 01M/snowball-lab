@@ -203,11 +203,12 @@ fn full_inventory(s:&str)->Option<Response>{
     Some(Response::InventoryFull{balls,capacity})
 }
 fn target_refusal(s:&str)->Option<Response>{
+    if matches!(s,"Bots are immune to snowballs."|"Bots are immune to snowballs. 🤖"){return Some(Response::ImmuneTarget);}
     let s=s.strip_suffix(" ⛄").or_else(||s.strip_suffix(" ☃")).unwrap_or(s);
-    if matches!(s,"You could throw a snowball at yourself, but that’s just sad."|"You *could* throw a snowball at yourself, but that’s just sad."|"You could throw a snowball at yourself, but that's just sad."|"You *could* throw a snowball at yourself, but that's just sad."){
+    let tail=s.strip_prefix("You could ").or_else(||s.strip_prefix("You *could* ")).or_else(||s.strip_prefix("You _could_ "));
+    if matches!(tail,Some("throw a snowball at yourself, but that’s just sad."|"throw a snowball at yourself, but that's just sad.")){
         return Some(Response::SelfTarget);
     }
-    if matches!(s,"Bots are immune to snowballs."|"Bots are immune to snowballs. 🤖"){return Some(Response::ImmuneTarget);}
     None
 }
 fn upgrade_refusal(s:&str)->Option<Response>{
@@ -403,6 +404,7 @@ mod tests {
     #[test]fn observed_refusal_grammar(){
         assert_eq!(parse_content("throw","You *could* throw a snowball at yourself, but that’s just sad. ☃️"),Response::SelfTarget);
         assert_eq!(parse_content("throw","You could throw a snowball at yourself, but that's just sad. ⛄"),Response::SelfTarget);
+        assert_eq!(parse_content("throw","You _could_ throw a snowball at yourself, but that’s just sad. ☃️"),Response::SelfTarget);
         assert_eq!(parse_content("throw","Bots are immune to snowballs. 🤖"),Response::ImmuneTarget);
         assert_eq!(parse_content("collect","🎒 Your pockets are full (20/20). Go `/throw` some, or upgrade **Bigger Pockets**."),Response::InventoryFull{balls:20,capacity:20});
         assert_eq!(parse_content("upgrade","🪣 **Snow Shovel** is already maxed out! ✨"),Response::UpgradeMaxed{index:1});
@@ -411,6 +413,7 @@ mod tests {
     #[test]fn refusal_grammar_rejects_malformed_or_wrong_command(){
         for (command,body) in [
             ("throw","Bots are immune to snowballs. 🤖 extra"),
+            ("throw","Bots are immune to snowballs. ☃️"),
             ("collect","Bots are immune to snowballs. 🤖"),
             ("throw","You could throw a snowball at yourself, but that's just sad. extra"),
             ("collect","Your pockets are full (19/20). Go /throw some, or upgrade Bigger Pockets."),

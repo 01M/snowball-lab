@@ -234,3 +234,13 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [x] CI workflow at 6fdff1b631b72e6da392d6ffc94611d9d80549ad passed on its first main push run (#1, 3m 8s), according to the user's GitHub Actions screenshot. Native tests, pinned tooling, optimized component packaging, checksum generation and artifact upload are required by this workflow. Individual log contents and artifact bytes were not independently inspected.
 - [x] Stable distribution manual run #1 on main succeeded in 16s, according to the user's screenshot. Independently checked the distribution branch head afterward: 79fd742de9cefd763f837280a81a927576bf392e; unchanged from before the run, confirming no distribution commit was needed. Latest release: v2.1.0.
 - [ ] Release draft workflow remains unexecuted; validate with the next real release. Distribution's actual write path and automatic published-event trigger have not yet been exercised. No artificial tag, test release, or change to the stable binary is required for this initial check.
+
+## 24. 2.1.1 reliability candidate
+
+- [x] Five rendered refusal examples supplied by user; self/bot refusal reportedly has no snowball consumption, hit, throw or cooldown. Exact raw gateway payloads not captured.
+- [x] Initial patch commit 787bf8153120ec6c7b40c4fa91a25b2808c4f6f4 CI #5 passed (3m 14s) per user screenshot. Native suite expected 173 tests; individual log and artifact bytes not inspected independently.
+- [x] Reviewed response grammar, identity gates, deduplication and ordering, state/quote comparisons, stale recovery, journal and freshness path. Tightened exact target matching and added underscore-italic variant to existing test. New refusals excluded from persistent journal by design. Existing conservative ordering/window/partial-edit gates still apply.
+- [ ] Final versioned candidate CI; build metadata and draft release asset checks.
+- [ ] Install the exact draft artifact in place after backup, verify all available refusal cases, a successful normal action, fresh stats reconciliation and history retention. No full benchmark/retest of unchanged features required.
+- [ ] Review third-party distribution obligations before publication; root MIT applies only to original source, SDK EUPL-1.2 and other dependency terms remain applicable. Existing notice is not an exhaustive audit.
+- [ ] Explicit approval and manual publication as Latest, verify automatic distribution writes the same binary. No stable asset replaced or tag created in candidate-preparation commit.
