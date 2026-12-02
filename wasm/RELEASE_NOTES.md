@@ -10,7 +10,7 @@ Nearly every part of Snowball Lab has been revisited, from the interface you int
 
 ## ✨ Update highlights
 
-| | What's new |
+| Feature | What's new |
 | :--- | :--- |
 | 📊 **Event Journal** | A detailed history of up to 1,024 recorded game events |
 | 🏆 **Expanded Leaderboards** | Hits, Coins and Pelted, with historical trends and personal rankings |
@@ -158,7 +158,7 @@ Snowball Lab remains a **local, observer-only plugin**. No external account, sep
 
 ### Built with Rust. Validated with care.
 
-| | |
+| Technical details | Specification |
 | :--- | :--- |
 | Native regression tests | **166 passed** |
 | Optimized WASM component | **296 KiB** |
