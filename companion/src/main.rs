@@ -1,6 +1,9 @@
 mod model;
 mod prepare;
 mod plan;
+mod template;
+#[cfg(windows)]
+mod clipboard;
 mod bridge;
 #[path = "../../wasm/src/bridge_protocol.rs"]
 mod bridge_protocol;

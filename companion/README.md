@@ -193,3 +193,28 @@ focus the authorized test channel and manually open the /throw target
 picker. The probe reports whether type/status/help metadata is populated.
 Add --show-draft only if you explicitly want local accessible labels and
 metadata printed; redact participant information before sharing.
+
+### Companion 0.9.0 — copied throw templates
+
+In an authorized test environment, manually prepare a throw with a verified
+human participant and copy the full draft. In launcher select Import throw.
+Up to 16 unique participant templates are held in memory (not saved to disk).
+Select one template, fill in your own display label and the expected target
+display label, and start an explicit test plan containing throw. Paste the
+pairing key into Sunbird settings first, then click Stage template in the
+launcher, start the diagnostic stream, manually run /stats and focus the
+empty composer. The staging action explicitly replaces the clipboard; do
+not copy anything afterward. The native process reads and verifies the
+three clipboard formats and sends Ctrl+V once, only into the bound empty
+composer. It checks the resulting accessible draft and requires the human
+operator to inspect the structured command and press Enter. Tracker verifies
+the matching throw response and inventory/reward changes. Collect behavior
+is unchanged. There is no automated Enter for pasted throws in this version.
+The copied GPUI hash remains opaque and the metadata is never synthesized.
+The launcher stores original format bytes in memory, not a generic clipboard
+backup: staging and pairing replace clipboard contents by explicit action,
+and no automatic clipboard restoration is attempted. Clipboard and foreground
+can still change between verification and paste; no input is retried.
+A selected template is reused for the bounded plan, not randomized.
+No new WASM permissions or bridge protocol changes. Phoenix restart
+compatibility and Windows runtime behavior are not yet established.

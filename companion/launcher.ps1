@@ -8,19 +8,19 @@ Add-Type -AssemblyName System.Drawing
 $exe = Join-Path $PSScriptRoot 'snowball-companion.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Place launcher.ps1 next to snowball-companion.exe.' }
 $form = [Windows.Forms.Form]::new()
-$form.Text = 'Snowball Companion 0.8.2'
-$form.ClientSize = [Drawing.Size]::new(700, 660)
-$form.MinimumSize = [Drawing.Size]::new(720, 700)
+$form.Text = 'Snowball Companion 0.9.0'
+$form.ClientSize = [Drawing.Size]::new(850, 720)
+$form.MinimumSize = [Drawing.Size]::new(870, 760)
 $form.StartPosition = 'CenterScreen'
 $form.Font = [Drawing.Font]::new('Segoe UI', 10)
 $layout = [Windows.Forms.TableLayoutPanel]::new()
 $layout.Dock = 'Fill'
 $layout.Padding = [Windows.Forms.Padding]::new(14)
 $layout.ColumnCount = 2
-$layout.RowCount = 10
+$layout.RowCount = 11
 $layout.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute', 155)) | Out-Null
 $layout.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent', 100)) | Out-Null
-for ($i=0; $i -lt 8; $i++) { $layout.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute', 38)) | Out-Null }
+for ($i=0; $i -lt 9; $i++) { $layout.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute', 38)) | Out-Null }
 $layout.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute', 58)) | Out-Null
 $layout.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent', 100)) | Out-Null
 $form.Controls.Add($layout)
@@ -62,14 +62,55 @@ $gap.Minimum=1
 $gap.Maximum=60
 $gap.Value=5
 Add-Field 6 'Gap (seconds)' $gap
+$templates=[Windows.Forms.ComboBox]::new()
+$templates.DropDownStyle='DropDownList'
+[void]$templates.Items.Add('Manual target picker')
+$templates.SelectedIndex=0
+Add-Field 7 'Throw template' $templates
+$script:templateList=[Collections.Generic.List[object]]::new()
+function Read-GpuiBytes($value,[string]$name){
+    if($value -is [IO.Stream]){
+        if($value.Length -gt 1024){throw "Clipboard format too large: $name"}
+        $value.Position=0
+        $reader=[IO.BinaryReader]::new($value)
+        try{ return ,$reader.ReadBytes([int]$value.Length) }finally{$reader.Dispose()}
+    }
+    if($value -is [byte[]]){return ,([byte[]]$value.Clone())}
+    throw "Unsupported clipboard format: $name"
+}
+function Get-ThrowTemplate {
+    $data=[Windows.Forms.Clipboard]::GetDataObject()
+    if($null -eq $data){throw 'Clipboard is empty.'}
+    $text=$data.GetData('UnicodeText',$false)
+    if($text -isnot [string] -or $text -cnotmatch '^/throw target:@[^<>@\p{Cc}]{1,200}\z'){throw 'Copy a complete /throw command from Phoenix first.'}
+    if($text.Trim() -cne $text){throw 'Unexpected whitespace in copied command.'}
+    [byte[]]$hash=Read-GpuiBytes ($data.GetData('GPUI internal text hash',$false)) 'hash'
+    [byte[]]$meta=Read-GpuiBytes ($data.GetData('GPUI internal metadata',$false)) 'metadata'
+    if($hash.Length -ne 8 -or $meta.Length -gt 1024 -or ($meta.Length % 2) -ne 0){throw 'Unexpected GPUI format size.'}
+    $decoded=[Text.Encoding]::Unicode.GetString($meta).TrimEnd([char]0)
+    if($decoded -cnotmatch '^mana-rich-text:/throw target:<@([0-9]{17,20})>\z'){throw 'Unexpected GPUI mention metadata.'}
+    [uint64]$id=0
+    if(-not [uint64]::TryParse($Matches[1],[ref]$id) -or $id -eq 0){throw 'Invalid mention ID.'}
+    return [pscustomobject]@{Text=$text;Hash=$hash;Meta=$meta;Decoded=$decoded;Id=$id}
+}
+function Stage-ThrowTemplate($t){
+    $data=[Windows.Forms.DataObject]::new()
+    $data.SetData('UnicodeText',$false,$t.Text)
+    $data.SetData('GPUI internal text hash',$false,[IO.MemoryStream]::new([byte[]]$t.Hash,$false))
+    $data.SetData('GPUI internal metadata',$false,[IO.MemoryStream]::new([byte[]]$t.Meta,$false))
+    [Windows.Forms.Clipboard]::SetDataObject($data,$true,5,50)
+    $check=Get-ThrowTemplate
+    if($check.Text -cne $t.Text -or $check.Decoded -cne $t.Decoded -or
+       [Convert]::ToHexString($check.Hash) -cne [Convert]::ToHexString($t.Hash)){throw 'Template clipboard verification failed.'}
+}
 $consent=[Windows.Forms.CheckBox]::new()
 $consent.Text='Authorized test only; verify the selected participant is human.'
 $consent.Dock='Fill'
-$layout.Controls.Add($consent,0,7)
+$layout.Controls.Add($consent,0,8)
 $layout.SetColumnSpan($consent,2)
 $buttons=[Windows.Forms.FlowLayoutPanel]::new()
 $buttons.Dock='Fill'
-$layout.Controls.Add($buttons,0,8)
+$layout.Controls.Add($buttons,0,9)
 $layout.SetColumnSpan($buttons,2)
 function New-Button([string]$text) {
     $b=[Windows.Forms.Button]::new()
@@ -78,11 +119,15 @@ function New-Button([string]$text) {
     $buttons.Controls.Add($b)
     return $b
 }
+$import=New-Button 'Import throw'
+$stage=New-Button 'Stage template'
+$remove=New-Button 'Remove'
 $copy=New-Button 'Copy key'
 $new=New-Button 'New key'
 $start=New-Button 'Start'
 $stop=New-Button 'Stop'
 $stop.Enabled=$false
+$stage.Enabled=$false
 $log=[Windows.Forms.TextBox]::new()
 $log.Multiline=$true
 $log.ReadOnly=$true
@@ -90,7 +135,7 @@ $log.ScrollBars='Vertical'
 $log.WordWrap=$false
 $log.Dock='Fill'
 $log.Font=[Drawing.Font]::new('Consolas',9)
-$layout.Controls.Add($log,0,9)
+$layout.Controls.Add($log,0,10)
 $layout.SetColumnSpan($log,2)
 $script:worker=$null
 $script:stdout=$null
@@ -105,17 +150,55 @@ function Set-Running([bool]$running) {
     $new.Enabled=-not $running
     $stop.Enabled=$running
     $mode.Enabled=-not $running
+    $templates.Enabled=(-not $running -and $mode.SelectedIndex -eq 1)
+    $import.Enabled=-not $running
+    $remove.Enabled=-not $running
+    $stage.Enabled=($running -and $templates.SelectedIndex -gt 0 -and $mode.SelectedIndex -eq 1)
     foreach($c in @($plan,$own,$target,$gap,$consent)){ $c.Enabled=(-not $running -and $mode.SelectedIndex -eq 1) }
 }
 $mode.Add_SelectedIndexChanged({Set-Running ($null -ne $script:worker)})
 $copy.Add_Click({[Windows.Forms.Clipboard]::SetText($key.Text)})
 $new.Add_Click({$key.Text=[guid]::NewGuid().ToString('N')})
+$import.Add_Click({
+    try{
+        $t=Get-ThrowTemplate
+        if($script:templateList.Count -ge 16){throw 'Template limit: 16 per launcher session.'}
+        if(@($script:templateList | Where-Object Id -eq $t.Id).Count -gt 0){throw 'This participant is already imported; remove the previous entry first.'}
+        $script:templateList.Add($t)
+        [void]$templates.Items.Add($t.Text)
+        $templates.SelectedIndex=$templates.Items.Count-1
+        Append-Log 'Imported copied throw template. Stored in memory only.'
+    }catch{Append-Log $_.Exception.Message}
+})
+$remove.Add_Click({
+    if($templates.SelectedIndex -gt 0){
+        $idx=$templates.SelectedIndex
+        $script:templateList.RemoveAt($idx-1)
+        $templates.Items.RemoveAt($idx)
+        $templates.SelectedIndex=0
+        Append-Log 'Removed template.'
+    }
+})
+$stage.Add_Click({
+    try{
+        if($null -eq $script:worker -or $script:worker.HasExited -or $templates.SelectedIndex -le 0){throw 'Start a template test first.'}
+        Stage-ThrowTemplate $script:templateList[$templates.SelectedIndex-1]
+        $stage.Enabled=$false
+        Append-Log 'Template staged and verified. Do not copy anything else. Start diagnostic stream and manually run /stats.'
+    }catch{Append-Log $_.Exception.Message}
+})
 $start.Add_Click({
     try {
         $argv=@('--bridge')
+        $selectedTemplate=$null
         if($mode.SelectedIndex -eq 1) {
             if(-not $consent.Checked){throw 'Confirm authorized testing first.'}
-            $argv=@('--run-plan',$plan.Text,'--allow-submit','--capture-composer','--confirm-target','--self-display',$own.Text,'--target-display',$target.Text,'--gap-seconds',[string]$gap.Value)
+            $argv=@('--run-plan',$plan.Text,'--allow-submit','--capture-composer','--self-display',$own.Text,'--target-display',$target.Text,'--gap-seconds',[string]$gap.Value)
+            if($templates.SelectedIndex -gt 0){
+                if(($plan.Text -split ',') -cnotcontains 'throw'){throw 'Template mode requires a throw action.'}
+                $selectedTemplate=$script:templateList[$templates.SelectedIndex-1]
+                $argv+='--clipboard-template'
+            }else{$argv+='--confirm-target'}
             if(($plan.Text -split ',') -contains 'throw' -and [string]::IsNullOrWhiteSpace($target.Text)){throw 'Specify a verified human test participant; automatic bot detection is not available.'}
         }
         $info=[Diagnostics.ProcessStartInfo]::new()
@@ -127,6 +210,11 @@ $start.Add_Click({
         $info.StandardOutputEncoding=[Text.Encoding]::UTF8
         $info.StandardErrorEncoding=[Text.Encoding]::UTF8
         $info.Environment['SNOWBALL_BRIDGE_KEY']=$key.Text
+        if($null -ne $selectedTemplate){
+            $info.Environment['SNOWBALL_TEMPLATE_TEXT']=$selectedTemplate.Text
+            $info.Environment['SNOWBALL_TEMPLATE_HASH']=[Convert]::ToHexString($selectedTemplate.Hash)
+            $info.Environment['SNOWBALL_TEMPLATE_METADATA']=$selectedTemplate.Decoded
+        }
         foreach($a in $argv){$info.ArgumentList.Add($a)}
         $log.Clear()
         [Windows.Forms.Clipboard]::SetText($key.Text)
@@ -135,7 +223,11 @@ $start.Add_Click({
         $script:stdout=$script:worker.StandardOutput.ReadLineAsync()
         $script:stderr=$script:worker.StandardError.ReadLineAsync()
         Set-Running $true
-        Append-Log 'Pairing key copied. Paste into Sunbird, then start the diagnostic stream. For a test plan, manually request self /stats and focus the empty composer.'
+        if($null -ne $selectedTemplate){
+            Append-Log 'Pairing key copied. Paste into Sunbird settings FIRST. Then click Stage template here, start diagnostic stream, run /stats and focus the empty composer. Inspect pasted throw and press Enter manually.'
+        }else{
+            Append-Log 'Pairing key copied. Paste into Sunbird, then start the diagnostic stream. For a test plan, manually request self /stats and focus the empty composer.'
+        }
     } catch { Append-Log $_.Exception.Message }
 })
 $stop.Add_Click({

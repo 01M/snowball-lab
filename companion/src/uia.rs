@@ -9,7 +9,7 @@ use windows::{
         UI::{
             Accessibility::*,
             Input::KeyboardAndMouse::{SendInput, GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD,
-                KEYBDINPUT, KEYEVENTF_UNICODE, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB, VK_RETURN, KEYBD_EVENT_FLAGS},
+                KEYBDINPUT, KEYEVENTF_UNICODE, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB, VK_RETURN, VK_V, KEYBD_EVENT_FLAGS},
             WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW},
         },
     },
@@ -426,7 +426,86 @@ fn confirm_highlighted_target(automation:&IUIAutomation,hwnd:windows::Win32::Fou
         Ok(Accepted(name.clone()))
     }
 }
-fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
+/// Paste exactly one previously imported template; never synthesize metadata.
+fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
+    template:&crate::template::Template)->Result<bool>{
+    unsafe{
+        let Some(item)=guarded_composer(automation,hwnd,label)? else{return Ok(false);};
+        let root=automation.ElementFromHandle(hwnd)?;
+        let Some(s)=snapshot(automation,&root,true)? else{return Ok(false);};
+        if s.composer_name!=label||!s.focused||s.read_only||!s.value.is_empty()
+            ||s.document.as_ref()!=Some(&s.value)||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){return Ok(false);}
+        let seq=crate::clipboard::sequence();
+        if seq==0||!crate::clipboard::verify(template)||crate::clipboard::sequence()!=seq{
+            println!("Staged clipboard does not match the imported template; no input.");
+            return Ok(false);
+        }
+        for key in [VK_CONTROL,VK_MENU,VK_SHIFT,VK_LWIN,VK_RWIN,VK_TAB,VK_RETURN,VK_V]{
+            if GetAsyncKeyState(i32::from(key.0))<0{return Ok(false);}
+        }
+        let value=item.GetCurrentPattern(UIA_ValuePatternId)?.cast::<IUIAutomationValuePattern>()?;
+        let document=item.GetCurrentPattern(UIA_TextPatternId)?.cast::<IUIAutomationTextPattern>()?;
+        if GetForegroundWindow()!=hwnd||!item.CurrentHasKeyboardFocus()?.as_bool()
+            ||!value.CurrentValue()?.to_string().is_empty()||!document.DocumentRange()?.GetText(-1)?.to_string().is_empty()
+            ||crate::clipboard::sequence()!=seq{return Ok(false);}
+        let events=[(VK_CONTROL,KEYBD_EVENT_FLAGS(0)),(VK_V,KEYBD_EVENT_FLAGS(0)),(VK_V,KEYEVENTF_KEYUP),(VK_CONTROL,KEYEVENTF_KEYUP)]
+            .map(|(key,flags)|INPUT{r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{wVk:key,wScan:0,dwFlags:flags,time:0,dwExtraInfo:0}}});
+        let inserted=SendInput(&events,std::mem::size_of::<INPUT>() as i32);
+        if inserted!=4{
+            // Release our synthetic Ctrl if input was only partially inserted.
+            if inserted>0{
+                let release=[VK_V,VK_CONTROL].map(|key|INPUT{r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{wVk:key,wScan:0,dwFlags:KEYEVENTF_KEYUP,time:0,dwExtraInfo:0}}});
+                let _=SendInput(&release,std::mem::size_of::<INPUT>() as i32);
+            }
+            return Ok(false);
+        }
+        println!("Template pasted; verifying restored draft. No automatic Enter in this mode.");
+        Ok(true)
+    }
+}
+fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
+    bridge:&PlanBridge,baseline:crate::bridge_protocol::Frame,template:&crate::template::Template,
+    own:&str,target:&str,deadline:Instant)->std::result::Result<crate::bridge_protocol::Frame,Box<dyn std::error::Error>>{
+    if bridge.poll()?.is_some(){return Err("Tracker changed before paste".into());}
+    if !paste_template(automation,hwnd,label,template)?{return Err("template paste refused; no submission".into());}
+    let started=Instant::now();
+    let mut verified=None;
+    let mut cleared=false;
+    let mut result=None;
+    loop{
+        if Instant::now()>=deadline||started.elapsed()>Duration::from_secs(30){return Err("template throw timed out; no retry".into());}
+        if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during template test".into());}
+        let root=unsafe{automation.ElementFromHandle(hwnd)?};
+        let s=snapshot(automation,&root,true)?.ok_or("template snapshot unavailable")?;
+        if unsafe{GetForegroundWindow()}!=hwnd||s.composer_name!=label||s.read_only||!s.focused||s.document.as_ref()!=Some(&s.value){
+            return Err("template composer changed or inconsistent".into());
+        }
+        if let Some((frame,received))=bridge.poll()?{
+            let Some((_,verified_at))=verified.as_ref()else{return Err("response before draft verification".into());};
+            if received<*verified_at||result.is_some(){return Err("unexpected template response".into());}
+            crate::plan::verify(baseline,frame,Command::Throw).map_err(|e|format!("template throw rejected: {e}"))?;
+            result=Some(frame);
+        }
+        if s.value.is_empty(){
+            if verified.is_some(){cleared=true;}
+            if cleared&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){
+                if let Some(frame)=result{return Ok(frame);}
+            }
+        }else if verified.is_none(){
+            if s.suggestions.is_empty()&&s.argument_lists.is_empty()&&template.matches_display(&s.value,own,target){
+                println!("Restored draft verified: {:?}. Check the visible participant and press Enter yourself.",s.value);
+                verified=Some((s.value.clone(),Instant::now()));
+            }else if started.elapsed()>Duration::from_secs(5){
+                return Err("pasted draft did not match expected target; leave unsent and clear manually".into());
+            }
+        }else if cleared||verified.as_ref().is_some_and(|(draft,_)|draft!=&s.value)
+            ||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
+            return Err("template draft changed after verification; no automatic input".into());
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+}
+fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>)->std::result::Result<(),Box<dyn std::error::Error>>{
     use crate::{plan,bridge_protocol::Kind};
     println!("LOCAL BOUNDED TEST PLAN: {} actions. Real submission enabled; permitted test environments only.",commands.len());
     println!("Start diagnostic stream in Snowball Lab, then close panel and manually run /stats. Do not send other commands during the plan.");
@@ -467,6 +546,9 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     for (index,command) in commands.into_iter().enumerate(){
         if !plan::ready(baseline,command){return Err("plan stopped: inventory precondition failed; no input".into());}
         println!("Plan step {}/{}: {}",index+1,total,command.text());
+        if let Some(t)=template.filter(|_|command==Command::Throw){
+            baseline=run_template_throw(&automation,hwnd,label,&bridge,baseline,t,own,target,deadline)?;
+        }else{
         let mut p=Preparation::with_send_once(command,true);
         let mut phase_start=Instant::now();
         let mut submit_started=None;
@@ -539,6 +621,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             }
             thread::sleep(Duration::from_millis(500));
         }
+        }
         println!("Step {}/{}: matching Tracker event observed ({})",index+1,total,baseline.result.wire());
         if index+1<total{
             println!("Waiting {gap}s before the next explicitly listed action.");
@@ -574,6 +657,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut capture_composer=false;
     let mut confirm_target=false;
     let mut dynamic_target=false;
+    let mut use_template=false;
     let mut own=String::new();let mut target=String::new();let mut gap=5u64;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -591,6 +675,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             "--capture-composer" => capture_composer=true,
             "--confirm-target" => confirm_target=true,
             "--dynamic-test-target" => dynamic_target=true,
+            "--clipboard-template" => use_template=true,
             "--self-display" => own=args.next().ok_or("missing own display label")?,
             "--target-display" => target=args.next().ok_or("missing target display label")?,
             "--gap-seconds" => {gap=args.next().ok_or("missing gap")?.parse()?;if !(1..=60).contains(&gap){return Err("gap must be 1..=60 seconds".into());}}
@@ -613,7 +698,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
             "--help" | "-h" => {
                 println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--inspect-member-metadata] [--focus-test|--prepare throw|collect --test-composer LABEL] [--send-once]");
-                println!("Explicit test plan: --run-plan collect,throw --allow-submit (--capture-composer | --test-composer LABEL) --self-display OWN --target-display TARGET [--confirm-target] [--dynamic-test-target] [--gap-seconds 1..60]");
+                println!("Explicit test plan: --run-plan collect,throw --allow-submit (--capture-composer | --test-composer LABEL) --self-display OWN --target-display TARGET [--confirm-target | --clipboard-template] [--gap-seconds 1..60]");
                 return Ok(());
             }
             _ => return Err(format!("unknown argument: {arg}").into()),
@@ -635,9 +720,15 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 return Err("throw plan requires distinct --self-display and --target-display labels".into());
             }
         }
-        return run_plan(commands,label,&own,&target,gap,confirm_target,dynamic_target);
+        if use_template&&(!commands.contains(&Command::Throw)||confirm_target||dynamic_target){return Err("clipboard template requires a throw plan without picker mode".into());}
+        let template=if use_template{Some(crate::template::Template::from_env()?)}else{None};
+        if let Some(t)=template.as_ref(){
+            let copied=t.text.strip_prefix("/throw target:@").unwrap_or("");
+            if crate::plan::clean_label(copied)==crate::plan::clean_label(&own){return Err("copied target matches self label".into());}
+        }
+        return run_plan(commands,label,&own,&target,gap,confirm_target,dynamic_target,template.as_ref());
     }
-    if allow_submit||capture_composer||confirm_target||dynamic_target{return Err("plan flags require --run-plan".into());}
+    if allow_submit||capture_composer||confirm_target||dynamic_target||use_template{return Err("plan flags require --run-plan".into());}
     if send_once && prepare.is_none() { return Err("--send-once requires --prepare throw or collect".into()); }
     if focus_test && prepare.is_some() { return Err("choose one control test".into()); }
     if (focus_test || prepare.is_some()) && test_composer.as_ref().map_or(true, |s| s.trim().is_empty()) {

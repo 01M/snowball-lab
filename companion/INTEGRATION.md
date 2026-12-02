@@ -63,3 +63,10 @@ uses the existing v2 rejected result. Native read-only member metadata
 inspection is available. Dynamic target submission is disabled until
 identity and bot classification can be verified; fixed human test
 participants remain supported. No new Discord permissions.
+
+## 0.9.0
+Native clipboard template mode uses the three observed GPUI formats without
+hash generation, stores templates in launcher memory, verifies the staged
+clipboard with Win32 APIs, and pastes once in the bound empty composer.
+Human confirmation of the resulting structured throw (Enter) is required.
+The normal matching Tracker verification follows. No new WASM change.
