@@ -1,10 +1,11 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.19.
+//! Snowball Bot observation; local archive 2.1.0-dev.20.
 mod core;
 mod archive;
 mod board;
 mod economy;
 mod history;
 mod journal;
+mod storage_codec;
 use crate::journal::Journal;
 use crate::history::History;
 use crate::economy::{Shop,Input,Multi,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project,multi,effect};
@@ -12,6 +13,7 @@ use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,
 use crate::archive::{Archive,Record};
 use crate::core::{Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,classify_update,UpdateDecision,StatsOwner,stats_owner,stats_title};
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use exports::sunbird::plugin::ui_handler::Event;
 use sunbird::plugin::{
     log::{write, Level},
@@ -82,7 +84,7 @@ thread_local! {
     static ACCOUNT: RefCell<Option<u64>> = const { RefCell::new(None) };
     static ARCHIVE: RefCell<Option<Archive>> = const { RefCell::new(None) };
     static SAVE_STATUS: RefCell<&'static str> = const { RefCell::new("Waiting for account") };
-    static BOARD: RefCell<[Option<Board>;3]> = const { RefCell::new([None,None,None]) };
+    static BOARD: RefCell<[Option<Rc<Board>>;3]> = const { RefCell::new([None,None,None]) };
     static BOARD_METRIC: RefCell<Metric> = const { RefCell::new(Metric::Hits) };
     static BOARD_WINDOW: RefCell<Window> = const { RefCell::new(Window::H1) };
     static BOARD_STATUS: RefCell<[&'static str;3]> = const { RefCell::new(["Not loaded";3]) };
@@ -198,7 +200,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.19: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.20: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("No archive returned by host");}
         }
@@ -264,7 +266,7 @@ fn persist(me:u64,message:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.19: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.20: storage error: {e:?}"));}
         }
     });
 }
@@ -329,7 +331,7 @@ fn load_board(){
             },
             None=>(Some(Board::default()),"No board archive returned"),
         };
-        BOARD.with_borrow_mut(|b|b[metric.index()]=board);
+        BOARD.with_borrow_mut(|b|b[metric.index()]=board.map(Rc::new));
         BOARD_STATUS.with_borrow_mut(|s|s[metric.index()]=status);
     }
 }
@@ -351,7 +353,7 @@ fn observe_board(v:&Value,meta:&Value,me:u64,flags:u64){
     let time=now();
     let (change,observed_at)=BOARD.with_borrow_mut(|slot|{
         let Some(b)=slot[i].as_mut() else{return (Change::Invalid,time);};
-        let change=b.push(Snapshot{id:message,time,scores});
+        let change=Rc::make_mut(b).push(Snapshot{id:message,time,scores});
         if matches!(change,Change::Added|Change::Replaced){
             let status=match storage::set(metric.key(),&b.encode()){
                 Ok(())=>"Write queued by host",
@@ -419,7 +421,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.19: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.20: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -543,7 +545,7 @@ fn observe(tag:Hook,payload:&Payload){
     }
     if matches!(outcome,"stats accepted"|"event accepted"){persist(me,message);}
     if let Some(event)=event{persist_journal(me,event,outcome,message);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.19: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.20: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -603,7 +605,8 @@ fn board_view(root:&Node)->Result<(),String>{
     root.insert(&nav,None);
     divider(root)?;
     text(root,metric.title(),TextStyle::Heading,Some(ICE))?;
-    let b=BOARD.with_borrow(|b|b[metric.index()].clone());
+    // Cheap immutable render snapshot; no RefCell borrow across host UI calls.
+    let b=BOARD.with_borrow(|b|b[metric.index()].as_ref().map(Rc::clone));
     let status=BOARD_STATUS.with_borrow(|s|s[metric.index()]);
     let Some(b)=b else{text(root,status,TextStyle::Body,Some(GOLD))?;return Ok(());};
     let Some(last)=b.rows.last() else{text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;return Ok(());};
@@ -869,7 +872,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"2.1.0-dev.19 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,"2.1.0-dev.20 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         text(&root,"Runtime and archive",TextStyle::Heading,Some(ICE))?;
@@ -1037,7 +1040,7 @@ fn show() -> Result<(), String> {
     root.insert(&tabs, None);
     let body = content(Hook::Overview)?;
     root.insert(&body, None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.19", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.20", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, root, body, nav, screen: Hook::Overview }));
     Ok(())
 }
@@ -1113,15 +1116,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.19",
-    version: "2.1.0-dev.19",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.20",
+    version: "2.1.0-dev.20",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.19".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.20".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1139,7 +1142,7 @@ impl Plugin for Preview {
                 write(Level::Warn,&format!("Snowball Lab: optional composer entry: {e}"));
             }
         }
-        write(Level::Info, "Snowball Lab 2.1.0-dev.19: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.20: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1209,8 +1212,8 @@ impl Plugin for Preview {
             _ => Ok(()),
         };
         if let Err(e) = result {
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.19: {e}"));
-            toast("Snowball Lab 2.1.0-dev.19 could not draw this screen");
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.20: {e}"));
+            toast("Snowball Lab 2.1.0-dev.20 could not draw this screen");
         }
     }
 }

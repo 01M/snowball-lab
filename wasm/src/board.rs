@@ -91,7 +91,7 @@ pub fn parse_board(metric:Metric,desc:&str)->Option<ParsedBoard>{
     }
     (count==10&&valid_scores(&scores)).then_some(ParsedBoard{scores,players})
 }
-fn checksum(ns:&[u64])->u64{let mut h=0xcbf29ce484222325_u64;for n in ns{for b in n.to_le_bytes(){h=(h^u64::from(b)).wrapping_mul(0x100000001b3);}}h}
+use crate::storage_codec::{checksum,encode_numbers};
 impl Board{
     pub fn push(&mut self,mut s:Snapshot)->Change{
         if s.id==0||s.time==0||!valid_scores(&s.scores){return Change::Invalid;}
@@ -112,10 +112,10 @@ impl Board{
         self.rows.push(s);Change::Added
     }
     pub fn encode(&self)->String{
-        let mut v=vec![1,self.rows.len() as u64];
+        let mut v=Vec::with_capacity(2+self.rows.len()*WIDTH);
+        v.extend([1,self.rows.len() as u64]);
         for s in &self.rows{v.extend([s.id,s.time]);v.extend(s.scores.map(u64::from));}
-        let h=checksum(&v);v.push(h);
-        format!("[{}]",v.iter().map(u64::to_string).collect::<Vec<_>>().join(","))
+        encode_numbers(&v)
     }
     pub fn decode(raw:&str)->Option<Self>{
         if raw.len()>MAX_BYTES{return None;}
@@ -245,6 +245,21 @@ mod tests{
     #[test]fn invalid_personal(){let s=parse_scores(RAW).unwrap();for v in ["Your rank: #0 (1 hits)","Your rank: #1 (1 hits)","Your rank: #63 (800 hits)","unknown"]{assert!(parse_personal(v,&s).is_none());}}
     #[test]fn dedup_update_old(){let mut b=Board::default();assert_eq!(b.push(snap(1)),Change::Added);assert_eq!(b.push(snap(1)),Change::Duplicate);let mut s=snap(1);s.scores[0]+=1;s.time+=100;assert_eq!(b.push(s),Change::Replaced);assert_eq!(b.rows[0].time,snap(1).time);assert_eq!(b.push(snap(2)),Change::Added);assert_eq!(b.push(snap(1)),Change::Old);assert_eq!(b.rows.len(),2);}
     #[test]fn bounded_roundtrip(){let mut b=Board::default();for id in 1..=(LIMIT as u64+44){assert_eq!(b.push(snap(id)),Change::Added);}assert_eq!(b.rows.len(),LIMIT);assert_eq!(b.rows[0].id,1);assert_eq!(b.rows.last().unwrap().id,LIMIT as u64+44);assert_eq!(Board::decode(&b.encode()),Some(b));}
+    #[test]fn maximum_board_encoding_stays_within_decoder_limit(){
+        let mut b=Board::default();
+        for i in 0..LIMIT as u64{
+            assert_eq!(b.push(Snapshot{id:u64::MAX-LIMIT as u64+i,time:u64::MAX-i,scores:[u32::MAX;10]}),Change::Added);
+        }
+        let raw=b.encode();assert!(raw.len()<=MAX_BYTES);
+        assert_eq!(Board::decode(&raw),Some(b));
+    }
+    #[test]fn shared_board_snapshot_is_stable_across_mutation(){
+        use std::rc::Rc;
+        let mut b=Rc::new(Board::default());Rc::make_mut(&mut b).push(snap(1));
+        let render=Rc::clone(&b);assert!(Rc::ptr_eq(&render,&b));
+        assert_eq!(Rc::make_mut(&mut b).push(snap(2)),Change::Added);
+        assert_eq!(render.rows.len(),1);assert_eq!(b.rows.len(),2);
+    }
     #[test]fn bad_archive(){let mut b=Board::default();b.push(snap(1));assert!(Board::decode(&b.encode().replace(",4395,",",4396,")).is_none());assert!(Board::decode(&b.encode().replacen("[1,","[2,",1)).is_none());assert!(Board::decode(&" ".repeat(MAX_BYTES+1)).is_none());}
     #[test]fn time(){assert_eq!(utc(0),"1970-01-01 00:00:00 UTC");assert_eq!(utc(951782400000),"2000-02-29 00:00:00 UTC");assert_eq!(utc(1796184404584),"2026-12-02 04:06:44 UTC");}
     #[test]fn inventory(){assert_eq!(inventory_fill(19,20,10,9),500);assert_eq!(inventory_fill(20,20,10,9),1000);assert_eq!(inventory_fill(0,20,10,0),0);assert_eq!(inventory_fill(1,8,8,0),1000);assert_eq!(inventory_fill(1,8,8,1),0);}
