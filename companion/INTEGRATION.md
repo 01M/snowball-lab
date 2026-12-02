@@ -70,3 +70,8 @@ hash generation, stores templates in launcher memory, verifies the staged
 clipboard with Win32 APIs, and pastes once in the bound empty composer.
 Human confirmation of the resulting structured throw (Enter) is required.
 The normal matching Tracker verification follows. No new WASM change.
+
+## 0.10.0
+Paired protocol v3 adds timing to observed snapshots. Native pure scheduler
+has separate monotonic timers, bounded test cycles and full-batch collection.
+The previous explicit plan is retained. No new Discord permissions.

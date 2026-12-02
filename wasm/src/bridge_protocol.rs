@@ -1,7 +1,7 @@
 //! Shared local diagnostic wire format; no host or Windows dependencies.
 pub const ADDRESS:&str="127.0.0.1:48761";
-pub const PATH:&str="/v2/snapshot";
-pub const ENDPOINT:&str="http://127.0.0.1:48761/v2/snapshot";
+pub const PATH:&str="/v3/snapshot";
+pub const ENDPOINT:&str="http://127.0.0.1:48761/v3/snapshot";
 pub const MAX_BODY:usize=256;
 
 pub fn valid_key(key:&str)->bool{
@@ -36,6 +36,8 @@ pub struct Snapshot{
     pub status:Status,
     pub inventory:Option<(u32,u32,u32)>,
     pub counters:[u32;4],
+    /// Collect cooldown from /stats, and estimated full shovel batch.
+    pub timing:Option<(u32,u32)>,
 }
 impl Snapshot{
     pub fn new(stale:bool,state:Option<(u32,u32,u32)>,counters:[u32;4])->Self{
@@ -45,9 +47,15 @@ impl Snapshot{
             (false,Some(_)) => (Status::Stale,None),
             (false,None) => (Status::Missing,None),
         };
-        Self{status,inventory,counters}
+        Self{status,inventory,counters,timing:None}
     }
-    pub const EMPTY:Self=Self{status:Status::Missing,inventory:None,counters:[0;4]};
+    pub fn with_timing(mut self,cooldown:u32,batch:u32)->Self{
+        if self.status==Status::Observed&&(1..=600).contains(&cooldown)&&(1..=100).contains(&batch){
+            self.timing=Some((cooldown,batch));
+        }
+        self
+    }
+    pub const EMPTY:Self=Self{status:Status::Missing,inventory:None,counters:[0;4],timing:None};
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Frame{
@@ -69,6 +77,9 @@ impl Frame{
             (Status::Missing|Status::Stale,None)=>{},
             _=>return false,
         }
+        if let Some((cooldown,batch))=self.snapshot.timing{
+            if self.snapshot.status!=Status::Observed||!(1..=600).contains(&cooldown)||!(1..=100).contains(&batch){return false;}
+        }
         match self.kind{
             Kind::End=>self.snapshot==Snapshot::EMPTY&&self.command==Command::None&&self.result==ResultCode::None,
             Kind::Start|Kind::Snapshot=>self.command==Command::None&&self.result==ResultCode::None,
@@ -85,26 +96,28 @@ impl Frame{
     pub fn encode(&self)->String{
         let inventory=self.snapshot.inventory.map_or_else(||"-,-,-".to_owned(),|(b,c,m)|format!("{b},{c},{m}"));
         let [a,r,c,d]=self.snapshot.counters;
-        format!("v2,{},{},{},{inventory},{a},{r},{c},{d},{},{}",self.seq,self.kind.wire(),self.snapshot.status.wire(),self.command.wire(),self.result.wire())
+        let timing=self.snapshot.timing.map_or_else(||"-,-".to_owned(),|(c,b)|format!("{c},{b}"));
+        format!("v3,{},{},{},{inventory},{a},{r},{c},{d},{},{},{timing}",self.seq,self.kind.wire(),self.snapshot.status.wire(),self.command.wire(),self.result.wire())
     }
     pub fn parse(body:&[u8])->Option<Self>{
         if body.len()>MAX_BODY{return None;}
         let text=std::str::from_utf8(body).ok()?;
         let f:Vec<_>=text.split(',').collect();
-        if f.len()!=13||f[0]!="v2"{return None;}
+        if f.len()!=15||f[0]!="v3"{return None;}
         let status=Status::parse(f[3])?;
         let inventory=match status{
             Status::Observed=>Some((number(f[4])?,number(f[5])?,number(f[6])?)),
             _ if f[4..7]==["-","-","-"]=>None,
             _=>return None,
         };
+        let timing=match (f[13],f[14]){("-","-")=>None,(a,b)=>Some((number(a)?,number(b)?))};
         let frame=Self{seq:number(f[1])?,kind:Kind::parse(f[2])?,
-            snapshot:Snapshot{status,inventory,counters:[number(f[7])?,number(f[8])?,number(f[9])?,number(f[10])?]},
+            snapshot:Snapshot{status,inventory,counters:[number(f[7])?,number(f[8])?,number(f[9])?,number(f[10])?],timing},
             command:Command::parse(f[11])?,result:ResultCode::parse(f[12])?};
         frame.valid().then_some(frame)
     }
 }
-pub fn ack(seq:u64)->String{format!("OK v2 {seq}")}
+pub fn ack(seq:u64)->String{format!("OK v3 {seq}")}
 
 #[derive(Default)]
 pub struct Receiver{last:u64,ended:bool}
@@ -123,9 +136,10 @@ mod tests{
     fn frame(seq:u64,kind:Kind)->Frame{Frame{seq,kind,snapshot:Snapshot::EMPTY,command:Command::None,result:ResultCode::None}}
     #[test]fn start_wire_roundtrip(){
         let mut f=frame(1,Kind::Start);f.snapshot=Snapshot::new(false,Some((18,20,788)),[1,0,0,0]);
-        assert_eq!(f.encode(),"v2,1,start,observed,18,20,788,1,0,0,0,none,none");
+        f.snapshot=f.snapshot.with_timing(18,5);
+        assert_eq!(f.encode(),"v3,1,start,observed,18,20,788,1,0,0,0,none,none,18,5");
         assert_eq!(Frame::parse(f.encode().as_bytes()),Some(f));
-        assert_eq!(ack(1),"OK v2 1");
+        assert_eq!(ack(1),"OK v3 1");
     }
     #[test]fn stale_missing_hide_inventory(){
         assert_eq!(Snapshot::new(true,Some((1,2,3)),[0;4]).inventory,None);
@@ -138,8 +152,28 @@ mod tests{
         f.command=Command::Collect;assert!(!f.valid());
         f=frame(2,Kind::End);f.snapshot.counters[0]=1;assert!(!f.valid());
     }
+    #[test]fn timing_validation(){
+        let mut f=frame(1,Kind::Start);
+        f.snapshot=Snapshot::new(false,Some((4,20,8)),[0;4]).with_timing(18,5);
+        assert!(f.valid());
+        assert_eq!(Frame::parse(f.encode().as_bytes()),Some(f));
+        f.snapshot.timing=Some((0,5));assert!(!f.valid());
+        f.snapshot=Snapshot::EMPTY;f.snapshot.timing=Some((18,5));assert!(!f.valid());
+        assert!(Frame::parse(b"v3,1,start,observed,4,20,8,0,0,0,0,none,none,18,-").is_none());
+        assert!(Frame::parse(b"v2,1,start,observed,4,20,8,0,0,0,0,none,none").is_none());
+    }
     #[test]fn rejects_bad_wire(){
-        for s in ["v1,1,start,missing,-,-,-,0,0,0,0,none,none","v2,0,start,missing,-,-,-,0,0,0,0,none,none","v2,2,start,missing,-,-,-,0,0,0,0,none,none","v2,1,start,stale,1,2,3,0,0,0,0,none,none","v2,1,start,observed,3,2,0,0,0,0,0,none,none","v2,1,start,missing,-,-,-,0,0,0,0,none,none,extra"]{
+        for s in [
+            "v1,1,start,missing,-,-,-,0,0,0,0,none,none",
+            "v3,0,start,missing,-,-,-,0,0,0,0,none,none,-,-",
+            "v3,2,start,missing,-,-,-,0,0,0,0,none,none,-,-",
+            "v3,1,start,stale,1,2,3,0,0,0,0,none,none,-,-",
+            "v3,1,start,observed,3,2,0,0,0,0,0,none,none,-,-",
+            "v3,1,start,missing,-,-,-,0,0,0,0,none,none,-,-,extra",
+            "v3,1,start,missing,-,-,-,0,0,0,0,none,none,18,5",
+            "v3,1,start,observed,1,20,0,0,0,0,0,none,none,601,5",
+            "v3,1,start,observed,1,20,0,0,0,0,0,none,none,18,0",
+        ]{
             assert!(Frame::parse(s.as_bytes()).is_none());
         }
     }

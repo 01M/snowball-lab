@@ -1,6 +1,7 @@
 mod model;
 mod prepare;
 mod plan;
+mod cycle;
 mod template;
 #[cfg(windows)]
 mod clipboard;

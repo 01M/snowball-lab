@@ -1,0 +1,62 @@
+//! Pure, bounded timing model for explicitly authorized test sessions.
+//! No jitter, no network requests, no retries.
+use crate::model::Command;
+use std::time::{Duration,Instant};
+pub const MAX_STEPS:usize=16;
+pub const THROW_INTERVAL:Duration=Duration::from_secs(4);
+pub struct Scheduler{
+    cooldown:Duration, batch:u32, next_collect:Instant,next_throw:Instant,
+}
+impl Scheduler{
+    pub fn new(now:Instant,cooldown:u32,batch:u32)->Option<Self>{
+        if !(1..=600).contains(&cooldown)||!(1..=100).contains(&batch){return None;}
+        let cooldown=Duration::from_secs(u64::from(cooldown)+1);
+        // Initial server timer is unknown. Wait one full cooldown.
+        Some(Self{cooldown,batch,next_collect:now+cooldown,next_throw:now+THROW_INTERVAL})
+    }
+    pub fn next(&self,now:Instant,balls:u32,capacity:u32)->Option<Command>{
+        if capacity==0||balls>capacity{return None;}
+        let room=capacity-balls;
+        if room>=self.batch.min(capacity)&&now>=self.next_collect{
+            Some(Command::Collect)
+        }else if balls>0&&now>=self.next_throw{
+            Some(Command::Throw)
+        }else{None}
+    }
+    pub fn completed(&mut self,command:Command,now:Instant){
+        match command{
+            Command::Collect=>self.next_collect=now+self.cooldown,
+            Command::Throw=>self.next_throw=now+THROW_INTERVAL,
+        }
+    }
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]fn independent_timers_and_no_tiny_refill(){
+        let t=Instant::now();
+        let mut s=Scheduler::new(t,18,5).unwrap();
+        let at=|n|t+Duration::from_secs(n);
+        assert_eq!(s.next(t,17,20),None);
+        assert_eq!(s.next(at(4),17,20),Some(Command::Throw));
+        s.completed(Command::Throw,at(4));
+        assert_eq!(s.next(at(5),16,20),None);
+        assert_eq!(s.next(at(8),16,20),Some(Command::Throw));
+        s.completed(Command::Throw,at(8));
+        assert_eq!(s.next(at(19),16,20),Some(Command::Throw));
+        assert_eq!(s.next(at(19),15,20),Some(Command::Collect));
+        s.completed(Command::Collect,at(19));
+        assert_eq!(s.next(at(20),20,20),Some(Command::Throw));
+        assert_eq!(s.next(at(37),0,20),None);
+        assert_eq!(s.next(at(38),0,20),Some(Command::Collect));
+    }
+    #[test]fn invalid_timing_and_empty(){
+        let t=Instant::now();
+        assert!(Scheduler::new(t,0,5).is_none());
+        assert!(Scheduler::new(t,18,0).is_none());
+        let s=Scheduler::new(t,18,5).unwrap();
+        assert_eq!(s.next(t,0,20),None);
+        assert_eq!(s.next(t+Duration::from_secs(20),20,20),Some(Command::Throw));
+        assert_eq!(s.next(t+Duration::from_secs(20),21,20),None);
+    }
+}

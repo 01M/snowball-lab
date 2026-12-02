@@ -26,7 +26,7 @@ pub fn verify(before:Frame,after:Frame,command:Command)->Result<(),&'static str>
     let Some((b,c,m))=before.snapshot.inventory else{return Err("missing baseline");};
     let Some((nb,nc,nm))=after.snapshot.inventory else{return Err("missing inventory");};
     let [accepted,rejected,cooldowns,duplicates]=before.snapshot.counters;
-    if c!=nc||accepted.checked_add(1)!=Some(after.snapshot.counters[0])
+    if c!=nc||before.snapshot.timing!=after.snapshot.timing||accepted.checked_add(1)!=Some(after.snapshot.counters[0])
         ||[rejected,cooldowns,duplicates]!=after.snapshot.counters[1..]{
         return Err("counters or capacity changed unexpectedly");
     }
@@ -85,6 +85,15 @@ mod tests{
         let d=frame(5,18,801,WireCommand::Throw,ResultCode::Miss);
         assert!(fresh_stats(a));assert!(ready(a,Command::Collect));assert!(!ready(b,Command::Collect));
         assert!(verify(a,b,Command::Collect).is_ok());assert!(verify(b,c,Command::Throw).is_ok());assert!(verify(c,d,Command::Throw).is_ok());
+    }
+    #[test]fn rejects_timing_change_mid_plan(){
+        let mut a=frame(2,18,788,WireCommand::Stats,ResultCode::Stats);
+        let mut b=frame(3,20,788,WireCommand::Collect,ResultCode::Collected);
+        a.snapshot=a.snapshot.with_timing(18,5);
+        b.snapshot=b.snapshot.with_timing(18,5);
+        assert!(verify(a,b,Command::Collect).is_ok());
+        b.snapshot=b.snapshot.with_timing(14,5);
+        assert!(verify(a,b,Command::Collect).is_err());
     }
     #[test]fn no_retry_on_refusal_or_gap(){
         let a=frame(2,18,788,WireCommand::Stats,ResultCode::Stats);

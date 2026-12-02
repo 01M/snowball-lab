@@ -8,7 +8,7 @@ Add-Type -AssemblyName System.Drawing
 $exe = Join-Path $PSScriptRoot 'snowball-companion.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Place launcher.ps1 next to snowball-companion.exe.' }
 $form = [Windows.Forms.Form]::new()
-$form.Text = 'Snowball Companion 0.9.0'
+$form.Text = 'Snowball Companion 0.10.0'
 $form.ClientSize = [Drawing.Size]::new(850, 720)
 $form.MinimumSize = [Drawing.Size]::new(870, 760)
 $form.StartPosition = 'CenterScreen'
@@ -42,6 +42,7 @@ $mode=[Windows.Forms.ComboBox]::new()
 $mode.DropDownStyle='DropDownList'
 [void]$mode.Items.Add('Diagnostic stream')
 [void]$mode.Items.Add('Explicit test plan')
+[void]$mode.Items.Add('Bounded cooldown test cycle')
 $mode.SelectedIndex=0
 Add-Field 0 'Mode' $mode
 $key=New-Text ([guid]::NewGuid().ToString('N'))
@@ -52,7 +53,7 @@ $label=New-Text 'Auto (focus the test channel after /stats)'
 $label.ReadOnly=$true
 Add-Field 2 'Channel binding' $label
 $plan=New-Text 'collect,throw'
-Add-Field 3 'Actions (1–8)' $plan
+Add-Field 3 'Actions / step limit' $plan
 $own=New-Text ''
 Add-Field 4 'Own display name' $own
 $target=New-Text ''
@@ -150,13 +151,17 @@ function Set-Running([bool]$running) {
     $new.Enabled=-not $running
     $stop.Enabled=$running
     $mode.Enabled=-not $running
-    $templates.Enabled=(-not $running -and $mode.SelectedIndex -eq 1)
+    $templates.Enabled=(-not $running -and $mode.SelectedIndex -gt 0)
     $import.Enabled=-not $running
     $remove.Enabled=-not $running
-    $stage.Enabled=($running -and $templates.SelectedIndex -gt 0 -and $mode.SelectedIndex -eq 1)
-    foreach($c in @($plan,$own,$target,$gap,$consent)){ $c.Enabled=(-not $running -and $mode.SelectedIndex -eq 1) }
+    $stage.Enabled=($running -and $templates.SelectedIndex -gt 0 -and $mode.SelectedIndex -gt 0)
+    foreach($c in @($plan,$own,$target,$consent)){ $c.Enabled=(-not $running -and $mode.SelectedIndex -gt 0) }
+    $gap.Enabled=(-not $running -and $mode.SelectedIndex -eq 1)
 }
-$mode.Add_SelectedIndexChanged({Set-Running ($null -ne $script:worker)})
+$mode.Add_SelectedIndexChanged({
+    if($mode.SelectedIndex -eq 2){$plan.Text='8'}elseif($mode.SelectedIndex -eq 1){$plan.Text='collect,throw'}
+    Set-Running ($null -ne $script:worker)
+})
 $copy.Add_Click({[Windows.Forms.Clipboard]::SetText($key.Text)})
 $new.Add_Click({$key.Text=[guid]::NewGuid().ToString('N')})
 $import.Add_Click({
@@ -191,15 +196,24 @@ $start.Add_Click({
     try {
         $argv=@('--bridge')
         $selectedTemplate=$null
-        if($mode.SelectedIndex -eq 1) {
+        if($mode.SelectedIndex -gt 0) {
             if(-not $consent.Checked){throw 'Confirm authorized testing first.'}
-            $argv=@('--run-plan',$plan.Text,'--allow-submit','--capture-composer','--self-display',$own.Text,'--target-display',$target.Text,'--gap-seconds',[string]$gap.Value)
+            $isCycle=$mode.SelectedIndex -eq 2
+            $actions=$plan.Text
+            if($isCycle){
+                [int]$steps=0
+                if(-not [int]::TryParse($plan.Text,[ref]$steps) -or $steps -lt 1 -or $steps -gt 16){throw 'Cycle step limit must be 1–16.'}
+                if($templates.SelectedIndex -le 0){throw 'Import and select a verified human test template.'}
+                $actions='throw'
+            }
+            $argv=@('--run-plan',$actions,'--allow-submit','--capture-composer','--self-display',$own.Text,'--target-display',$target.Text,'--gap-seconds',[string]$gap.Value)
+            if($isCycle){$argv+=@('--cycle-steps',[string]$steps)}
             if($templates.SelectedIndex -gt 0){
-                if(($plan.Text -split ',') -cnotcontains 'throw'){throw 'Template mode requires a throw action.'}
+                if(($actions -split ',') -cnotcontains 'throw'){throw 'Template mode requires a throw action.'}
                 $selectedTemplate=$script:templateList[$templates.SelectedIndex-1]
                 $argv+='--clipboard-template'
             }else{$argv+='--confirm-target'}
-            if(($plan.Text -split ',') -contains 'throw' -and [string]::IsNullOrWhiteSpace($target.Text)){throw 'Specify a verified human test participant; automatic bot detection is not available.'}
+            if(($actions -split ',') -contains 'throw' -and [string]::IsNullOrWhiteSpace($target.Text)){throw 'Specify a verified human test participant; automatic bot detection is not available.'}
         }
         $info=[Diagnostics.ProcessStartInfo]::new()
         $info.FileName=$exe
@@ -224,7 +238,11 @@ $start.Add_Click({
         $script:stderr=$script:worker.StandardError.ReadLineAsync()
         Set-Running $true
         if($null -ne $selectedTemplate){
-            Append-Log 'Pairing key copied. Paste into Sunbird settings FIRST. Then click Stage template here, start diagnostic stream, run /stats and focus the empty composer. Inspect pasted throw and press Enter manually.'
+            if($mode.SelectedIndex -eq 2){
+                Append-Log 'Pairing key copied. Paste into Sunbird settings FIRST. Stage template, start diagnostic stream, run /stats and focus the empty composer. Bounded cycle sends verified commands automatically; stop by changing foreground or Stop.'
+            }else{
+                Append-Log 'Pairing key copied. Paste into Sunbird settings FIRST. Then click Stage template here, start diagnostic stream, run /stats and focus the empty composer. Inspect pasted throw and press Enter manually.'
+            }
         }else{
             Append-Log 'Pairing key copied. Paste into Sunbird, then start the diagnostic stream. For a test plan, manually request self /stats and focus the empty composer.'
         }

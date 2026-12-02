@@ -43,7 +43,7 @@ fn read_request(stream: &mut TcpStream, key: &str, deadline: Instant) -> Result<
         if let Some((start,len)) = parsed {
             if data.len() >= start+len {
                 if data.len() != start+len { return Err("unexpected bytes after body"); }
-                return Frame::parse(&data[start..]).ok_or("invalid v2 frame schema");
+                return Frame::parse(&data[start..]).ok_or("invalid v3 frame schema");
             }
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -78,7 +78,7 @@ pub fn serve(mut stopped:impl FnMut()->bool, mut received:impl FnMut(Frame)->boo
     let mut last_receipt:Option<Instant>=None;
     let mut idle_reported=false;
     let mut rejected=0u64;
-    println!("Bridge v2 listening on {ADDRESS}; 30-minute maximum session. No UI actions.");
+    println!("Bridge v3 listening on {ADDRESS}; 30-minute maximum session. No UI actions.");
     while Instant::now()<deadline&&!stopped(){
         if !idle_reported&&last_receipt.is_some_and(|t|t.elapsed()>Duration::from_secs(60)){
             println!("No snapshot for 60s; last observation may be stale. No heartbeat guarantee.");
@@ -98,6 +98,7 @@ pub fn serve(mut stopped:impl FnMut()->bool, mut received:impl FnMut(Frame)->boo
                         if f.kind!=bridge_protocol::Kind::End{
                             if let Some((b,c,m))=f.snapshot.inventory{println!("inventory: {b}/{c} | coins: {m}");}
                             else{println!("inventory: unavailable");}
+                            if let Some((cooldown,batch))=f.snapshot.timing{println!("collect cooldown: {cooldown}s | refill threshold: {batch}");}
                             let [a,r,c,d]=f.snapshot.counters;
                             println!("accepted: {a} | rejected: {r} | cooldowns: {c} | duplicates: {d}");
                         }
@@ -140,7 +141,7 @@ mod tests{
     #[test]fn actual_loopback_request(){
         let listener=TcpListener::bind("127.0.0.1:0").unwrap();
         let addr=listener.local_addr().unwrap();
-        let body="v2,1,start,missing,-,-,-,0,0,0,0,none,none";
+        let body="v3,1,start,missing,-,-,-,0,0,0,0,none,none,-,-";
         let client=thread::spawn(move||{
             let mut s=TcpStream::connect(addr).unwrap();
             let req=request("").replace("Content-Length: 30",&format!("Content-Length: {}",body.len()));

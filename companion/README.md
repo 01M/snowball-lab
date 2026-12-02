@@ -218,3 +218,24 @@ can still change between verification and paste; no input is retried.
 A selected template is reused for the bounded plan, not randomized.
 No new WASM permissions or bridge protocol changes. Phoenix restart
 compatibility and Windows runtime behavior are not yet established.
+
+### Companion 0.10.0: bounded cooldown test cycle
+
+Requires the matched 2.1.1-dev.4.auto.10 WASM and protocol v3; old v2
+receivers and senders are deliberately incompatible. The read-only snapshot
+now includes collect cooldown from /stats and a refill threshold. Shovel
+levels 0–4 use the documented level+1 batch; unverified level V conservatively
+uses capacity as threshold. Unknown initial server cooldown is handled by
+waiting one full interval after fresh stats and channel binding.
+Choose Bounded cooldown test cycle, import one verified human participant
+template, specify your own and expected target display names, and enter
+a limit of 1–16 actions (default 8). Pair and stage the template as before.
+Cycle uses the confirmed collect cooldown + 1 second and a fixed 4-second
+interval after observed throw results (3-second manual observation + margin).
+It collects only if a full batch fits, otherwise throws when ready or waits.
+A one-second inter-action gap applies independently. No random delays,
+automatic retry, or unbounded background operation. Each pasted throw is
+checked twice before the guarded Enter request and each resulting event
+must match the Tracker delta. Stop on focus loss, unexpected event, stale
+inventory, cooldown refusal, altered clipboard, or the 180-second limit.
+The explicit plan mode retains manual Enter for clipboard throws.

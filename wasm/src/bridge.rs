@@ -75,7 +75,7 @@ pub fn classify(command:Command,parsed:ResultCode,outcome:&str)->Option<(Command
         "shop observed; not imported"=>ResultCode::Shop,
         "waiting for fresh stats"=>ResultCode::Unverified,
         "self target refused; refresh stats" if command==Command::Throw=>ResultCode::SelfTarget,
-        // Keep v2 compatible: known bot refusal is a rejection, never a miss.
+        // Known bot refusal is a rejection, never a miss.
         "bot target refused; refresh stats" if command==Command::Throw=>ResultCode::Rejected,
         _=>ResultCode::Rejected,
     };
