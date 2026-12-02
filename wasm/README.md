@@ -4,15 +4,15 @@ The recommended installation is the ready-made [stable WASM release](https://git
 
 ## Development status
 
-**main: 2.1.0-dev.23** — pre-release source audit, not a validated release. The latest reported successful development build is dev.8 (58 native tests and WASM packing); dev.9–23 still require combined native, packing and Phoenix validation. Stable v2.0.0 remains the recommended release.
+**main: 2.1.0-dev.24** — final validation candidate, not a published release. Dev.23 (commit 2a18042) passed 103 native tests, clean WASM packing and the principal Windows/Phoenix integration and normal-restart checks. Dev.24 removes temporary journal cleanup after physical storage verification; its own build and smoke checks remain pending. See the release checklist for remaining negative scenarios and limitations. Stable v2.0.0 remains the recommended release.
 
 The current observer includes account-scoped validation, bounded deduplication, separate MESSAGE_UPDATE handling, cumulative journal v3, three leaderboard categories, session review, offline economy, local JSON/CSV export and optional Quick Actions / Ctrl+Alt+9. See [architecture](../ARCHITECTURE.md) for current behavior and [changelog](../CHANGELOG.md) for version-by-version history.
 
-The new journal intentionally starts empty and never migrates v1/v2. Dev.18+ contains temporary deletion of obsolete journal keys. Existing archive and rank data are not retrospectively verified. The exact live self-stats subject mention format is still unconfirmed; prior probes redacted it.
+The v3 journal starts empty if no v3 data exists, restores existing v3 data and never migrates v1/v2. Temporary deletion was present in dev.18–23 and removed in dev.24 after the active installation's disk check confirmed no old journal keys. Existing archive and rank data are not retrospectively verified. Live self-stats ownership checks worked on the tested host; foreign/ambiguous live responses still need verification.
 
 ## Pre-release blocking checklist
 
-See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for the canonical checklist. In particular, verify old journal cleanup in Phoenix and remove the temporary `storage::delete` calls before stable release. Do not delete the v3 journal.
+See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for the canonical checklist and dev.23 validation evidence. Temporary journal cleanup has been removed. Rebuild and verify dev.24 preserves v3 data before any stable release.
 
 ## Prerequisites (Windows)
 
@@ -34,18 +34,18 @@ cd snowball-lab
 For an existing checkout, use `git pull --ff-only`.
 
 ```powershell
-$test = Join-Path $env:TEMP "snowball-dev23-tests.exe"
+$test = Join-Path $env:TEMP "snowball-dev24-tests.exe"
 rustc --edition=2024 --test .\wasm\src\tests.rs -o $test
 if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
 & $test
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
-pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev23
+pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev24
 if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
-explorer .\wasm\out\dev23
+explorer .\wasm\out\dev24
 ```
 
-The development suite contains 103 expected tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The build script has not yet been executed after this change.
+The development suite contains 103 expected tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The revised build script passed a clean dev.23 build with all ten source files verified. Dev.24 must be rebuilt.
 
 To build the released 2.0.0 source rather than development main, check out tag `v2.0.0` in a separate checkout and follow its build instructions.
 

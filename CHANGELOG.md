@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.24 — Remove verified temporary journal cleanup
+
+- Remove both obsolete journal deletion calls and the associated log/comment. Journal v3 storage and all other keys remain unchanged. No migration, game logic or grant changes.
+- Dev.23 passed 103 native tests and clean WASM packing; principal live Windows/Phoenix checks, matching exports and normal restart restoration were reported successful. Disk inspection confirmed old journal keys absent and v3 counters intact. Record evidence and outstanding live negative cases in the release checklist.
+- Record purchased Aim Training VI and observed level VII quote. Final candidate build and smoke validation pending; stable v2.0.0 unchanged.
+
 ## 2.1.0-dev.23 — Build inputs and release documentation (audit step 10)
 
 - Fix the stale manual source copy list: discover the complete src tree, copy missing files, verify hashes and reject changed or unexpected existing sources in a reused SDK checkout. Check existing output before preparation. This addresses missing storage_codec.rs and ui_state.rs in clean WASM builds.

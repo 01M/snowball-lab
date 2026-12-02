@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.23); dev.9 onward still awaits combined validation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
+The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.24); dev.23 passed native tests, packing and principal live integration checks. Dev.24 validation is pending. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -34,7 +34,7 @@ Incoming gateway events
 
 ## Data lifecycle
 
-- Self stats establishes live state only with independently verified subject evidence. The exact live description format remains to be tested. Historical snapshots never resume live state.
+- Self stats establishes live state only with independently verified subject evidence. Self-stats subject verification succeeded in dev.23 on the tested host; foreign/ambiguous live cases remain pending. Historical snapshots never resume live state.
 - Accepted collect, throw and purchase responses must reconcile with observed inventory, rewards and/or matching shop quotes. Duplicate or malformed responses are not counted as new actions. Partial edits to known personal responses can mark the tracker stale. A fresh matching stats snapshot preserves the active segment; mismatch or recovery starts a new one.
 - The active segment tracks opening balance, gross earned coins, spending, net flow, collects and purchases. The archive retains gross throw earnings, not a full expense history. Cumulative journal analytics count accepted journal observations, not the entire lifetime account.
 - At account load the newer valid archive/journal tail supplies the saved-message boundary. Separate host writes are not transactional; unsaved observations and gaps cannot be reconstructed.
@@ -54,7 +54,7 @@ Incoming gateway events
 | snowball-rank-coins-v1-{account} | Personal Coins rank history |
 | snowball-rank-pelted-v1-{account} | Personal Pelted rank history |
 
-Hits may read the legacy snowball-board-v1 key if its category key is missing. Journal v3 does not read or migrate legacy v1/v2. Temporary account-scoped deletion of those old journal keys must be verified and removed before stable release (see [release checklist](wasm/RELEASE_CHECKLIST.md)). Other storage is unchanged. The stable plugin identity is snowball-lab; beta/RC and JavaScript use separate namespaces. Invalid decoded records block writes. Checksums detect accidental corruption, not deliberate tampering. Host storage get cannot distinguish absence from a read failure; set/delete queue writes and cannot confirm disk durability.
+Hits may read the legacy snowball-board-v1 key if its category key is missing. Journal v3 does not read or migrate legacy v1/v2. Temporary account-scoped deletion in dev.18–23 was verified against the active installation's disk storage and removed in dev.24 (see [release checklist](wasm/RELEASE_CHECKLIST.md)). Older journal keys, if present in another installation, are ignored rather than migrated or deleted by dev.24. Other storage is unchanged. The stable plugin identity is snowball-lab; beta/RC and JavaScript use separate namespaces. Invalid decoded records block writes. Checksums detect accidental corruption, not deliberate tampering. Host storage get cannot distinguish absence from a read failure; set/delete queue writes and cannot confirm disk durability.
 
 ## Model and rendering
 
@@ -66,4 +66,4 @@ The UI rebuilds active content with lightweight tracker snapshots and shared imm
 
 The canonical build is [wasm/build.ps1](wasm/build.ps1), pinned to Sunbird 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20. It copies and verifies the entire src tree and refuses conflicting reused sources. Native tests compile from src/tests.rs. See [build instructions](wasm/README.md) and [release checklist](wasm/RELEASE_CHECKLIST.md).
 
-Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. The current suite has 103 expected tests, not confirmed passes. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
+Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. Dev.24 requires a new build and test run. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
