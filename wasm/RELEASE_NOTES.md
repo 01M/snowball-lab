@@ -1,19 +1,36 @@
-# Snowball Lab 2.0.0
+# Snowball Lab 2.1.0
 
-The Rust/WebAssembly edition of Snowball Lab for Sunbird / Discord Phoenix.
+**Final source prepared; publication pending.** The current downloadable stable release remains v2.0.0.
 
-- Native Overview, Leaderboard, Session, Economy and Diagnostics screens.
-- Local personal archives and public leaderboard history.
-- Reconciled session statistics and offline economy projections.
-- Compact presentation snapshots from RC 1.
-- Clean stable plugin identity snowball-lab, with unchanged archive schema and separate storage.
+A Rust/WebAssembly observer for the Snowsgiving snowball game in Sunbird / Discord Phoenix.
 
-## Installation
+## What's new
 
-Install the attached snowball-lab.wasm using the Sunbird local plugin installer. Disable the previous beta/RC observer. The new identity starts with fresh local storage; previous archives are not migrated or deleted. Run self /stats and /upgrade, then open Snowball Lab from the channel header.
+- **Overview:** clearer inventory, account/segment statistics, observed upgrade effects and freshness.
+- **Leaderboard:** Hits, Coins and Pelted history, observed personal rank changes, time windows and charts of top-ten positions.
+- **Session:** 256 saved segments, 1024 retained journal events, cumulative observed totals, accuracy intervals, filters, pagination and JSON/CSV export.
+- **Economy:** validated current offers, observed price catalog, one-hour offline comparison and simulation, configurable throw timing. These estimates are hypothetical, not live forecasts.
+- **Diagnostics and settings:** storage fill/status, redacted aggregate copy, English/Russian interface, optional Composer quick actions and desktop shortcut.
 
-JavaScript 1.2.1 remains available separately. Its history has not been migrated. The offline model uses hypothetical cooldowns and is not a live forecast.
+The plugin only observes incoming game messages. Refresh redraws local data; Quick Actions copies literal commands, it does not send them. The only explicit SDK grant is gateway. No external service, telemetry or automation companion is required.
+
+## Installation and upgrade
+
+Install the released snowball-lab.wasm via Sunbird's local plugin installer once published. If updating v2.0.0 or a 2.1 development build, close Phoenix normally, back up the active storage file and update in place without deleting it. Keep plugin identity snowball-lab. Disable any other JS/beta observer. Their separate history is not imported.
+
+Run self /stats to establish current state; /upgrade and /leaderboard supply shop and leaderboard observations. Open Snowball Lab from the channel header. Older historical state is not resumed as live state.
+
+## Known limitations
+
+- Journal v4 reads valid v3 data at the same key; v1 archive layout is retained with a larger limit. Older builds may reject expanded archives or v4 journal data. Do not silently downgrade. A compatible pre-upgrade backup is needed for rollback, and restoring it loses later observations.
+- History is bounded and observation-based; it cannot reconstruct missed events. The archive does not establish full collection/purchase activity. Cumulative journal totals are not lifetime game totals. The local JSON storage may include account/message IDs; keep backups private. Exports omit these IDs but contain personal timestamps and gameplay statistics.
+- Queued writes are not disk confirmation; host read failure and absence are ambiguous, and multiple key writes are not transactional. Normal restart was checked, not crash/power-loss durability.
+- Sunbird desktop has a shared limit of 1024 unique SVG assets in the inspected source. Trends defaults to Wide SVG; Balance history defaults to Text. If SVG charts disappear or are incomplete, switch to Text or restart Phoenix. Text has approximate resolution. The host restriction remains; these are mitigations.
+- Leaderboard curves represent positions, not individual players. Receipt ages and chart windows do not guarantee live freshness. Wilson intervals assume independent throws, not proof of game fairness. Economy models use observed prices and assumed timing.
+- Host layout, clipboard behavior, shortcut conflicts and all rare account/event transitions are not guaranteed. Tested principally on Windows; other platforms and all dynamic Russian strings have not been comprehensively verified.
 
 ## Validation
 
-RC 1 passed 38 Rust tests and the Phoenix integration checklist on Windows. The 2.0.0 source adds one regression test and retains the same runtime behavior. The 2.0.0 component build, installation and Phoenix smoke check were reported successful on Windows. All 39 tests passed in 0.03 seconds, and the final component was built without warnings. Published component: 121,775 bytes. The checksum asset verifies the downloaded component's bytes.
+Dev.47 passed 166/166 native tests, optimized native benchmark and pinned SDK packaging, and showed in-place history continuity and normal restart in Phoenix. Dev.48 was observed on Sunbird host 2026.12.02.1126-eee357b with zero UI errors and 0/8 storage warnings, Text chart rendering and first-page controls. Dev.49 separates chart modes based on user feedback. Final source has 166 expected native tests. Final versioned WASM, SHA-256 and targeted host smoke evidence are pending. See [release checklist](RELEASE_CHECKLIST.md) for the detailed evidence ledger and remaining cases. Native timings are not host/disk measurements.
+
+Previous release notes remain available at [v2.0.0](https://github.com/01M/snowball-lab/blob/v2.0.0/wasm/RELEASE_NOTES.md).

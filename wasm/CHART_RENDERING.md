@@ -27,3 +27,7 @@ User screenshots show the reserved PNG space blank despite node accepted, UI err
 ## Dev.38
 
 Dev.37 user screenshots confirm text and SVG on identical 107 observations/14 segments. Both show genuine gaps. Wide text balance spans approximately 650px versus SVG 450px in supplied cropped image, not standardized measurements. Braille font works in this environment but dotted/quantized. Dev.38 adjusts bounded text dimensions and fills the last Wide Trends row with a scope summary, not an extra graph. Scope filtering uses latest monotonic receipt range and active segment; never joins runs. No new grants or renderer API assumptions. Host layout remains to be verified.
+
+## Final 2.1.0 chart policy
+
+Dev.47 Wide/Compact appeared blank before a full Phoenix restart; Text worked on the same history and Wide recovered after restart. Inspected Sunbird desktop icons.rs caps the shared content-hashed SVG registry at 1024 entries without eviction; actual occupancy was not measured. Dev.48 made Text default for both charts, but user feedback showed Trends too tall. Dev.49 restores Wide SVG Trends and retains Text Balance with independent in-memory choices. Switch to Text if SVG disappears; restarting Phoenix may restore SVG. No arbitrary-size renderer or host fix claimed. Final build and chart-mode smoke check pending.

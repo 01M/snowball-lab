@@ -1,6 +1,6 @@
-# 2.1 pre-release checklist
+# 2.1 release checklist
 
-Status at dev.47 (native suite and WASM pack passed; host validation pending): UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 host screenshots confirm both renderers; dev.41 native tests passed; WASM failed, dev.42 build passed and visual review of all main sections completed; dev.43 running UI evidenced; exact build/test log pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
+Status: final 2.1.0 source prepared, publication pending. Dev.47 native/build/benchmark and sampled Phoenix upgrade/restart passed; dev.48 sampled updated-host checks passed; dev.49 chart selection and final versioned build pending. Historical evidence below remains version-specific. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -192,3 +192,10 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [x] Balance Text shows 127 observations/20 plotted segments, 141–765 coins, 4h59m, cumulative 537 earned / 262 spent / +275 net, 67 throws / 48 hits / 71.6%, 79 collected. Trends Text renders visible positions #1/#2 with shared scale 0–877 hits, 37 observations in actual 1h0m window; user dislikes vertical footprint and requests SVG default for Trends. Journal All 127/127, first page 1/13, only Older/Oldest visible. Last page, full clipboard export, current shop and remaining RU views not evidenced.
 - [x] Dev.49 source separates TREND_CHART (Wide SVG default) and BALANCE_CHART (Text default); both reset on account change/reload, each handler changes only active chart state. Existing fallback hint retained. No storage/schema/model/renderer changes. User accepts visual trade-off of SVG Trends; host registry limitation not resolved. Latest upstream main 26e838c inspected previously still has 1024 limit. Do not equate that source revision with installed host eee357b.
 - [ ] Dev.49 build/hash and 166 native tests; smoke check independent modes, last-page navigation and full export, no errors. No release without explicit approval. Historical dev.47 native and upgrade evidence remains valid for that build.
+
+## 17. Final 2.1.0 source preparation
+
+- [x] Verify baseline dev.49 8117a8aba8f5e95c0cfe81fb060abe5092b2513b, compare manifest with v2.0.0, sole gateway grant unchanged, stable identity, only sunbird-sdk dependency, pinned build inputs under wasm/src, no storage::delete or outgoing game-request API in current lib.rs. User-visible copies are explicit. Verify 166 test declarations in current native modules, archive v1 field layout/validation unchanged relative to stable. This is static review, not final execution.
+- [x] Change Cargo and all lib.rs version strings to 2.1.0; runtime source otherwise identical to dev.49. Consolidate release notes, README and changelog, preserve historical validation. Stable download/tag unchanged until publication. No binary uploaded or local storage accessed.
+- [ ] Final 166 native tests and clean pinned SDK pack; record exact commit, component size and SHA-256 from supplied log. Verify installed version and SVG Trends default with Text fallback available. No repeated broad screenshot or benchmark cycle required unless regression. Existing unverified cases (last-page/clipboard parity in host, complete RU and rare account/event cases, long-run host performance and crash durability) remain documented, not certified.
+- [ ] Publish stable v2.1.0 only after user approval, attach matching component and checksum. Update stable download links only upon publication.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0 — Final source prepared (publication pending)
+
+- Expanded local event history (1024) and segment archive (256), with cumulative journal totals after eviction, v3-to-v4 in-place reading, conservative initial-write protection and no deleted legacy history import.
+- Reworked five native screens: three leaderboard metrics, observed rank summaries, elapsed-time charts, journal and archive filters, pagination, retained JSON/CSV export, and retained/cumulative analytics.
+- Validated shop quotes and bounded offline upgrade comparisons/simulation, explicit timing assumptions, observed price catalog and combined offer cost.
+- English/Russian interface, optional Composer quick actions (copy only), opt-in desktop shortcut, local preferences and redacted diagnostics.
+- Stronger identity, stale-state, partial-edit, account and UI-event guards. Same plugin identity and gateway-only grant; no automated commands or outgoing game requests.
+- Independent chart modes: Wide SVG Trends, Text Balance; optional manual fallback due to host SVG registry limit. See release notes for upgrade and rollback cautions.
+- Prior dev.47: 166/166 native tests, native benchmark, clean WASM pack and normal upgrade/restart verified; dev.48 sampled host checks passed. Final versioned binary and targeted smoke test pending. No new runtime logic relative to dev.49.
+
 ## 2.1.0-dev.49 — Independent chart defaults
 
 - Restore Wide SVG by default for Leaderboard Trends on user feedback; retain Text by default for Balance history. Independent in-memory mode selection, reset on account change/reload. Both retain Compact/Wide/Text and the SVG fallback warning.
