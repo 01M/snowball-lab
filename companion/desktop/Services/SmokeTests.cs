@@ -305,6 +305,16 @@ internal static class SmokeTests
             if (endedReader.Read("#2 end | missing | none / none") is null || endedReader.Faulted) return 82;
             endedReader.Read("Log queue overflow: 1 lines omitted.");
             if (!endedReader.Faulted) return 83;
+            var existingPair = store.ReadOrCreate(next);
+            if (existingPair.Created || existingPair.Key != key || store.Read() != key) return 84;
+            var freshPairStore = new PairingStore(Path.Combine(dir, "new-pair.dpapi"));
+            var freshPair = freshPairStore.ReadOrCreate(next);
+            if (!freshPair.Created || freshPair.Key != next || freshPairStore.Read() != next) return 85;
+            try { SettingsStore.Validate(s with { Templates = [null!] }); return 86; }
+            catch (InvalidDataException) { }
+            try { SettingsStore.Validate(s with { Templates = [new(null!, template.Hash, template.Metadata)] }); return 87; }
+            catch (InvalidDataException) { }
+            if (LogEntry.Create("Session: IOException").Level != "ERROR") return 88;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

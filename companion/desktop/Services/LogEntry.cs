@@ -12,7 +12,7 @@ public sealed record LogEntry(string Time, string Level, string Message)
     };
     internal static LogEntry Create(string message)
     {
-        var level = message.StartsWith("Error:") || message.StartsWith("Worker:") ? "ERROR" :
+        var level = message.StartsWith("Error:") || message.StartsWith("Worker:") || message.StartsWith("Session:") ? "ERROR" :
             message.StartsWith("Rejected bridge request") || message.Contains("could not", StringComparison.OrdinalIgnoreCase) ||
             message.Contains("stale", StringComparison.OrdinalIgnoreCase) || message.StartsWith("Log queue overflow") ? "WARN" :
             message.StartsWith("#") || message.StartsWith("Step ") || message.StartsWith("Bridge ") ? "EVENT" : "INFO";

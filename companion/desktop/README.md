@@ -227,3 +227,13 @@ Session failure kinds distinguish clipboard staging from worker startup/run
 exceptions. A log overflow after an End frame still invalidates observation
 evidence. Stop tolerates the child exiting between the status check and Kill.
 No automatic restart, command timing change or new permissions are introduced.
+
+### Startup and final-state handling
+
+A repeated import of an existing template now persists the selected entry.
+The protected pairing store reuses an existing key if another first launch
+wins file creation. Invalid null template records are rejected, and encrypted
+settings writes enforce the same size bound as reads. Preflight errors are
+shown as errors rather than neutral activity. Stop is disabled during final
+cleanup and does not overwrite the already calculated result. No changes to
+command execution, timings, or consent requirements.

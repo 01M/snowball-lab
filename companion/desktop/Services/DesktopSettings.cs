@@ -34,7 +34,8 @@ internal sealed class SettingsStore(string path)
             s.Actions is null || s.Steps is null || s.Gap is null || s.Own.Length > 256 ||
             s.Target.Length > 256 || s.Actions.Length > 128 || s.Steps.Length > 8 || s.Gap.Length > 8 ||
             (s.Composer is { } composer && (composer.Length > 256 || composer.Any(char.IsControl))) ||
-            s.Templates is null || s.Templates.Length > 16)
+            s.Templates is null || s.Templates.Length > 16 ||
+            s.Templates.Any(t => t is null || t.Text is null || t.Hash is null || t.Metadata is null))
             throw new InvalidDataException("Invalid settings.");
         var templates = s.Templates.Select(t => ThrowTemplate.ParseStored(t.Text, t.Hash, t.Metadata)).ToArray();
         if (templates.Select(t => t.Id).Distinct().Count() != templates.Length)
@@ -52,6 +53,7 @@ internal sealed class SettingsStore(string path)
         byte[] cipher;
         try { cipher = ProtectedData.Protect(raw, null, DataProtectionScope.CurrentUser); }
         finally { CryptographicOperations.ZeroMemory(raw); }
+        if (cipher.Length > 262144) throw new InvalidDataException("Settings too large.");
         var tmp = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
         try { File.WriteAllBytes(tmp, cipher); File.Move(tmp, path, true); }
         finally { if (File.Exists(tmp)) File.Delete(tmp); }

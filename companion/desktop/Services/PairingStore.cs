@@ -30,6 +30,18 @@ internal sealed class PairingStore(string path)
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
+    // A concurrent first launch may have created the file after our read.
+    // Reuse that key rather than falling back to an unrelated session key.
+    internal (string Key, bool Created) ReadOrCreate(string candidate)
+    {
+        if (Read() is { } existing) return (existing, false);
+        try { Write(candidate, false); return (candidate, true); }
+        catch (IOException) when (File.Exists(path))
+        {
+            return (Read() ?? throw new InvalidDataException("Pairing key disappeared."), false);
+        }
+    }
+
     internal void Write(string key, bool overwrite)
     {
         if (!Valid(key)) throw new ArgumentException("Invalid key");

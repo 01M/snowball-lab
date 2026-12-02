@@ -14,7 +14,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private string key = PairingStore.Generate();
     private string state = "Idle", pairStatus = "", inventory = "—", coins = "—",
         cooldown = "—", counters = "No counters received", activity = "Ready to connect";
-    private bool running, consent, settingsWritable = true;
+    private bool running, finalizing, consent, settingsWritable = true;
     private readonly SettingsStore settingsStore = SettingsStore.Default();
     private int modeIndex;
     private string own = "", target = "", actions = "collect,throw", steps = "8", gap = "5", composer = "";
@@ -193,7 +193,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public string Activity { get => activity; private set => Set(ref activity, value); }
     public string WorkerStatus => worker.Available ? "Native worker found · v3" : "Missing snowball-companion.exe next to this app";
     public bool CanStart => !running;
-    public bool CanStop => running;
+    public bool CanStop => running && !finalizing;
     internal bool IsRunning => running;
     private void SetRunning(bool value)
     {
@@ -204,13 +204,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         Templates.CollectionChanged += (_, _) => Changed(nameof(HasTemplates));
         try
         {
-            var existing = store.Read();
-            if (existing is null)
-            {
-                store.Write(key, false);
-                PairStatus = "New protected key. Copy into Sunbird once.";
-            }
-            else { key = existing; PairStatus = "Saved protected key. Reuse in Sunbird."; }
+            var pairing = store.ReadOrCreate(key);
+            key = pairing.Key;
+            PairStatus = pairing.Created ? "New protected key. Copy into Sunbird once." : "Saved protected key. Reuse in Sunbird.";
         }
         catch
         {
@@ -252,7 +248,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             var t = TemplateClipboard.Read();
             var existing = Templates.FirstOrDefault(x => x.Id == t.Id);
-            if (existing is not null) { SelectedTemplate = existing; Report("Participant already imported; selected existing template."); return; }
+            if (existing is not null) { SelectedTemplate = existing; Report("Participant already imported; selected existing template."); SaveSettings(); return; }
             if (Templates.Count >= 16) throw new InvalidDataException("Template library limit: 16.");
             Templates.Add(t); SelectedTemplate = t;
             if (string.IsNullOrWhiteSpace(Target)) Target = t.Display;
@@ -286,7 +282,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     internal async Task StartAsync()
     {
         if (running) return;
-        if (!worker.Available) { Report(WorkerStatus); return; }
+        if (!worker.Available) { State = "Error"; Report("Error: " + WorkerStatus); return; }
         SessionRequest request;
         try
         {
@@ -294,7 +290,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             request = SessionRequest.Create(ModeIndex, Actions, Steps, Own, Target, Gap, SelectedTemplate, Consent, Composer);
             SessionPreflight.CheckPort();
         }
-        catch (Exception ex) { Report(ex is InvalidDataException ? ex.Message : "Preflight failed: " + ex.GetType().Name); return; }
+        catch (Exception ex) { State = "Error"; Report("Error: " + (ex is InvalidDataException ? ex.Message : "Preflight failed: " + ex.GetType().Name)); return; }
         Clear(); observationReader.Reset(); history.Reset(); HistoryChanged();
         var outcome = new SessionOutcome(request.ExpectedSteps);
         sessionOutcome = outcome;
@@ -303,6 +299,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         string failureKind = "none";
         InventoryPercent = ProgressPercent = 0;
         Inventory = Coins = Cooldown = Batch = Progress = "—"; Channel = "Not bound"; Counters = "Waiting for observation";
+        finalizing = false;
         SetRunning(true); State = "Connecting";
         TemplateClipboard.Lease? lease = null;
         try
@@ -330,6 +327,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         catch (Exception ex) { while (Drain()) { } if (failureKind == "none") failureKind = "session_exception"; State = "Error"; Report(ex is InvalidDataException ? ex.Message : "Session: " + ex.GetType().Name); }
         finally
         {
+            finalizing = true;
+            Changed(nameof(CanStop));
             InvalidateObservation();
             if (history.Gap()) HistoryChanged();
             try
@@ -350,12 +349,13 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                 reportBuilder = null;
                 Consent = false;
                 SetRunning(false);
+                finalizing = false;
             }
         }
     }
     internal void Stop()
     {
-        if (!running) return;
+        if (!CanStop || !worker.IsRunning) return;
         sessionOutcome?.RequestStop();
         State = "Stopping";
         try { worker.Stop(); }
