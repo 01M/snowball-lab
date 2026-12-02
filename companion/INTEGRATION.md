@@ -75,3 +75,8 @@ The normal matching Tracker verification follows. No new WASM change.
 Paired protocol v3 adds timing to observed snapshots. Native pure scheduler
 has separate monotonic timers, bounded test cycles and full-batch collection.
 The previous explicit plan is retained. No new Discord permissions.
+
+## 0.10.1
+Use validated shop effect, not a capacity fallback. Manual shop quote
+during setup when required; v3 unchanged. Main refusal semantics merged.
+Explicit local template import/export; no keys stored in template files.

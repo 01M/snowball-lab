@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The latest published release is listed on GitHub Releases. The 2.1.0 implementation is under [wasm](wasm); dev.47 passed 166 native tests, pinned packaging, native benchmark and sampled live upgrade/restart checks. Dev.48 ran on updated Sunbird; final corrected 2.1.0 build passed, user confirms it works and supplied binary hash matches. Historical JavaScript, experiments and benchmarks are separate references, not current WASM build inputs. The observer uses only the gateway grant and sends no game requests. Refresh redraws local observations.
+The latest published release is listed on GitHub Releases. The 2.1 implementation is under [wasm](wasm); dev.47 passed 166 native tests, pinned packaging, native benchmark and sampled live upgrade/restart checks. Dev.48 ran on updated Sunbird; final corrected 2.1.0 build passed, user confirms it works and supplied binary hash matches. Historical JavaScript, experiments and benchmarks are separate references, not current WASM build inputs. The observer uses only the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -99,3 +99,7 @@ Remove duplicate version banner from every screen and use small gaps in wrapping
 ### Dev.43 screenshot follow-up
 
 Secondary navigation is created as a sibling before the scroll host using Node.insert(child,before), and replaced alongside each body; failed body construction removes obsolete secondary actions. This does not guarantee sticky controls in a short outer modal. Same account/epoch guards remain. Journal totals merge only when cumulative and retained event counts match; empty current review stays compact, archive unchanged. Four-column metric layouts, fractional rank bars, precise window durations, per-event colors and within-page segment separators, single catalog table, model baseline ending balance delta, and separate catalog/rank storage counts. No model or storage/export changes. Remaining: verify layout and clipping; archive activity filter, richer distribution charts, and full localization/diagnostic details polish deferred until actual host review. No animation merge.
+
+### 2.1.1 normal command refusals
+
+Five newly recognized no-op responses pass through the existing personal identity, message ordering and deduplication gates. Self and bot target refusals preserve verified state. Full inventory and maxed upgrade responses require matching local facts; insufficient coins requires consistent arithmetic and balance, an unmaxed upgrade and matching offer price if a compatible shop quote is present. Contradictions mark state stale. No new journal record types, storage keys, schema versions, freshness increments, or model changes are introduced. Unknown responses remain conservative.

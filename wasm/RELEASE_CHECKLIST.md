@@ -234,3 +234,20 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [x] CI workflow at 6fdff1b631b72e6da392d6ffc94611d9d80549ad passed on its first main push run (#1, 3m 8s), according to the user's GitHub Actions screenshot. Native tests, pinned tooling, optimized component packaging, checksum generation and artifact upload are required by this workflow. Individual log contents and artifact bytes were not independently inspected.
 - [x] Stable distribution manual run #1 on main succeeded in 16s, according to the user's screenshot. Independently checked the distribution branch head afterward: 79fd742de9cefd763f837280a81a927576bf392e; unchanged from before the run, confirming no distribution commit was needed. Latest release: v2.1.0.
 - [ ] Release draft workflow remains unexecuted; validate with the next real release. Distribution's actual write path and automatic published-event trigger have not yet been exercised. No artificial tag, test release, or change to the stable binary is required for this initial check.
+
+## 24. 2.1.1 reliability candidate
+
+- [x] Five rendered refusal examples supplied by user; self/bot refusal reportedly has no snowball consumption, hit, throw or cooldown. Exact raw gateway payloads not captured.
+- [x] Initial patch commit 787bf8153120ec6c7b40c4fa91a25b2808c4f6f4 CI #5 passed (3m 14s) per user screenshot. Native suite expected 173 tests; individual log and artifact bytes not inspected independently.
+- [x] Reviewed response grammar, identity gates, deduplication and ordering, state/quote comparisons, stale recovery, journal and freshness path. Tightened exact target matching and added underscore-italic variant to existing test. New refusals excluded from persistent journal by design. Existing conservative ordering/window/partial-edit gates still apply.
+- [ ] Final versioned candidate CI; build metadata and draft release asset checks.
+- [ ] Install the exact draft artifact in place after backup, verify all available refusal cases, a successful normal action, fresh stats reconciliation and history retention. No full benchmark/retest of unchanged features required.
+- [ ] Review third-party distribution obligations before publication; root MIT applies only to original source, SDK EUPL-1.2 and other dependency terms remain applicable. Existing notice is not an exhaustive audit.
+- [ ] Explicit approval and manual publication as Latest, verify automatic distribution writes the same binary. No stable asset replaced or tag created in candidate-preparation commit.
+
+## 25. Versioned candidate CI and licensing review (2026-12-02)
+
+- [x] Independently inspected GitHub Actions run [46919348914](https://github.com/01M/snowball-lab/actions/runs/46919348914), job 143596144755, on 2d528f078448b59e0aedf20c31d1f5871ca375f2: all steps successful. 173 passed, 0 failed/ignored/measured/filtered, 0.48s. Rust nightly 2026-11-20 (1.102.0-nightly, 6905905bb), Binaryen 133, 12 source files plus Cargo.toml verified; package and manifest both version 2.1.1. WASM 306440 bytes; build log SHA-256 de89035e3c15023f3a27643529daf48c227b413fa721d9096721c4343b8cd830. Artifact snowball-wasm ID 15625382316, uploaded ZIP digest c02ff4cf3bcbacb4ad4b75d343adfac245ab5f5752a727df9d03078e95d4849a (not the WASM digest). Artifact bytes not independently downloaded. This is the push CI artifact, not necessarily the byte-identical future tag build.
+- [x] Confirmed stable v2.1.0 and distribution head 79fd742de9cefd763f837280a81a927576bf392e unchanged before handoff.
+- [x] Reviewed upstream SDK and SDK macro, confirmed SDK EUPL-1.2 and actual compiled allocator/guest bindings; recorded observed dependency versions and licensing scope in THIRD_PARTY_NOTICES.md. This is a preliminary inventory, not a complete license clearance. Original source remains MIT.
+- [ ] Create draft from the versioned candidate (or documentation-only descendant with identical build inputs), verify the actual release artifact, and test that exact binary in Phoenix. Complete dependency attribution/license bundle before publishing; do not claim MIT-only binary or treat the draft as a stable release.

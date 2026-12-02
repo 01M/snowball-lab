@@ -14,7 +14,9 @@ pub struct Stats {
 pub enum Response {
     Stats(Stats), Collect { gained:u32, left:u32, capacity:u32 },
     Throw { hit:bool, reward:u32, left:u32 }, Cooldown,
-    Empty,
+    Empty, SelfTarget, ImmuneTarget,
+    InventoryFull{balls:u32,capacity:u32}, UpgradeMaxed{index:usize},
+    InsufficientCoins{index:usize,cost:u32,balance:u32,missing:u32},
     #[cfg(test)]
     Shop,
     ShopQuote(crate::economy::Shop), Purchase(Purchase), Invalid(&'static str),
@@ -189,12 +191,48 @@ fn purchase(s:&str)->Option<Purchase>{
     let balance=number(balance.strip_suffix(" 🪙 left.")?)?;
     Some(Purchase{index,level,from,to,balance})
 }
+// Exact observed refusal templates. Do not treat arbitrary messages containing
+// "full", "maxed", or "coins" as harmless responses.
+fn full_inventory(s:&str)->Option<Response>{
+    let s=s.strip_prefix("🎒 ").unwrap_or(s);
+    let tail=s.strip_prefix("Your pockets are full (")?;
+    let (counts,rest)=tail.split_once("). Go ")?;
+    if !matches!(rest,"/throw some, or upgrade Bigger Pockets."|"`/throw` some, or upgrade Bigger Pockets."){return None;}
+    let (balls,capacity)=pair(counts)?;
+    if balls!=capacity{return None;}
+    Some(Response::InventoryFull{balls,capacity})
+}
+fn target_refusal(s:&str)->Option<Response>{
+    if matches!(s,"Bots are immune to snowballs."|"Bots are immune to snowballs. 🤖"){return Some(Response::ImmuneTarget);}
+    let s=s.strip_suffix(" ⛄").or_else(||s.strip_suffix(" ☃")).unwrap_or(s);
+    let tail=s.strip_prefix("You could ").or_else(||s.strip_prefix("You *could* ")).or_else(||s.strip_prefix("You _could_ "));
+    if matches!(tail,Some("throw a snowball at yourself, but that’s just sad."|"throw a snowball at yourself, but that's just sad.")){
+        return Some(Response::SelfTarget);
+    }
+    None
+}
+fn upgrade_refusal(s:&str)->Option<Response>{
+    if s.len()>2048{return None;}
+    for (index,(name,emoji)) in NAMES.iter().zip(["🎒","🪣","🎯","🧤"]).enumerate(){
+        let s=s.strip_prefix(emoji).map(str::trim_start).unwrap_or(s);
+        let Some(tail)=s.strip_prefix(*name) else{continue;};
+        if matches!(tail," is already maxed out!"|" is already maxed out! ✨"){return Some(Response::UpgradeMaxed{index});}
+        let Some(rest)=tail.strip_prefix(" costs ") else{continue;};
+        let (cost,rest)=rest.split_once(" 🪙. You have ")?;
+        let (balance,rest)=rest.split_once(", so you need ")?;
+        let missing=rest.strip_suffix(" more. Go hit someone!")?;
+        let (cost,balance,missing)=(number(cost)?,number(balance)?,number(missing)?);
+        if missing==0||cost.checked_sub(balance)!=Some(missing){return None;}
+        return Some(Response::InsufficientCoins{index,cost,balance,missing});
+    }
+    None
+}
 pub fn parse_content(command:&str,body:&str)->Response {
     let s=plain(body);let s=s.trim();
     match command {
-        "collect"=>collect(s).unwrap_or_else(|| if s.to_ascii_lowercase().contains("hands are still frozen"){Response::Cooldown}else{Response::Invalid("unrecognized collect")}),
-        "throw"=>throw_result(s).unwrap_or_else(|| if s.to_ascii_lowercase().contains("still winding up"){Response::Cooldown}else if s.to_ascii_lowercase().contains("out of snowballs"){Response::Empty}else if matches!(s.replace('*',"").trim_end_matches(['⛄','☃']).trim_end(),"You could throw a snowball at yourself, but that’s just sad."|"You could throw a snowball at yourself, but that's just sad."){Response::Invalid("self target refused; refresh stats")}else if matches!(s.replace('*',"").trim_end_matches('🤖').trim_end(),"Bots are immune to snowballs."){Response::Invalid("bot target refused; refresh stats")}else{Response::Invalid("unrecognized throw")}),
-        "upgrade"=>purchase(s).map(Response::Purchase).unwrap_or(Response::Invalid("unknown purchase or shop response; refresh stats")),
+        "collect"=>collect(s).or_else(||full_inventory(s)).unwrap_or_else(|| if s.to_ascii_lowercase().contains("hands are still frozen"){Response::Cooldown}else{Response::Invalid("unrecognized collect")}),
+        "throw"=>throw_result(s).or_else(||target_refusal(s)).unwrap_or_else(|| if s.to_ascii_lowercase().contains("still winding up"){Response::Cooldown}else if s.to_ascii_lowercase().contains("out of snowballs"){Response::Empty}else{Response::Invalid("unrecognized throw")}),
+        "upgrade"=>purchase(s).map(Response::Purchase).or_else(||upgrade_refusal(s)).unwrap_or(Response::Invalid("unknown purchase or shop response; refresh stats")),
         _=>Response::Invalid("unsupported command"),
     }
 }
@@ -282,6 +320,29 @@ impl Tracker {
         match response {
             Response::Cooldown=>{self.cooldowns=self.cooldowns.saturating_add(1);return "cooldown; unchanged";}
             Response::Empty if s.balls==0=>return "empty; unchanged",
+            Response::SelfTarget=>return "self target; unchanged",
+            Response::ImmuneTarget=>return "immune target; unchanged",
+            Response::InventoryFull{balls,capacity}=>{
+                if balls!=capacity||s.balls!=balls||s.capacity!=capacity{return self.reject("full inventory mismatch; refresh stats");}
+                return "inventory full; unchanged";
+            }
+            Response::UpgradeMaxed{index}=>{
+                if !s.upgrades.get(index).is_some_and(|(level,max)|*max>0&&level==max){return self.reject("maxed upgrade mismatch; refresh stats");}
+                return "upgrade maxed; unchanged";
+            }
+            Response::InsufficientCoins{index,cost,balance,missing}=>{
+                if balance!=s.coins||missing==0||cost.checked_sub(balance)!=Some(missing)
+                    ||!s.upgrades.get(index).is_some_and(|(level,max)|level<max){
+                    return self.reject("insufficient coins mismatch; refresh stats");
+                }
+                if let Some(q)=shop.filter(|q|q.input(&s).is_some()){
+                    let mut offers=q.offers.iter().filter(|o|o.index==index);
+                    if !offers.next().is_some_and(|o|o.cost==cost)||offers.next().is_some(){
+                        return self.reject("insufficient coins quote mismatch; refresh stats and shop");
+                    }
+                }
+                return "insufficient coins; unchanged";
+            }
             Response::Collect{gained,left,capacity}=>{
                 if gained==0||capacity!=s.capacity||left>capacity||s.balls.checked_add(gained)!=Some(left){return self.reject("collection inventory mismatch");}
                 let Some(n)=s.collected.checked_add(gained) else{return self.reject("collection overflow");};
@@ -340,6 +401,97 @@ mod tests {
         .into_iter().map(|(k,v)|(k.into(),v.into())).collect()
     }
     fn seeded()->Tracker {let mut t=Tracker::default();t.apply(1,1,Response::Stats(parse_stats(&fields()).unwrap()));t}
+    #[test]fn observed_refusal_grammar(){
+        assert_eq!(parse_content("throw","You *could* throw a snowball at yourself, but that’s just sad. ☃️"),Response::SelfTarget);
+        assert_eq!(parse_content("throw","You could throw a snowball at yourself, but that's just sad. ⛄"),Response::SelfTarget);
+        assert_eq!(parse_content("throw","You _could_ throw a snowball at yourself, but that’s just sad. ☃️"),Response::SelfTarget);
+        assert_eq!(parse_content("throw","Bots are immune to snowballs. 🤖"),Response::ImmuneTarget);
+        assert_eq!(parse_content("collect","🎒 Your pockets are full (20/20). Go `/throw` some, or upgrade **Bigger Pockets**."),Response::InventoryFull{balls:20,capacity:20});
+        assert_eq!(parse_content("upgrade","🪣 **Snow Shovel** is already maxed out! ✨"),Response::UpgradeMaxed{index:1});
+        assert_eq!(parse_content("upgrade","🎯 **Aim Training** costs **419** 🪙. You have 318, so you need 101 more. Go hit someone!"),Response::InsufficientCoins{index:2,cost:419,balance:318,missing:101});
+    }
+    #[test]fn refusal_grammar_rejects_malformed_or_wrong_command(){
+        for (command,body) in [
+            ("throw","Bots are immune to snowballs. 🤖 extra"),
+            ("throw","Bots are immune to snowballs. ☃️"),
+            ("collect","Bots are immune to snowballs. 🤖"),
+            ("throw","You could throw a snowball at yourself, but that's just sad. extra"),
+            ("collect","Your pockets are full (19/20). Go /throw some, or upgrade Bigger Pockets."),
+            ("collect","Your pockets are full (0/0). Go /throw some, or upgrade Bigger Pockets."),
+            ("collect","Your pockets are full (20/20)."),
+            ("upgrade","not Snow Shovel is already maxed out! ✨"),
+            ("upgrade","Aim Training costs 419 🪙. You have 318, so you need 100 more. Go hit someone!"),
+            ("upgrade","Aim Training costs 318 🪙. You have 318, so you need 0 more. Go hit someone!"),
+            ("upgrade","Aim Training costs 2 🪙. You have 318, so you need 316 more. Go hit someone!"),
+            ("upgrade","Unknown costs 419 🪙. You have 318, so you need 101 more. Go hit someone!"),
+        ]{assert!(matches!(parse_content(command,body),Response::Invalid(_)),"{command}: {body}");}
+    }
+    fn refusal_tracker()->Tracker{
+        let mut t=Tracker::default();
+        let mut s=parse_stats(&fields()).unwrap();
+        s.balls=20;s.capacity=20;s.coins=318;s.chance=74;s.cooldown=18;
+        s.upgrades=[(5,10),(5,5),(6,10),(3,5)];
+        t.apply(1,1,Response::Stats(s));t
+    }
+    #[test]fn known_refusals_preserve_state_and_deduplicate(){
+        let mut t=refusal_tracker();
+        let before=t.state.clone();
+        let cases=[
+            (Response::SelfTarget,"self target; unchanged"),
+            (Response::ImmuneTarget,"immune target; unchanged"),
+            (Response::InventoryFull{balls:20,capacity:20},"inventory full; unchanged"),
+            (Response::UpgradeMaxed{index:1},"upgrade maxed; unchanged"),
+            (Response::InsufficientCoins{index:2,cost:419,balance:318,missing:101},"insufficient coins; unchanged"),
+        ];
+        for (i,(r,expected)) in cases.into_iter().enumerate(){
+            let id=i as u64+2;
+            assert_eq!(t.apply(id,id,r.clone()),expected);
+            assert_eq!(t.apply(id,id,r),"duplicate");
+            assert_eq!(t.state,before);
+            assert!(t.stale.is_none());
+            assert_eq!((t.accepted,t.rejected,t.cooldowns,t.segment),(1,0,0,1));
+            assert_eq!((t.review.throws(),t.review.coins,t.review.spent,t.review.collections,t.review.purchases),(0,0,0,0,0));
+        }
+        assert_eq!(t.duplicates,5);
+        assert_eq!(t.apply(7,7,Response::Throw{hit:true,reward:10,left:19}),"event accepted");
+        assert_eq!(t.state.as_ref().unwrap().coins,328);
+        assert_eq!(t.review.throws(),1);
+    }
+    #[test]fn contradictory_refusals_preserve_counters_but_mark_stale(){
+        for r in [Response::InventoryFull{balls:19,capacity:19},Response::InventoryFull{balls:19,capacity:20},
+            Response::UpgradeMaxed{index:0},Response::UpgradeMaxed{index:99},
+            Response::InsufficientCoins{index:2,cost:419,balance:317,missing:102},
+            Response::InsufficientCoins{index:2,cost:419,balance:318,missing:100},
+            Response::InsufficientCoins{index:1,cost:419,balance:318,missing:101}]{
+            let mut t=refusal_tracker();let before=t.state.clone();
+            t.apply(2,2,r);
+            assert_eq!(t.state,before);assert!(t.stale.is_some());assert_eq!(t.rejected,1);
+            assert_eq!(t.accepted,1);
+        }
+    }
+    #[test]fn insufficient_coins_checks_compatible_shop_quote(){
+        use crate::economy::{Shop,Offer};
+        let mut t=refusal_tracker();let s=t.state.as_ref().unwrap();
+        let mut q=Shop{coins:s.coins,levels:s.upgrades,current:[20,6,74,18],offers:vec![Offer{index:2,value:78,cost:419}]};
+        let r=Response::InsufficientCoins{index:2,cost:419,balance:318,missing:101};
+        assert_eq!(t.apply_with_shop(2,2,r.clone(),Some(&q)),"insufficient coins; unchanged");
+        q.offers[0].cost=420;
+        assert_eq!(t.apply_with_shop(3,3,r,Some(&q)),"insufficient coins quote mismatch; refresh stats and shop");
+        assert!(t.stale.is_some());
+    }
+    #[test]fn refusals_do_not_recover_stale_or_hide_changed_responses(){
+        let mut t=Tracker::default();
+        assert_eq!(t.apply(1,1,Response::SelfTarget),"waiting for fresh stats");
+        assert!(t.state.is_none());
+        let mut t=refusal_tracker();
+        t.apply(2,2,Response::Invalid("unknown"));
+        assert_eq!(t.apply(3,3,Response::ImmuneTarget),"waiting for fresh stats");
+        assert!(t.stale.is_some());
+        let mut t=refusal_tracker();
+        t.apply(2,2,Response::SelfTarget);
+        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:19}),"changed response; refresh stats");
+        assert!(t.stale.is_some());assert_eq!(t.state.as_ref().unwrap().balls,20);
+    }
     #[test]fn view_is_independent_and_bounded(){
         let mut t=seeded();
         for i in 2..=4096 {t.apply(i,i,Response::Shop);}
@@ -378,23 +530,6 @@ mod tests {
     }
     #[test]fn duplicates_and_edits(){let mut t=seeded();let r=Response::Throw{hit:true,reward:10,left:1};t.apply(2,2,r.clone());t.apply(2,2,r);assert_eq!(t.state.as_ref().unwrap().coins,264);assert_eq!(t.duplicates,1);t.apply(2,2,Response::Cooldown);assert!(t.stale.is_some());}
     #[test]fn mismatch_recovery(){let mut t=seeded();t.apply(2,2,Response::Throw{hit:true,reward:3,left:1});assert_eq!(t.state.as_ref().unwrap().coins,254);assert!(t.stale.is_some());t.apply(3,3,Response::Stats(parse_stats(&fields()).unwrap()));assert!(t.stale.is_none());assert_eq!(t.reconciliation,"recovered from stale");}
-    #[test]fn bot_target_refusal_is_not_success(){
-        for text in ["Bots are immune to snowballs. 🤖","Bots are immune to snowballs.","**Bots are immune to snowballs.** 🤖\u{fe0f}"]{
-            let mut t=seeded();
-            let before=t.state.clone();
-            let accepted=t.accepted;
-            let rejected=t.rejected;
-            let r=parse_content("throw",text);
-            assert_eq!(r,Response::Invalid("bot target refused; refresh stats"));
-            assert_eq!(t.apply(2,2,r),"bot target refused; refresh stats");
-            assert_eq!(t.state,before);
-            assert_eq!(t.accepted,accepted);
-            assert_eq!(t.rejected,rejected+1);
-            assert!(t.stale.is_some());
-        }
-        assert_eq!(parse_content("throw","Bots are immune to snowballs. Extra text"),Response::Invalid("unrecognized throw"));
-    }
-    #[test]fn self_target_refusal_is_not_success(){let mut t=seeded();let before=t.state.clone();let r=parse_content("throw","You could throw a snowball at yourself, but that’s just sad. ☃️");assert_eq!(r,Response::Invalid("self target refused; refresh stats"));assert_eq!(parse_content("throw","You *could* throw a snowball at yourself, but *that\u{2019}s just sad.* ☃️"),r);assert_eq!(t.apply(2,2,r),"self target refused; refresh stats");assert_eq!(t.state,before);assert!(t.stale.is_some());}
     #[test]fn malformed(){assert!(matches!(parse_content("throw","# 🎯 HIT!\n-# +10 🪙 coins / 4 snowballs left"),Response::Invalid(_)));assert!(matches!(parse_content("collect","unknown"),Response::Invalid(_)));}
     #[test]fn bounded(){let mut t=seeded();for i in 2..=4096{t.apply(i,i,Response::Shop);}assert_eq!(t.seen_len(),4096);t.apply(4097,4097,Response::Shop);assert!(t.stale.is_some());t.apply(4098,4098,Response::Stats(parse_stats(&fields()).unwrap()));assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());t.apply(2,2,Response::Shop);assert_eq!(t.seen_len(),1);}
     fn full_window()->Tracker{

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1 — Reliability Update (release candidate)
+
+- Recognize observed self/bot target refusals, full inventory, maxed upgrades and insufficient coins. Preserve verified state for consistent refusals; contradictory numeric or upgrade evidence still requires fresh stats. Deduplication and changed-response protections remain in place. These five no-op responses are not added to the journal, do not advance freshness or change hit/coin/cooldown counters; journal schema unchanged.
+- Confirm Snow Shovel IV/V purchases and maximum effect of six per collect. Seven focused regression tests added; initial CI #5 on 787bf81 succeeded (3m 14s, user screenshot). Final versioned push CI run 46919348914 passed (173/173, optimized WASM 306440 bytes); draft artifact and live host validation pending. Published v2.1.0 remains unchanged.
+
 ## 2.1.0 — Beyond the Snowball
 
 - Expanded local event history (1024) and segment archive (256), with cumulative journal totals after eviction, v3-to-v4 in-place reading, conservative initial-write protection and no deleted legacy history import.
@@ -8,7 +13,7 @@
 - English/Russian interface, optional Composer quick actions (copy only), opt-in desktop shortcut, local preferences and redacted diagnostics.
 - Stronger identity, stale-state, partial-edit, account and UI-event guards. Same plugin identity and gateway-only grant; no automated commands or outgoing game requests.
 - Independent chart modes: Wide SVG Trends, Text Balance; optional manual fallback due to host SVG registry limit. See release notes for upgrade and rollback cautions.
-- Prior dev.47: 166/166 native tests, native benchmark, clean WASM pack and normal upgrade/restart verified; dev.48 sampled host checks passed. Final native suite passed (166/166); corrected final WASM pack passed (303305 bytes). A chart callback compilation error was fixed without changing model, storage or chart defaults. User confirms final version works; uploaded component hash verified. See the [public release notes](wasm/RELEASE_NOTES.md) and [validation ledger](wasm/RELEASE_CHECKLIST.md).
+- Prior dev.47: 166/166 native tests, native benchmark, clean WASM pack and normal upgrade/restart verified; dev.48 sampled host checks passed. Final native suite passed (166/166); corrected final WASM pack passed (303305 bytes). A chart callback compilation error was fixed without changing model, storage or chart defaults. User confirms final version works; uploaded component hash verified. See the [public 2.1.0 release notes](https://github.com/01M/snowball-lab/releases/tag/v2.1.0) and [validation ledger](wasm/RELEASE_CHECKLIST.md).
 
 ## 2.1.0-dev.49 — Independent chart defaults
 

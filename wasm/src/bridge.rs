@@ -61,6 +61,13 @@ impl Session{
         else if self.phase!=Phase::Ending{self.phase=Phase::Active;self.status="Bridge acknowledged";}
     }
 }
+/// A validated shop quote provides the observed shovel effect, not a level formula.
+pub fn attach_timing(snapshot:Snapshot,stats:&crate::core::Stats,shop:Option<&crate::economy::Shop>)->Snapshot{
+    match shop.and_then(|q|q.input(stats)){
+        Some(input)=>snapshot.with_timing(stats.cooldown,input.current[1]),
+        None=>snapshot,
+    }
+}
 /// Classification is based on the verified Tracker outcome, not raw text alone.
 /// A recognized refusal may still leave Tracker stale.
 pub fn classify(command:Command,parsed:ResultCode,outcome:&str)->Option<(Command,ResultCode)>{
@@ -74,9 +81,9 @@ pub fn classify(command:Command,parsed:ResultCode,outcome:&str)->Option<(Command
         "empty; unchanged"=>ResultCode::Empty,
         "shop observed; not imported"=>ResultCode::Shop,
         "waiting for fresh stats"=>ResultCode::Unverified,
-        "self target refused; refresh stats" if command==Command::Throw=>ResultCode::SelfTarget,
-        // Known bot refusal is a rejection, never a miss.
-        "bot target refused; refresh stats" if command==Command::Throw=>ResultCode::Rejected,
+        "self target; unchanged" if command==Command::Throw=>ResultCode::SelfTarget,
+        "immune target; unchanged" if command==Command::Throw=>ResultCode::Rejected,
+        "inventory full; unchanged" if command==Command::Collect=>ResultCode::Rejected,
         _=>ResultCode::Rejected,
     };
     Some((command,result))
@@ -85,6 +92,18 @@ pub fn classify(command:Command,parsed:ResultCode,outcome:&str)->Option<(Command
 mod tests{
     use super::*;
     fn started()->Session{let mut s=Session::default();s.start(1,"key".into(),Snapshot::EMPTY);s}
+    #[test]fn timing_requires_matching_quote(){
+        use crate::{core::Stats,economy::Shop};
+        let s=Stats{balls:12,capacity:20,coins:424,hits:7,misses:1,times_hit:0,collected:20,chance:74,cooldown:18,upgrades:[(5,10),(5,5),(6,10),(3,5)]};
+        let snapshot=Snapshot::new(false,Some((12,20,424)),[1,0,0,0]);
+        let mut q=Shop{coins:351,levels:s.upgrades,current:[20,6,74,18],offers:vec![]};
+        assert_eq!(attach_timing(snapshot,&s,None).timing,None);
+        assert_eq!(attach_timing(snapshot,&s,Some(&q)).timing,Some((18,6)));
+        q.levels[1]=(4,5);
+        assert_eq!(attach_timing(snapshot,&s,Some(&q)).timing,None);
+        q.levels=s.upgrades;
+        assert_eq!(attach_timing(Snapshot::EMPTY,&s,Some(&q)).timing,None);
+    }
     #[test]fn ordered_start_event_stop(){
         let mut s=started();let f=s.pop().unwrap();assert_eq!(f.kind,Kind::Start);
         s.acknowledged(f,10);assert_eq!(s.phase,Phase::Active);
@@ -113,8 +132,8 @@ mod tests{
         assert_eq!(classify(Command::Throw,ResultCode::Hit,"waiting for fresh stats"),Some((Command::Throw,ResultCode::Unverified)));
         assert_eq!(classify(Command::Throw,ResultCode::Hit,"throw inventory or reward mismatch"),Some((Command::Throw,ResultCode::Rejected)));
         assert_eq!(classify(Command::Throw,ResultCode::Miss,"event accepted"),Some((Command::Throw,ResultCode::Miss)));
-        assert_eq!(classify(Command::Throw,ResultCode::None,"self target refused; refresh stats"),Some((Command::Throw,ResultCode::SelfTarget)));
-        assert_eq!(classify(Command::Throw,ResultCode::None,"bot target refused; refresh stats"),Some((Command::Throw,ResultCode::Rejected)));
+        assert_eq!(classify(Command::Throw,ResultCode::None,"self target; unchanged"),Some((Command::Throw,ResultCode::SelfTarget)));
+        assert_eq!(classify(Command::Throw,ResultCode::None,"immune target; unchanged"),Some((Command::Throw,ResultCode::Rejected)));
         assert_eq!(classify(Command::Collect,ResultCode::Collected,"duplicate"),Some((Command::Collect,ResultCode::Duplicate)));
         assert_eq!(classify(Command::Collect,ResultCode::Collected,"ignored old response"),None);
     }

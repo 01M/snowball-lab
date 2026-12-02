@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.1-dev.4.auto.10.
+//! Snowball Bot observation; local archive 2.1.1-dev.5.auto.11.
 mod core;
 mod archive;
 mod board;
@@ -284,7 +284,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.1-dev.4.auto.10: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.1-dev.5.auto.11: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -370,7 +370,7 @@ fn persist(me:u64,message:u64,time:u64){
         match storage::set(&key,&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
             Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.1-dev.4.auto.10: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.1-dev.5.auto.11: storage error: {e:?}"));}
         }
     });
 }
@@ -551,7 +551,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.1-dev.4.auto.10: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.1-dev.5.auto.11: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -659,9 +659,10 @@ fn observe(tag:Hook,payload:&Payload)->Option<(bridge_protocol::Command,bridge_p
             .filter(|cost|*cost>0).and_then(|cost|u8::try_from(p.index).ok().map(|index|journal::Event::Purchase{index,cost}))
     }else{journal::Event::from_response(&result,&command)};
     let is_purchase=matches!(&result,Response::Purchase(_));
+    let needs_quote=is_purchase||matches!(&result,Response::InsufficientCoins{..});
     let quote=if let Response::ShopQuote(s)=&result{Some(s.clone())}else{None};
     let outcome=TRACKER.with_borrow_mut(|t|{
-        if is_purchase{SHOP.with_borrow(|q|t.apply_with_shop(message,key,result,q.as_ref()))}
+        if needs_quote{SHOP.with_borrow(|q|t.apply_with_shop(message,key,result,q.as_ref()))}
         else{t.apply(message,key,result)}
     });
     if is_purchase&&outcome=="event accepted"{
@@ -693,7 +694,7 @@ fn observe(tag:Hook,payload:&Payload)->Option<(bridge_protocol::Command,bridge_p
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.1-dev.4.auto.10: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.1-dev.5.auto.11: {command}: {outcome}"));}
     bridge::classify(bridge_protocol::Command::from_name(&command),parsed,outcome)
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
@@ -1309,7 +1310,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.1.1-dev.4.auto.10",&sunbird_version(),statuses);
+    let data=report.render("2.1.1-dev.5.auto.11",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1780,7 +1781,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.1-dev.4.auto.10", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.1-dev.5.auto.11", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1976,11 +1977,10 @@ fn bridge_snapshot()->bridge_protocol::Snapshot{
         let snapshot=bridge_protocol::Snapshot::new(t.stale.is_some(),
             t.state.as_ref().map(|s|(s.balls,s.capacity,s.coins)),
             [t.accepted,t.rejected,t.cooldowns,t.duplicates]);
-        // Documented shovel levels I–IV add one snowball per level.
-        // Lv V is not verified: use a conservative full-capacity refill threshold.
+        // Quote must match the verified state, including all upgrade levels.
+        // Missing quote is unknown timing, never a capacity-based substitute.
         if let Some(s)=t.state.as_ref(){
-            let batch=if s.upgrades[1].0<=4{s.upgrades[1].0+1}else{s.capacity};
-            snapshot.with_timing(s.cooldown,batch)
+            SHOP.with_borrow(|q|bridge::attach_timing(snapshot,s,q.as_ref()))
         }else{snapshot}
     })
 }
@@ -2091,8 +2091,8 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway, http],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.1-dev.4.auto.10",
-    version: "2.1.1-dev.4.auto.10",
+    description: "Snowball Lab observer and offline economy; 2.1.1-dev.5.auto.11",
+    version: "2.1.1-dev.5.auto.11",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
@@ -2104,7 +2104,7 @@ impl Plugin for Preview {
         }]);
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.1-dev.4.auto.10".to_owned(),
+            label: "Snowball Lab 2.1.1-dev.5.auto.11".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -2118,7 +2118,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.1-dev.4.auto.10: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.1-dev.5.auto.11: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn deferred(tag:Hook,_id:u64){
@@ -2278,7 +2278,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.1-dev.4.auto.10: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.1-dev.5.auto.11: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

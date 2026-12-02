@@ -8,7 +8,7 @@ Add-Type -AssemblyName System.Drawing
 $exe = Join-Path $PSScriptRoot 'snowball-companion.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Place launcher.ps1 next to snowball-companion.exe.' }
 $form = [Windows.Forms.Form]::new()
-$form.Text = 'Snowball Companion 0.10.0'
+$form.Text = 'Snowball Companion 0.10.1'
 $form.ClientSize = [Drawing.Size]::new(850, 720)
 $form.MinimumSize = [Drawing.Size]::new(870, 760)
 $form.StartPosition = 'CenterScreen'
@@ -79,20 +79,23 @@ function Read-GpuiBytes($value,[string]$name){
     if($value -is [byte[]]){return ,([byte[]]$value.Clone())}
     throw "Unsupported clipboard format: $name"
 }
-function Get-ThrowTemplate {
-    $data=[Windows.Forms.Clipboard]::GetDataObject()
-    if($null -eq $data){throw 'Clipboard is empty.'}
-    $text=$data.GetData('UnicodeText',$false)
+function Validate-ThrowTemplate($text,[byte[]]$hash,[byte[]]$meta){
     if($text -isnot [string] -or $text -cnotmatch '^/throw target:@[^<>@\p{Cc}]{1,200}\z'){throw 'Copy a complete /throw command from Phoenix first.'}
     if($text.Trim() -cne $text){throw 'Unexpected whitespace in copied command.'}
-    [byte[]]$hash=Read-GpuiBytes ($data.GetData('GPUI internal text hash',$false)) 'hash'
-    [byte[]]$meta=Read-GpuiBytes ($data.GetData('GPUI internal metadata',$false)) 'metadata'
     if($hash.Length -ne 8 -or $meta.Length -gt 1024 -or ($meta.Length % 2) -ne 0){throw 'Unexpected GPUI format size.'}
     $decoded=[Text.Encoding]::Unicode.GetString($meta).TrimEnd([char]0)
     if($decoded -cnotmatch '^mana-rich-text:/throw target:<@([0-9]{17,20})>\z'){throw 'Unexpected GPUI mention metadata.'}
     [uint64]$id=0
     if(-not [uint64]::TryParse($Matches[1],[ref]$id) -or $id -eq 0){throw 'Invalid mention ID.'}
     return [pscustomobject]@{Text=$text;Hash=$hash;Meta=$meta;Decoded=$decoded;Id=$id}
+}
+function Get-ThrowTemplate {
+    $data=[Windows.Forms.Clipboard]::GetDataObject()
+    if($null -eq $data){throw 'Clipboard is empty.'}
+    $text=$data.GetData('UnicodeText',$false)
+    [byte[]]$hash=Read-GpuiBytes ($data.GetData('GPUI internal text hash',$false)) 'hash'
+    [byte[]]$meta=Read-GpuiBytes ($data.GetData('GPUI internal metadata',$false)) 'metadata'
+    Validate-ThrowTemplate $text $hash $meta
 }
 function Stage-ThrowTemplate($t){
     $data=[Windows.Forms.DataObject]::new()
@@ -123,6 +126,8 @@ function New-Button([string]$text) {
 $import=New-Button 'Import throw'
 $stage=New-Button 'Stage template'
 $remove=New-Button 'Remove'
+$saveTemplates=New-Button 'Save templates'
+$loadTemplates=New-Button 'Load templates'
 $copy=New-Button 'Copy key'
 $new=New-Button 'New key'
 $start=New-Button 'Start'
@@ -154,6 +159,9 @@ function Set-Running([bool]$running) {
     $templates.Enabled=(-not $running -and $mode.SelectedIndex -gt 0)
     $import.Enabled=-not $running
     $remove.Enabled=-not $running
+    $saveTemplates.Enabled=-not $running
+    $loadTemplates.Enabled=-not $running
+    $copy.Enabled=$true
     $stage.Enabled=($running -and $templates.SelectedIndex -gt 0 -and $mode.SelectedIndex -gt 0)
     foreach($c in @($plan,$own,$target,$consent)){ $c.Enabled=(-not $running -and $mode.SelectedIndex -gt 0) }
     $gap.Enabled=(-not $running -and $mode.SelectedIndex -eq 1)
@@ -184,11 +192,58 @@ $remove.Add_Click({
         Append-Log 'Removed template.'
     }
 })
+$saveTemplates.Add_Click({
+    try{
+        if($script:templateList.Count -eq 0){throw 'No templates to save.'}
+        $dialog=[Windows.Forms.SaveFileDialog]::new()
+        try{
+            $dialog.Filter='Snowball template JSON (*.json)|*.json'
+            $dialog.FileName='snowball-templates.json'
+            $dialog.OverwritePrompt=$true
+            if($dialog.ShowDialog() -ne [Windows.Forms.DialogResult]::OK){return}
+            $entries=@(foreach($t in $script:templateList){
+                [ordered]@{text=$t.Text;hash=[Convert]::ToHexString($t.Hash);metadata=[Convert]::ToBase64String($t.Meta)}
+            })
+            $json=[ordered]@{version=1;templates=$entries}|ConvertTo-Json -Depth 4
+            [IO.File]::WriteAllText($dialog.FileName,$json,[Text.UTF8Encoding]::new($false))
+            Append-Log 'Templates saved locally. File contains participant IDs; do not share.'
+        }finally{$dialog.Dispose()}
+    }catch{Append-Log $_.Exception.Message}
+})
+$loadTemplates.Add_Click({
+    try{
+        $dialog=[Windows.Forms.OpenFileDialog]::new()
+        try{
+            $dialog.Filter='Snowball template JSON (*.json)|*.json'
+            if($dialog.ShowDialog() -ne [Windows.Forms.DialogResult]::OK){return}
+            if((Get-Item -LiteralPath $dialog.FileName).Length -gt 65536){throw 'Template file too large.'}
+            $doc=Get-Content -Raw -LiteralPath $dialog.FileName|ConvertFrom-Json
+            if($doc.version -ne 1 -or $doc.templates -isnot [array] -or $doc.templates.Count -lt 1 -or $doc.templates.Count -gt 16){throw 'Invalid template file format.'}
+            $parsed=[Collections.Generic.List[object]]::new()
+            foreach($item in $doc.templates){
+                if($item.hash -isnot [string] -or $item.hash -cnotmatch '^[0-9A-Fa-f]{16}\z' -or
+                   $item.metadata -isnot [string] -or $item.metadata.Length -gt 2048){throw 'Invalid template encoding.'}
+                $t=Validate-ThrowTemplate $item.text ([Convert]::FromHexString($item.hash)) ([Convert]::FromBase64String($item.metadata))
+                if(@($parsed|Where-Object Id -eq $t.Id).Count -gt 0){throw 'Duplicate participant in template file.'}
+                $parsed.Add($t)
+            }
+            $pending=@($parsed|Where-Object {$id=$_.Id; @($script:templateList|Where-Object Id -eq $id).Count -eq 0})
+            if($script:templateList.Count+$pending.Count -gt 16){throw 'Combined template limit: 16.'}
+            foreach($t in $pending){
+                $script:templateList.Add($t)
+                [void]$templates.Items.Add($t.Text)
+            }
+            if($pending.Count -gt 0){$templates.SelectedIndex=$templates.Items.Count-1}
+            Append-Log "Loaded $($pending.Count) new templates. Verify participant before starting."
+        }finally{$dialog.Dispose()}
+    }catch{Append-Log $_.Exception.Message}
+})
 $stage.Add_Click({
     try{
         if($null -eq $script:worker -or $script:worker.HasExited -or $templates.SelectedIndex -le 0){throw 'Start a template test first.'}
         Stage-ThrowTemplate $script:templateList[$templates.SelectedIndex-1]
         $stage.Enabled=$false
+        $copy.Enabled=$false
         Append-Log 'Template staged and verified. Do not copy anything else. Start diagnostic stream and manually run /stats.'
     }catch{Append-Log $_.Exception.Message}
 })
@@ -239,7 +294,7 @@ $start.Add_Click({
         Set-Running $true
         if($null -ne $selectedTemplate){
             if($mode.SelectedIndex -eq 2){
-                Append-Log 'Pairing key copied. Paste into Sunbird settings FIRST. Stage template, start diagnostic stream, run /stats and focus the empty composer. Bounded cycle sends verified commands automatically; stop by changing foreground or Stop.'
+                Append-Log 'Pairing key copied. Paste into Sunbird settings FIRST. Stage template, start diagnostic stream, run /stats; if asked, run /upgrade without arguments. Focus the empty composer. Bounded cycle sends verified commands automatically; stop by changing foreground or Stop.'
             }else{
                 Append-Log 'Pairing key copied. Paste into Sunbird settings FIRST. Then click Stage template here, start diagnostic stream, run /stats and focus the empty composer. Inspect pasted throw and press Enter manually.'
             }

@@ -527,17 +527,33 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     use crate::{plan,bridge_protocol::Kind};
     println!("LOCAL BOUNDED TEST {}: {} actions maximum. Authorized test environments only.",
         if cycle_steps.is_some(){"CYCLE"}else{"PLAN"},cycle_steps.unwrap_or(commands.len()));
-    println!("Start diagnostic stream in Snowball Lab, then close panel and manually run /stats. Do not send other commands during the plan.");
+    println!("Start diagnostic stream, then manually run /stats. If cycle setup requests a shop quote, run /upgrade without arguments before input begins.");
     let bridge=PlanBridge::start();
     let setup_deadline=Instant::now()+Duration::from_secs(120);
     let mut started=false;
+    let mut awaiting_shop=None;
     let mut baseline=loop{
         let remaining=setup_deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero(){return Err("setup timed out".into());}
         let (f,_)=bridge.rx.recv_timeout(remaining)?;
         if f.kind==Kind::Start{started=true;continue;}
         if !started||f.kind==Kind::End{return Err("diagnostic session ended or invalid start".into());}
-        if plan::fresh_stats(f){break f;}
+        if plan::fresh_stats(f){
+            if cycle_steps.is_none()||f.snapshot.timing.is_some(){break f;}
+            awaiting_shop=Some(f);
+            println!("Fresh stats received, but shovel effect unknown. Manually run /upgrade (shop, no purchase) now.");
+            continue;
+        }
+        if let Some(stats)=awaiting_shop{
+            use crate::bridge_protocol::{Command as WireCommand,ResultCode};
+            if f.kind!=Kind::Event||f.command!=WireCommand::Upgrade||f.result!=ResultCode::Shop
+                ||stats.seq.checked_add(1)!=Some(f.seq)||stats.snapshot.inventory!=f.snapshot.inventory
+                ||stats.snapshot.counters!=f.snapshot.counters||f.snapshot.timing.is_none(){
+                return Err("setup stopped: shop quote missing, invalid, or inventory changed; no input".into());
+            }
+            println!("Validated shop quote received.");
+            break f;
+        }
     };
     println!("Fresh stats observed. Focus the empty composer within 5 seconds.");
     thread::sleep(Duration::from_secs(5));

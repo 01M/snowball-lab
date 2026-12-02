@@ -239,3 +239,13 @@ checked twice before the guarded Enter request and each resulting event
 must match the Tracker delta. Stop on focus loss, unexpected event, stale
 inventory, cooldown refusal, altered clipboard, or the 180-second limit.
 The explicit plan mode retains manual Enter for clipboard throws.
+
+### Companion 0.10.1 — verified refill threshold
+The matching 2.1.1-dev.5.auto.11 WASM keeps protocol v3 but sends timing
+only from a shop quote validated against current stats. After /stats,
+if setup requests a quote, manually run /upgrade without arguments
+(no purchase). The cycle starts only after the observed shop frame
+has unchanged inventory/counters and valid timing. No guessed batch.
+Save templates and Load templates are explicit local JSON file actions.
+The file contains original GPUI bytes and participant IDs; keep private.
+No automatic clipboard restoration, unbounded cycle, or new permissions.
