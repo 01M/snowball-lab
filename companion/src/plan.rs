@@ -10,18 +10,35 @@ pub fn parse(input:&str)->Result<Vec<Command>, &'static str>{
 pub fn ready(frame:Frame,command:Command)->bool{
     if frame.kind==Kind::End||frame.snapshot.status!=Status::Observed{return false;}
     match frame.snapshot.inventory{
-        Some((b,c,_))=>match command{Command::Collect=>b<c,Command::Throw=>b>0},
+        Some((b,c,_))=>match command{Command::Collect=>b<c,Command::Throw=>b>0,Command::Stats|Command::Shop=>false},
         None=>false,
     }
 }
 pub fn fresh_stats(frame:Frame)->bool{
     frame.kind==Kind::Event&&frame.command==WireCommand::Stats&&frame.result==ResultCode::Stats&&frame.snapshot.status==Status::Observed&&frame.snapshot.inventory.is_some()
 }
+// Setup requests are read-only and separate from gameplay progress.
+pub fn verify_setup(before:Frame,after:Frame,command:Command)->Result<(),&'static str>{
+    if before.seq.checked_add(1)!=Some(after.seq)||!after.valid()||
+        after.kind!=Kind::Event||after.snapshot.status!=Status::Observed{
+        return Err("setup sequence or observation invalid");
+    }
+    let [a,r,c,d]=before.snapshot.counters;
+    if [r,c,d]!=after.snapshot.counters[1..]{return Err("setup refusal, cooldown or duplicate");}
+    match command{
+        Command::Stats if fresh_stats(after)&&a.checked_add(1)==Some(after.snapshot.counters[0])=>Ok(()),
+        Command::Shop if fresh_stats(before)&&after.command==WireCommand::Upgrade&&after.result==ResultCode::Shop
+            &&before.snapshot.inventory==after.snapshot.inventory&&before.snapshot.counters==after.snapshot.counters
+            &&after.snapshot.timing.is_some()=>Ok(()),
+        _=>Err("setup query response did not match; no retry"),
+    }
+}
 pub fn verify(before:Frame,after:Frame,command:Command)->Result<(),&'static str>{
     if before.seq.checked_add(1)!=Some(after.seq)||after.kind!=Kind::Event||after.snapshot.status!=Status::Observed{
         return Err("unexpected sequence, frame type, or stale state");
     }
-    let wire=match command{Command::Collect=>WireCommand::Collect,Command::Throw=>WireCommand::Throw};
+    let wire=match command{Command::Collect=>WireCommand::Collect,Command::Throw=>WireCommand::Throw,
+        Command::Stats|Command::Shop=>return Err("setup query is not a gameplay step")};
     if after.command!=wire{return Err("different command observed");}
     let Some((b,c,m))=before.snapshot.inventory else{return Err("missing baseline");};
     let Some((nb,nc,nm))=after.snapshot.inventory else{return Err("missing inventory");};
@@ -74,6 +91,26 @@ mod tests{
     fn frame(seq:u64,b:u32,m:u32,command:WireCommand,result:ResultCode)->Frame{
         Frame{seq,kind:Kind::Event,snapshot:Snapshot::new(false,Some((b,20,m)),[seq as u32,0,0,0]),command,result}
     }
+    #[test]fn setup_queries_validate_without_purchase(){
+        let start=Frame{seq:1,kind:Kind::Start,snapshot:Snapshot::new(false,None,[1,0,0,0]),command:WireCommand::None,result:ResultCode::None};
+        let stats=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
+        assert!(verify_setup(start,stats,Command::Stats).is_ok());
+        let mut shop=frame(3,18,424,WireCommand::Upgrade,ResultCode::Shop);
+        shop.snapshot=Snapshot::new(false,Some((18,20,424)),stats.snapshot.counters).with_timing(18,6);
+        assert!(verify_setup(stats,shop,Command::Shop).is_ok());
+        let mut bad=shop;bad.result=ResultCode::Purchase;
+        assert!(verify_setup(stats,bad,Command::Shop).is_err());
+        bad=shop;bad.snapshot.inventory=Some((18,20,423));
+        assert!(verify_setup(stats,bad,Command::Shop).is_err());
+        bad=shop;bad.snapshot.timing=None;
+        assert!(verify_setup(stats,bad,Command::Shop).is_err());
+        bad=shop;bad.seq+=1;
+        assert!(verify_setup(stats,bad,Command::Shop).is_err());
+        bad=stats;bad.snapshot.counters[0]=1;
+        assert!(verify_setup(start,bad,Command::Stats).is_err());
+        assert!(parse("stats").is_err()&&parse("upgrade").is_err());
+        assert!(!ready(stats,Command::Stats));
+    }
     #[test]fn bounded_plan(){
         assert_eq!(parse("collect,throw").unwrap(),vec![Command::Collect,Command::Throw]);
         for s in ["","throw,","/collect","collect,upgrade","throw,throw,throw,throw,throw,throw,throw,throw,throw"]{assert!(parse(s).is_err());}
@@ -115,7 +152,7 @@ mod tests{
             let now=t+std::time::Duration::from_secs(second);
             let (balls,capacity,_)=before.snapshot.inventory.unwrap();
             assert_eq!(scheduler.next(now,balls,capacity),Some(command));
-            let wire=match command{Command::Collect=>WireCommand::Collect,Command::Throw=>WireCommand::Throw};
+            let wire=match command{Command::Collect=>WireCommand::Collect,Command::Throw=>WireCommand::Throw,_=>unreachable!()};
             let mut after=frame(before.seq+1,b,m,wire,result);
             after.snapshot=after.snapshot.with_timing(18,6);
             let decoded=Frame::parse(after.encode().as_bytes()).unwrap();

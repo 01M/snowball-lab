@@ -150,8 +150,8 @@ impl Preparation {
             Phase::AwaitDraft => {
                 if self.command.draft_observed(&s.value) && no_slash_menu {
                     match self.command {
-                        Command::Collect => {
-                            if !s.focused { return Outcome::Wait; }
+                        Command::Collect | Command::Stats | Command::Shop => {
+                            if !s.focused || !s.argument_lists.is_empty() { return Outcome::Wait; }
                             self.ready(s, Outcome::CollectDraftObserved)
                         }
                         Command::Throw => {
@@ -458,6 +458,21 @@ mod tests {
         assert_eq!(p.observe(&s, "test"), Outcome::Inactive);
     }
 
+    #[test]
+    fn setup_queries_require_exact_argument_free_draft(){
+        for (command,draft) in [(Command::Stats,"/stats "),(Command::Shop,"/upgrade ")] {
+            let mut p=accepted_send(command);
+            assert_eq!(p.observe(&sample(draft),"test"),Outcome::SubmissionReady);
+            assert_eq!(p.observe(&sample(draft),"test"),Outcome::Act(Action::Submit));
+            p.action_result(Action::Submit,true);
+            assert_eq!(p.observe(&sample(""),"test"),Outcome::DraftClearedAfterSubmit);
+        }
+        let mut p=accepted_send(Command::Shop);
+        assert!(matches!(p.observe(&sample("/upgrade item:"),"test"),Outcome::Stop(_)));
+        let mut p=accepted_send(Command::Shop);
+        assert_eq!(p.observe(&sample("/upgrade "),"test"),Outcome::SubmissionReady);
+        assert!(matches!(p.observe(&sample("/upgrade item:Shovel"),"test"),Outcome::Stop(_)));
+    }
     #[test]
     fn default_preparation_cannot_submit() {
         let mut p = accepted(Command::Collect);

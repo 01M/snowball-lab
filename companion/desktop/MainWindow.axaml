@@ -92,7 +92,7 @@
         <Button Content="Save settings" Click="SaveSettings" HorizontalAlignment="Left"/>
        </StackPanel>
       </Border>
-      <Border Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="section" Text="Before you start"/><TextBlock Text="{Binding WorkerStatus}" Classes="muted" TextWrapping="Wrap"/><TextBlock Text="Use Connection to pair the plugin once. Start the receiver, then start the diagnostic stream in Sunbird and request /stats." TextWrapping="Wrap"/></StackPanel></Border>
+      <Border Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="section" Text="Before you start"/><TextBlock Text="{Binding WorkerStatus}" Classes="muted" TextWrapping="Wrap"/><TextBlock Text="Pair once in Connection. Start the receiver and Sunbird diagnostic stream. In test mode, focus the configured empty composer; setup queries run once. In diagnostic mode, request /stats manually." TextWrapping="Wrap"/></StackPanel></Border>
      </StackPanel>
     </Grid>
     </ScrollViewer>

@@ -259,7 +259,7 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
             }
             Probe::Submit(command) => {
                 let shape_ok = match command {
-                    Command::Collect => expected_draft == "/collect ",
+                    Command::Collect | Command::Stats | Command::Shop => command.draft_observed(expected_draft),
                     Command::Throw => expected_draft.strip_prefix("/throw target:@")
                         .is_some_and(|t| !t.trim().is_empty() && !t.contains(['\r', '\n'])),
                 };
@@ -544,39 +544,101 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
         thread::sleep(Duration::from_millis(250));
     }
 }
-fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>,cycle_steps:Option<usize>)->std::result::Result<(),Box<dyn std::error::Error>>{
+// Bounded startup query: reuse the existing guarded preparation machine.
+// A matching Tracker result and cleared composer are both required.
+fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
+    bridge:&PlanBridge,before:crate::bridge_protocol::Frame,command:Command,deadline:Instant)
+    ->std::result::Result<crate::bridge_protocol::Frame,Box<dyn std::error::Error>>{
+    if !matches!(command,Command::Stats|Command::Shop){return Err("invalid setup query".into());}
+    println!("Setup query: {}",command.text());
+    let mut p=Preparation::with_send_once(command,true);
+    let mut phase_start=Instant::now();
+    let mut submitted_at=None;
+    let mut observed=None;
+    loop{
+        if Instant::now()>=deadline||phase_start.elapsed()>Duration::from_secs(8){
+            return Err(format!("setup query {} timeout in {:?}; no retry",command.text(),p.phase).into());
+        }
+        if unsafe{GetForegroundWindow()}!=hwnd{return Err("setup query foreground changed".into());}
+        if let Some((frame,received))=bridge.poll()?{
+            let sent=submitted_at.ok_or("Tracker changed before setup query submission")?;
+            if received<sent||observed.is_some(){return Err("unexpected setup response; no retry".into());}
+            crate::plan::verify_setup(before,frame,command)?;
+            observed=Some(frame);
+        }
+        let root=unsafe{automation.ElementFromHandle(hwnd)?};
+        let s=snapshot(automation,&root,true)?.ok_or("setup query snapshot unavailable")?;
+        if unsafe{GetForegroundWindow()}!=hwnd||s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){
+            return Err("setup query composer changed or inconsistent".into());
+        }
+        if p.phase==Phase::Finished{
+            if setup_readiness(&s,label)!=SetupReadiness::Ready{return Err("setup query composer no longer ready".into());}
+            if let Some(frame)=observed{return Ok(frame);}
+        }else{
+            // Any argument-shaped shop draft is rejected; never select an upgrade.
+            if command==Command::Shop&&s.value.starts_with("/upgrade ")&&!command.draft_observed(&s.value){
+                return Err("shop draft contains arguments; no purchase input".into());
+            }
+            let old=p.phase;
+            let mut outcome=p.observe(&s,label);
+            if let Outcome::Act(action)=outcome{
+                if bridge.poll()?.is_some(){return Err("Tracker changed before setup UI action".into());}
+                let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
+                if action==Action::Submit{submitted_at=Some(Instant::now());}
+                let accepted=control_probe(automation,hwnd,label,probe,&s.value)?;
+                outcome=p.action_result(action,accepted);
+            }
+            if old!=p.phase{phase_start=Instant::now();println!("phase: setup {} {:?}",command.text(),p.phase);}
+            if let Outcome::Stop(reason)=outcome{return Err(format!("setup query stopped: {reason}").into());}
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+}
+fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>,cycle_steps:Option<usize>,auto_setup:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
     use crate::{plan,bridge_protocol::Kind};
     println!("LOCAL BOUNDED TEST {}: {} actions maximum. Authorized test environments only.",
         if cycle_steps.is_some(){"CYCLE"}else{"PLAN"},cycle_steps.unwrap_or(commands.len()));
-    println!("Start diagnostic stream, then manually run /stats. If cycle setup requests a shop quote, run /upgrade without arguments before input begins.");
+    if auto_setup{
+        println!("Start plugin diagnostic stream, close its panel, then focus the authorized empty composer. Setup queries are read-only.");
+    }else{
+        println!("Start diagnostic stream, then manually run /stats. If cycle setup requests a shop quote, run /upgrade without arguments before input begins.");
+    }
     let bridge=PlanBridge::start();
-    let setup_deadline=Instant::now()+Duration::from_secs(120);
-    let mut started=false;
-    let mut awaiting_shop=None;
-    let mut baseline=loop{
-        let remaining=setup_deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero(){return Err("setup timed out".into());}
-        let (f,_)=bridge.rx.recv_timeout(remaining)?;
-        if f.kind==Kind::Start{started=true;continue;}
-        if !started||f.kind==Kind::End{return Err("diagnostic session ended or invalid start".into());}
-        if plan::fresh_stats(f){
-            if cycle_steps.is_none()||f.snapshot.timing.is_some(){break f;}
-            awaiting_shop=Some(f);
-            println!("Fresh stats received, but shovel effect unknown. Manually run /upgrade (shop, no purchase) now.");
-            continue;
-        }
-        if let Some(stats)=awaiting_shop{
-            use crate::bridge_protocol::{Command as WireCommand,ResultCode};
-            if f.kind!=Kind::Event||f.command!=WireCommand::Upgrade||f.result!=ResultCode::Shop
-                ||stats.seq.checked_add(1)!=Some(f.seq)||stats.snapshot.inventory!=f.snapshot.inventory
-                ||stats.snapshot.counters!=f.snapshot.counters||f.snapshot.timing.is_none(){
-                return Err("setup stopped: shop quote missing, invalid, or inventory changed; no input".into());
+    let mut baseline=if auto_setup{
+        let (baseline,_)=bridge.rx.recv_timeout(Duration::from_secs(120))?;
+        if baseline.kind!=Kind::Start{return Err("setup requires a fresh bridge start".into());}
+        println!("Bridge start observed. Return to the authorized test channel and focus its empty composer.");
+        baseline
+    }else{
+        let setup_deadline=Instant::now()+Duration::from_secs(120);
+        let mut started=false;
+        let mut awaiting_shop=None;
+        let baseline=loop{
+            let remaining=setup_deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero(){return Err("setup timed out".into());}
+            let (f,_)=bridge.rx.recv_timeout(remaining)?;
+            if f.kind==Kind::Start{started=true;continue;}
+            if !started||f.kind==Kind::End{return Err("diagnostic session ended or invalid start".into());}
+            if plan::fresh_stats(f){
+                if cycle_steps.is_none()||f.snapshot.timing.is_some(){break f;}
+                awaiting_shop=Some(f);
+                println!("Fresh stats received, but shovel effect unknown. Manually run /upgrade (shop, no purchase) now.");
+                continue;
             }
-            println!("Validated shop quote received.");
-            break f;
-        }
+            if let Some(stats)=awaiting_shop{
+                use crate::bridge_protocol::{Command as WireCommand,ResultCode};
+                if f.kind!=Kind::Event||f.command!=WireCommand::Upgrade||f.result!=ResultCode::Shop
+                    ||stats.seq.checked_add(1)!=Some(f.seq)||stats.snapshot.inventory!=f.snapshot.inventory
+                    ||stats.snapshot.counters!=f.snapshot.counters||f.snapshot.timing.is_none(){
+                    return Err("setup stopped: shop quote missing, invalid, or inventory changed; no input".into());
+                }
+                println!("Validated shop quote received.");
+                break f;
+            }
+        };
+        println!("Fresh stats observed. Return to the authorized test channel and focus its empty composer.");
+        baseline
     };
-    println!("Fresh stats observed. Return to the authorized test channel and focus its empty composer.");
     // Preserve the initial user handoff. Do not select or activate windows.
     thread::sleep(Duration::from_secs(5));
     if bridge.poll()?.is_some(){return Err("unexpected Tracker update during setup".into());}
@@ -621,7 +683,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             SetupReadiness::Ready=>stable=true,
             SetupReadiness::Wait=>{
                 stable=false;
-                if !prompted{println!("Fresh stats observed. Waiting for you to focus the same empty composer.");prompted=true;}
+                if !prompted{println!("Waiting for you to focus the same empty composer.");prompted=true;}
             }
         }
         thread::sleep(Duration::from_millis(250));
@@ -632,6 +694,17 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     let label=bound_label.as_str();
     if bridge.poll()?.is_some(){return Err("Tracker changed after readiness; no input".into());}
     println!("Bound composer: {label}");
+    // Only the two fixed, argument-free setup queries are possible here.
+    // They never count as gameplay steps or accept purchase arguments.
+    if auto_setup{
+        let query_deadline=Instant::now()+Duration::from_secs(60);
+        baseline=run_setup_query(&automation,hwnd,label,&bridge,baseline,Command::Stats,query_deadline)?;
+        println!("Fresh stats observed.");
+        if cycle_steps.is_some()&&baseline.snapshot.timing.is_none(){
+            baseline=run_setup_query(&automation,hwnd,label,&bridge,baseline,Command::Shop,query_deadline)?;
+            println!("Validated shop quote received.");
+        }
+    }
     let deadline=Instant::now()+Duration::from_secs(180);
     let total=cycle_steps.unwrap_or(commands.len());
     let mut scheduler=if cycle_steps.is_some(){
@@ -780,6 +853,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut dynamic_target=false;
     let mut use_template=false;
     let mut cycle_steps=None;
+    let mut auto_setup=false;
     let mut own=String::new();let mut target=String::new();let mut gap=5u64;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -794,6 +868,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 plan_commands=Some(crate::plan::parse(&args.next().ok_or("missing plan")?)?);
             }
             "--allow-submit" => allow_submit=true,
+            "--auto-setup" => auto_setup=true,
             "--capture-composer" => capture_composer=true,
             "--confirm-target" => confirm_target=true,
             "--dynamic-test-target" => dynamic_target=true,
@@ -825,7 +900,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
             "--help" | "-h" => {
                 println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--inspect-member-metadata] [--focus-test|--prepare throw|collect --test-composer LABEL] [--send-once]");
-                println!("Explicit test plan: --run-plan collect,throw --allow-submit (--capture-composer | --test-composer LABEL) --self-display OWN --target-display TARGET [--confirm-target | --clipboard-template] [--gap-seconds 1..60] [--cycle-steps 1..16]");
+                println!("Explicit test plan: --run-plan collect,throw --allow-submit (--capture-composer | --test-composer LABEL) --self-display OWN --target-display TARGET [--confirm-target | --clipboard-template] [--gap-seconds 1..60] [--cycle-steps 1..16] [--auto-setup (requires exact test composer label)]");
                 return Ok(());
             }
             _ => return Err(format!("unknown argument: {arg}").into()),
@@ -836,6 +911,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         if !allow_submit||send_once||prepare.is_some()||focus_test{return Err("plan requires --allow-submit and cannot be combined with preparation modes".into());}
         let label=test_composer.as_deref().filter(|s|!s.trim().is_empty());
         if capture_composer==label.is_some(){return Err("choose --capture-composer or an exact --test-composer label".into());}
+        if auto_setup&&label.is_none(){return Err("automatic setup requires an exact --test-composer label".into());}
         if dynamic_target{return Err("dynamic target submission disabled: UIA does not verify human account status".into());}
         if dynamic_target&&(!confirm_target||!target.trim().is_empty()){
             return Err("--dynamic-test-target requires --confirm-target and no fixed target".into());
@@ -854,9 +930,9 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             let copied=t.text.strip_prefix("/throw target:@").unwrap_or("");
             if crate::plan::clean_label(copied)==crate::plan::clean_label(&own){return Err("copied target matches self label".into());}
         }
-        return run_plan(commands,label,&own,&target,gap,confirm_target,dynamic_target,template.as_ref(),cycle_steps);
+        return run_plan(commands,label,&own,&target,gap,confirm_target,dynamic_target,template.as_ref(),cycle_steps,auto_setup);
     }
-    if allow_submit||capture_composer||confirm_target||dynamic_target||use_template||cycle_steps.is_some(){return Err("plan flags require --run-plan".into());}
+    if allow_submit||capture_composer||confirm_target||dynamic_target||use_template||cycle_steps.is_some()||auto_setup{return Err("plan flags require --run-plan".into());}
     if send_once && prepare.is_none() { return Err("--send-once requires --prepare throw or collect".into()); }
     if focus_test && prepare.is_some() { return Err("choose one control test".into()); }
     if (focus_test || prepare.is_some()) && test_composer.as_ref().map_or(true, |s| s.trim().is_empty()) {

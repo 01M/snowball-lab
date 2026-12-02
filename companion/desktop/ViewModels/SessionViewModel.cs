@@ -299,7 +299,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                 lease = TemplateClipboard.Lease.Stage(template);
                 Report("Template staged. Do not copy other content during the session.");
             }
-            Report(IsTest ? "Start plugin stream, run /stats; if asked, run /upgrade without arguments. Focus empty composer."
+            Report(IsTest ? "Start plugin stream, close its panel, then focus the authorized empty composer. Setup queries run once."
                 : "Start plugin diagnostic stream, then manually run /stats.");
             var exitCode = await worker.RunAsync(key, request);
             while (Drain()) { }
@@ -408,7 +408,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (int.TryParse(step.Groups[2].Value, out var total) && total > 0)
                 ProgressPercent = Math.Clamp(outcome.Confirmed * 100.0 / total, 0, 100);
         }
-        if (line.StartsWith("phase: ") || line.StartsWith("Fresh stats") || line.StartsWith("Validated shop") || line.StartsWith("Plan step") ||
+        if (line.StartsWith("Setup query:") || line.StartsWith("Bridge start observed") || line.StartsWith("phase: ") || line.StartsWith("Fresh stats") || line.StartsWith("Validated shop") || line.StartsWith("Plan step") ||
             line.StartsWith("Cycle waiting") || line.StartsWith("Cycle timing") || line.StartsWith("Step "))
             Activity = line;
         if (line.StartsWith("Rejected bridge request") || line.StartsWith("Error:")) Activity = line;

@@ -27,6 +27,7 @@ impl Scheduler{
         match command{
             Command::Collect=>self.next_collect=now+self.cooldown,
             Command::Throw=>self.next_throw=now+THROW_INTERVAL,
+            Command::Stats|Command::Shop=>{}, // Setup queries are outside the gameplay scheduler.
         }
     }
 }

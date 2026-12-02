@@ -72,19 +72,19 @@ impl Snapshot {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Command { Throw, Collect }
+pub enum Command { Throw, Collect, Stats, Shop }
 impl Command {
     pub fn parse(s: &str) -> Option<Self> {
         match s { "throw" => Some(Self::Throw), "collect" => Some(Self::Collect), _ => None }
     }
     pub fn text(self) -> &'static str {
-        match self { Self::Throw => "/throw", Self::Collect => "/collect" }
+        match self { Self::Throw => "/throw", Self::Collect => "/collect", Self::Stats => "/stats", Self::Shop => "/upgrade" }
     }
     pub fn matches(self, name: &str) -> bool {
         name.split_whitespace().next() == Some(self.text()) && name.ends_with(" Snowball Bot")
     }
     pub fn draft_observed(self, value: &str) -> bool {
-        match self { Self::Throw => value == "/throw target:", Self::Collect => value == "/collect " }
+        match self { Self::Throw => value == "/throw target:", Self::Collect => value == "/collect ", Self::Stats => value == "/stats ", Self::Shop => value == "/upgrade " }
     }
 }
 
@@ -153,6 +153,17 @@ mod tests {
         assert!(!Command::Throw.draft_observed("/throw"));
         assert!(!Command::Collect.draft_observed("/collect"));
         assert!(!Command::Throw.draft_observed("/throw target:@someone"));
+    }
+    #[test]
+    fn setup_commands_are_not_public_plan_commands(){
+        assert_eq!(Command::parse("stats"),None);
+        assert_eq!(Command::parse("upgrade"),None);
+        assert!(Command::Stats.draft_observed("/stats "));
+        assert!(Command::Shop.draft_observed("/upgrade "));
+        assert!(!Command::Shop.draft_observed("/upgrade item:"));
+        assert!(!Command::Shop.draft_observed("/upgrade item:Shovel"));
+        assert!(Command::Shop.matches("/upgrade View shop Snowball Bot"));
+        assert!(!Command::Shop.matches("/upgrade View shop Other Bot"));
     }
     #[test]
     fn recognizes_argument_shape_only() {

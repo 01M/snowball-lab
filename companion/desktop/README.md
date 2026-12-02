@@ -134,3 +134,16 @@ Partial keyboard batches now attempt only necessary key-up cleanup
 for adjacent pairs and the nested Ctrl+V sequence. The original action
 still fails and is never retried. Cleanup can also fail; it is not a
 guarantee that every key is released after external process termination.
+
+### Read-only test setup
+Avalonia test sessions pass --auto-setup with an explicit composer label.
+Legacy CLI/WPF manual setup is unchanged. Automatic test sessions wait for the user to start the plugin stream and
+focus the configured empty composer. The worker requests /stats once;
+a bounded cycle requests /upgrade once only if validated timing is
+missing. Only an exact argument-free draft is accepted, and only a
+matching stats/shop observation with consistent counters completes setup.
+Purchases, unexpected observations and unrecognized draft shapes stop
+the session. Queries are not counted as gameplay steps; the 16-step and
+180-second gameplay limits remain. Diagnostic stream mode is unchanged.
+Actual no-argument draft shapes for these queries have not yet been
+validated in Phoenix. No new permissions or Discord HTTP transport.

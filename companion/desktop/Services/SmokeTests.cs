@@ -176,7 +176,7 @@ internal static class SmokeTests
                 () => Task.CompletedTask).GetAwaiter().GetResult();
             if (recovered != RestoreResult.Busy || attempts != 3) return 48;
             var automaticTiming = SessionRequest.Create(2, "", "8", "Self", "Example", "unused", template, true, "Write to #fixture");
-            if (automaticTiming.Arguments.Contains("--gap-seconds") || automaticTiming.ExpectedSteps != 8) return 49;
+            if (automaticTiming.Arguments.Contains("--gap-seconds") || !automaticTiming.Arguments.Contains("--auto-setup") || automaticTiming.ExpectedSteps != 8) return 49;
             var explicitTiming = SessionRequest.Create(1, "collect", "", "", "", "7", null, true, "Write to #fixture");
             var gapIndex = Array.IndexOf(explicitTiming.Arguments, "--gap-seconds");
             if (gapIndex < 0 || explicitTiming.Arguments[gapIndex + 1] != "7") return 50;
