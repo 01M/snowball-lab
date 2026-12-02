@@ -93,3 +93,13 @@ if ($LASTEXITCODE -ne 0) { throw "Benchmark failed" }
 ```
 
 Synthetic fixtures fill all retained capacities. The harness asserts round-trip equality, reports encoded bytes and median/p95 per-operation native time, and compares cold simulation, unchanged cache and one changed interval. It does not measure WASM, host IPC, SVG rendering, disk durability or process memory. See [PERFORMANCE.md](PERFORMANCE.md) for controlled Phoenix checks. Dev.47 actual native measurements are recorded in the release checklist; repeat only when needed.
+
+## GitHub Actions and future releases
+
+CI builds on Windows using the existing pinned SDK/build script, Rust nightly and Binaryen 133 (archive SHA-256 verified). It runs native tests and produces the optimized component and checksum as a 14-day artifact. Source/build changes on main and PRs trigger CI; docs-only changes do not. Manual CI runs are available. No host smoke test is automated.
+
+For a new stable release, update the Cargo version, plugin manifest/UI version and public release notes on main; pass CI, then push a new matching vX.Y.Z tag on main. The release workflow checks tag ancestry and version, calls CI and creates a draft release with the exact artifact and checksum. It never replaces an existing release or automatically publishes a draft. Install the draft's binary in Phoenix and verify it before publishing manually as Latest. CI builds may differ byte-for-byte from prior local builds; do not substitute a different build after testing.
+
+Publishing a stable Latest release triggers distribution. It downloads the two actual release assets, verifies the checksum and GitHub asset digests, and updates only the WASM file on the existing distribution branch, using the previous blob SHA as a conflict guard. Older/non-Latest releases and prereleases do not replace the stable URL. If needed, manually dispatch Stable distribution from main; the run is a no-op when the identical blob is already installed. No rebuild or tag movement occurs. The distribution branch must already contain the WASM file. Publishing from another workflow using GITHUB_TOKEN does not reliably trigger another workflow; manual publication is intentional.
+
+The first workflow execution must be verified before relying on CI or future publishing. No change to the already published v2.1.0 binary, tag or distribution is required.

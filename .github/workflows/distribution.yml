@@ -1,0 +1,80 @@
+name: Stable distribution
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stable-distribution
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.event_name == 'workflow_dispatch' || (!github.event.release.prerelease && !github.event.release.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify latest stable release and synchronize exact artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          cd "$work"
+          gh api "repos/$REPO/releases/latest" > release.json
+          tag="$(jq -er '.tag_name' release.json)"
+          jq -e '.draft == false and .prerelease == false' release.json >/dev/null
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          if [[ -n "$EVENT_TAG" && "$EVENT_TAG" != "$tag" ]]; then
+            echo "Published release is not Latest; skipping distribution."
+            exit 0
+          fi
+          gh release download "$tag" --repo "$REPO" --pattern snowball-lab.wasm --pattern SHA256SUMS.txt
+          tr -d '\r' < SHA256SUMS.txt > SHA256SUMS.check
+          grep -Ex '[0-9a-f]{64}  snowball-lab\.wasm' SHA256SUMS.check
+          test "$(wc -l < SHA256SUMS.check)" -eq 1
+          sha256sum --strict -c SHA256SUMS.check
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          release = json.loads(pathlib.Path("release.json").read_text())
+          for name in ("snowball-lab.wasm", "SHA256SUMS.txt"):
+              assets = [a for a in release["assets"] if a["name"] == name]
+              assert len(assets) == 1 and assets[0]["state"] == "uploaded"
+              data = pathlib.Path(name).read_bytes()
+              assert len(data) == assets[0]["size"]
+              assert assets[0]["digest"] == "sha256:" + hashlib.sha256(data).hexdigest(), name + " digest mismatch"
+              if name.endswith(".wasm"):
+                  assert data[:8] == bytes.fromhex("0061736d0d000100"), "Not a WASM component"
+          PY
+          endpoint="repos/$REPO/contents/snowball-lab.wasm"
+          old="$(gh api "$endpoint?ref=distribution" --jq .sha)"
+          new="$(git hash-object snowball-lab.wasm)"
+          if [[ "$old" == "$new" ]]; then
+            echo "$tag is already distributed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Refuse stale releases, changed assets or concurrent branch file updates.
+          gh api "repos/$REPO/releases/latest" > latest.json
+          python3 - <<'PY'
+          import json, pathlib
+          def signature(path):
+              r = json.loads(pathlib.Path(path).read_text())
+              return r["id"], r["tag_name"], r["draft"], r["prerelease"], sorted((a["id"], a["name"], a["digest"]) for a in r["assets"])
+          assert signature("release.json") == signature("latest.json"), "Latest release changed during verification"
+          PY
+          # Write JSON to a file to avoid command-line size limits.
+          python3 - "$old" "$tag" > update.json <<'PY'
+          import base64, json, pathlib, sys
+          old, tag = sys.argv[1:]
+          print(json.dumps({"message": "Distribute Snowball Lab " + tag, "content": base64.b64encode(pathlib.Path("snowball-lab.wasm").read_bytes()).decode("ascii"), "sha": old, "branch": "distribution"}))
+          PY
+          gh api --method PUT "$endpoint" --input update.json --jq .commit.sha
+          test "$(gh api "$endpoint?ref=distribution" --jq .sha)" = "$new"
+          echo "Distributed $tag: $(sha256sum snowball-lab.wasm)" >> "$GITHUB_STEP_SUMMARY"
