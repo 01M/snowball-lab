@@ -243,7 +243,7 @@ impl Plugin for Probe {
                     SHORTCUT.set(None);
                     record(8,"Released; verify shortcut no longer opens probe");
                 } else {
-                    match add_shortcut(Hook::ShortcutPress.into(),Shortcut{key:"9".to_owned(),ctrl:true,shift:false,alt:true}) {
+                    match add_shortcut(Hook::ShortcutPress.into(),&Shortcut{key:"9".to_owned(),ctrl:true,shift:false,alt:true}) {
                         Ok(h)=>{ SHORTCUT.set(Some(h)); record(8,"Registered; press Ctrl+Alt+9"); }
                         Err(e)=>record(8,format!("Error: {}",e.name())),
                     }
