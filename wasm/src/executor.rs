@@ -11,6 +11,17 @@ fn matches_delta(action:Action,before:u32,after:u32,capacity:u32)->bool{
         Action::Collect=>after>before,Action::Throw=>before.checked_sub(1)==Some(after),
     }
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum ManualOutcome{Ignore,Accepted,Retry,Recover}
+fn manual_outcome(outcome:&str,valid:bool)->ManualOutcome{
+    if matches!(outcome,"duplicate"|"ignored old response"){return ManualOutcome::Ignore;}
+    if !valid{return ManualOutcome::Recover;}
+    match outcome{
+        "event accepted"=>ManualOutcome::Accepted,
+        "cooldown; unchanged"|"empty; unchanged"=>ManualOutcome::Retry,
+        _=>ManualOutcome::Recover,
+    }
+}
 #[cfg(test)]
 mod tests{
     use super::*;
@@ -22,6 +33,15 @@ mod tests{
         assert!(fresh_nonce(n,ms-1).is_none());
         assert!(fresh_nonce(0,0).is_none());
         assert!(fresh_nonce(0,u64::MAX).is_none());
+    }
+    #[test]fn manual_outcomes_distinguish_retries_from_stale(){
+        assert_eq!(manual_outcome("cooldown; unchanged",true),ManualOutcome::Retry);
+        assert_eq!(manual_outcome("empty; unchanged",true),ManualOutcome::Retry);
+        assert_eq!(manual_outcome("event accepted",true),ManualOutcome::Accepted);
+        assert_eq!(manual_outcome("event accepted",false),ManualOutcome::Recover);
+        assert_eq!(manual_outcome("collection inventory mismatch",false),ManualOutcome::Recover);
+        assert_eq!(manual_outcome("ignored old response",true),ManualOutcome::Ignore);
+        assert_eq!(manual_outcome("duplicate",true),ManualOutcome::Ignore);
     }
     #[test]fn only_expected_inventory_changes_match(){
         assert!(matches_delta(Action::Collect,2,5,5));
@@ -76,11 +96,14 @@ mod live{
     }
     pub fn arm(a:Action){
         let me=current_user();
-        let valid=TRACKER.with_borrow(|t|t.stale.is_none()&&t.state.is_some());
+        let (valid,reason)=TRACKER.with_borrow(|t|(t.stale.is_none()&&t.state.is_some(),t.stale));
         STATE.with_borrow_mut(|s|{
             if s.pending.is_some(){return;}
             reset(s,"");
-            if me.is_none()||!valid{s.status="Fresh self /stats required".to_owned();return;}
+            if me.is_none()||!valid{
+                s.status=format!("Fresh self /stats required: {}",reason.unwrap_or("no current account or snapshot"));
+                return;
+            }
             s.account=me;s.armed=Some((a,now().saturating_add(WINDOW)));
             s.status=format!("Armed: manually run /{} once, then Refresh",name(a));
         });
@@ -116,7 +139,7 @@ mod live{
         RequestVerdict::Keep
     }
     pub fn observed(command:&str,outcome:&str){
-        if outcome=="duplicate"{return;}
+        if matches!(outcome,"duplicate"|"ignored old response"){return;}
         let timestamp=now();
         let (balls,capacity,cooldown,valid)=TRACKER.with_borrow(|t|{
             t.state.as_ref().map(|x|(x.balls,x.capacity,x.cooldown,t.stale.is_none())).unwrap_or((0,0,0,false))
@@ -131,12 +154,34 @@ mod live{
                 if p.http.is_some()&&p.observed.is_some(){finish(s);}
                 return;
             }
+            if s.capture.is_none(){
+                if let Some((wanted,_))=s.armed{
+                    if command==name(wanted){
+                        s.status=format!("Manual /{}: {outcome}; request template not captured. Check transport diagnostics.",name(wanted));
+                    }
+                }
+                return;
+            }
             let Some(c)=s.capture.as_mut() else{return;};
             if command!=name(c.action){
                 if matches!(command,"collect"|"throw"|"stats"|"upgrade"){reset(s,"Source changed; arm again");}return;
             }
             if c.ready_at.is_some(){reset(s,"Additional observation invalidated the template");return;}
-            if outcome!="event accepted"||!valid{reset(s,"Manual action was not accepted; refresh stats and arm again");return;}
+            match manual_outcome(outcome,valid){
+                ManualOutcome::Ignore=>return,
+                ManualOutcome::Accepted=>{},
+                ManualOutcome::Retry=>{
+                    let a=c.action;
+                    s.capture=None;
+                    s.armed=Some((a,timestamp.saturating_add(WINDOW)));
+                    s.status=format!("Manual /{}: {outcome}. Wait for cooldown or resolve inventory, then retry manually; no new stats needed.",name(a));
+                    return;
+                }
+                ManualOutcome::Recover=>{
+                    let reason=format!("Manual /{}: {outcome}; refresh stats and arm again",name(c.action));
+                    reset(s,&reason);return;
+                }
+            }
             let wait=match c.action{Action::Collect=>u64::from(cooldown).saturating_mul(1000),Action::Throw=>5000};
             c.ready_at=Some(timestamp.saturating_add(wait));
             s.status=format!("Manual /{} accepted; wait {}s, then test once",name(c.action),wait/1000);

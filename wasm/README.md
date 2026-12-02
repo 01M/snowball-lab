@@ -12,6 +12,8 @@ Includes main dev.10 and the manually stepped offline mock executor from auto.2 
 
 Auto.4 adds an explicitly armed one-shot transport experiment for /collect and /throw. Only use in an authorized test environment; Discord prohibits ordinary user-account automation outside its permitted API. The new discord-write grant is required. Arm the desired command after fresh self stats, manually invoke it once, Refresh, wait the displayed cooldown, and press Send captured once. This attempts one JSON request using locally captured command metadata and a fresh nonce. Throw repeats the manually selected target. Templates expire after two minutes, are consumed on send, and are never logged or persisted. An HTTP success and a matching accepted Tracker update are shown separately; exact nonce correlation is not established. No automatic retries or continuous loop. Unsupported request shapes are not captured. This build has not yet been compiled or run in Phoenix.
 
+Auto.4 follow-up: ignore explicit Discord LOADING placeholders before parsing. Manual cooldown/empty outcomes no longer force a fresh stats snapshot when Tracker remains valid. Transport status reports the precise Tracker outcome and identifies a manual response seen without a captured template. This is a targeted fix, not a full port of main's MESSAGE_UPDATE handling. Expected native tests: 81; follow-up not yet built or validated in Phoenix.
+
 ## Prerequisites (Windows)
 
 - PowerShell 7 and Git
@@ -43,7 +45,7 @@ if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
 explorer .\wasm\out\automation-dev4
 ```
 
-The development suite contains 80 expected tests in this branch. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script refuses conflicting existing sources or output files.
+The development suite contains 81 expected tests in this branch. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script refuses conflicting existing sources or output files.
 
 To build the released 2.0.0 source rather than development main, check out tag `v2.0.0` in a separate checkout and follow its build instructions.
 

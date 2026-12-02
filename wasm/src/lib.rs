@@ -362,6 +362,9 @@ fn observe(payload:&Payload){
     let Some(meta)=v.get("interaction_metadata").filter(|x|named(x,"name").is_some()).or_else(||v.get("interaction")) else{return;};
     let Some(command)=named(&meta,"name") else{return;};
     let Some(flags)=id(&v,"flags") else{return;};
+    // Discord LOADING is a deferred placeholder, not a game result.
+    // Do not insert it into Tracker deduplication or invalidate a capture.
+    if flags&128!=0{return;}
     if command=="leaderboard"{observe_board(&v,&meta,me,flags);return;}
     if !matches!(command.as_str(),"stats"|"collect"|"throw"|"upgrade"){return;}
     if meta.get("user").and_then(|u|id(&u,"id"))!=Some(me){return;}
