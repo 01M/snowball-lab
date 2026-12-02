@@ -6,7 +6,7 @@
 
 Your snowball stats, leaderboard trends and upgrade strategies — right inside Discord Phoenix.
 
-[**Download Snowball Lab**](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) · [What's new](https://github.com/01M/snowball-lab/releases/latest) · [Report an issue](https://github.com/01M/snowball-lab/issues)
+[**Install via URL**](#option-1-install-via-url-recommended) · [Download WASM](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) · [What's new](https://github.com/01M/snowball-lab/releases/latest) · [Report an issue](https://github.com/01M/snowball-lab/issues)
 
 ![Release](https://img.shields.io/github/v/release/01M/snowball-lab?color=6baed6)
 ![Built with Rust](https://img.shields.io/badge/Rust-WebAssembly-30363d?logo=rust)
@@ -44,10 +44,24 @@ Whether you're casually collecting snowballs or chasing the leaderboard, Snowbal
 
 **You'll need Discord Phoenix with Sunbird installed.**
 
-1. Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm).
-2. Open Sunbird's plugin manager and install the local WASM file.
-3. In the Snowball Bot channel, run `/stats` for yourself.
-4. Open **Snowball Lab** from the channel header.
+### Option 1: Install via URL (recommended)
+
+Open Sunbird's plugin manager, choose **+ URL** and paste:
+
+```text
+https://raw.githubusercontent.com/01M/snowball-lab/distribution/snowball-lab.wasm
+```
+
+This link serves the stable WASM from the distribution branch. To update, install again using the same link after a new stable build is distributed.
+
+### Option 2: Download and install manually
+
+Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) and install it through Sunbird's local plugin installer. Release assets and their checksums remain available on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
+
+### Start playing
+
+1. In the Snowball Bot channel, run `/stats` for yourself.
+2. Open **Snowball Lab** from the channel header.
 
 | Command | What it provides |
 | :--- | :--- |

@@ -169,10 +169,17 @@ Snowball Lab remains a **local, observer-only plugin**. No external account, sep
 
 ## 📥 Installation and updating
 
-1. Download `snowball-lab.wasm` from the release assets.
-2. Install it through Sunbird's local plugin installer.
-3. Run `/stats` for yourself in the Snowball Bot channel.
-4. Open **Snowball Lab** from the channel header.
+**Install via URL (recommended):** Open Sunbird's plugin manager, choose **+ URL** and paste:
+
+```text
+https://raw.githubusercontent.com/01M/snowball-lab/distribution/snowball-lab.wasm
+```
+
+The URL points to the stable distribution build. Reinstall from the same URL to update once a newer stable build is distributed.
+
+**Manual installation:** Download `snowball-lab.wasm` from the release assets and install it through Sunbird's local plugin installer.
+
+After installation, run `/stats` for yourself in the Snowball Bot channel and open **Snowball Lab** from the channel header.
 
 Run `/upgrade` and `/leaderboard` to populate the Economy and Leaderboard sections.
 
