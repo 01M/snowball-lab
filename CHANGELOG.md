@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.43 — Screenshot-driven UI follow-up
+
+- Move secondary navigation and methodology actions before the scroll body, preserving error recovery. Use compact metric grids, fractional leaderboard indicators, exact-second window coverage.
+- Merge duplicate analytics until eviction; compact empty Review, color journal events and mark segment transitions within each page. Preserve data and exports.
+- Clarify per-offer affordability, comparison labels and model ending balance delta; single catalog table. Separate catalog and Hits rank counts; compact settings and status. Localize selected numeric displays.
+- Dev.42 passed native/WASM build; all five main sections reviewed via screenshots. Two additional tests (155 expected). Dev.43 validation pending; animation branch not merged.
+
 ## 2.1.0-dev.42 — Diagnostics WASM build fix
 
 - Fix E0308 in content(): propagate diagnostics_view() errors and return the constructed root Node, as for other screens.

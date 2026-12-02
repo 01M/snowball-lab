@@ -260,6 +260,10 @@ impl DiagnosticReport{
         out
     }
 }
+/// Equal counts mean no accepted journal event has been evicted.
+pub fn all_events_retained(total:u64,retained:usize)->bool{
+    u64::try_from(retained).ok()==Some(total)
+}
 /// Presentation precision only; model arithmetic remains unrounded.
 pub fn delta_tenths(value:f64)->i64{(value*10.0).round() as i64}
 pub fn delta_label(value:i64)->String{
@@ -273,6 +277,10 @@ pub fn best_positive(values:impl Iterator<Item=i64>)->Option<i64>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn journal_retention_view_merges_only_equal_counts(){
+        assert!(all_events_retained(108,108));assert!(all_events_retained(128,128));
+        assert!(!all_events_retained(129,128));assert!(!all_events_retained(1,2));
+    }
     #[test]fn diagnostic_counts_distinguish_missing_reads_and_in_memory_data(){
         for status in ["Waiting for account","Not loaded","Archive not returned (absent or read error)","Invalid journal; writes blocked","unrecognized"]{
             assert!(!storage_count_known(status),"{status}");

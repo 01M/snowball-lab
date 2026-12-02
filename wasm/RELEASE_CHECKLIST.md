@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.42: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 host screenshots confirm both renderers; dev.41 native tests passed; WASM failed, dev.42 rebuild and host validation pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
+Status at dev.43: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 host screenshots confirm both renderers; dev.41 native tests passed; WASM failed, dev.42 build passed and visual review of all main sections completed; dev.43 rebuild pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -75,7 +75,7 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [ ] Verify dev.26 nested scrolling in Phoenix: top-level tabs and Refresh remain reachable at normal window size; scroll to bottom, switch tabs, refresh, recover from redraw errors. Try a short/narrow window and confirm compact charts fit. Verify tile seams, same-time balance changes, flat series and segment breaks visually. Compare render latency with dev.23.
 
-- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 153 expected native tests (update count if further added).
+- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 155 expected native tests (update count if further added).
 
 - [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
 - [x] Static performance audit, bounded scenario cache, tile clipping fast rejection and synthetic native benchmark harness implemented in dev.32. See [PERFORMANCE.md](PERFORMANCE.md). No performance numbers asserted.
@@ -117,7 +117,9 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [x] Step 6 source, dev.41: source-level localization audit, compact wrapping controls, remove duplicate build strip, visible graph scope caveats, missing vs zero storage counts and empty/error states, disabled empty journal export. Added translation-label and count-availability tests.
 - [x] Dev.41 Windows build attempt: exact 803e6d8, 153/153 native tests in 0.25 s, no warnings shown, pinned SDK 3c0869f, 12 source files plus Cargo.toml verified. WASM failed E0308 at lib.rs:1410; no successful packed component. Untracked companion/ preserved.
 - [x] Dev.42 source fix: diagnostics_view returns Result<(), String>; propagate error and return Ok(root) from content. Other early view returns have matching types. Native harness does not compile SDK UI glue.
-- [ ] Rebuild dev.42 before further UI changes; require successful native tests and WASM packing. Do not treat native tests alone as a build gate.
+- [x] Dev.42 rebuild: 153/153 tests in 0.24 s, successful 281034-byte component, no warnings reported. All five main screens visually reviewed; not all functional cases verified.
+- [x] Dev.43 source follow-up: secondary controls outside scroll, retention-aware analytics, empty Review, compact grids, event colors and within-page boundaries, fractional rank bars, precise span, Economy labels and ending-balance delta, catalog and storage layout, selected Russian decimal displays. Two new native tests.
+- [ ] Dev.43: rebuild (155 tests), verify pinned secondary controls and no duplicate/stale actions, merged vs evicted analytics, narrow windows, comparison and simulation, all settings and diagnostics, both languages. Remaining enhancements: optional archive filter, distribution chart feasibility, full dynamic number localization and collapsible diagnostic details. Do not mark complete until tested.
 - [ ] Grouped dev.38–42 host checks: all screens EN/RU at normal/narrow width; control wrapping and scroll position, balance scope/renderer changes, comparison/timing, diagnostics/settings, no data/account/stale states where naturally available; confirm unchanged exports and saved history. Host Close and fixed viewport are outside plugin control; no live corruption or account switching required. Full dynamic translations and rendering require visual inspection.
 - [ ] Step 7: animations — dev.34 experiment isolated, first establish intermediate frame visibility and host cost, then decide whether to integrate. Do not merge blindly or change main history.
 - [ ] Step 8: final build, host functional/visual/negative checks and measurement, release only on explicit approval.

@@ -107,6 +107,25 @@ pub fn text(language:Language,value:&str)->&str{
         "Saved personal rank history unavailable."=>"Сохранённая история личного места недоступна.",
         "Saved catalog unavailable."=>"Сохранённый каталог недоступен.",
         "IN MEMORY"=>"В ПАМЯТИ",
+        "Copy: aggregate counts only · no IDs, raw messages or paths."=>"Копирование: только счётчики · без ID, сообщений и путей.",
+        "Score trends"=>"Динамика рейтинга",
+        "Journal analytics"=>"Аналитика журнала",
+        "All recorded journal events are retained."=>"Все записанные события сохранены.",
+        "Chart periods end at last receipt; totals unchanged."=>"Периоды до последнего получения; итоги неизменны.",
+        "No recorded gameplay in this segment yet."=>"В этом сегменте пока нет записанных игровых действий.",
+        "Saved segments"=>"Сохранённые сегменты",
+        "Newest first · includes current if saved."=>"Сначала новые · включая текущий, если сохранён.",
+        "Newest first · receipt times · │ segment change within page."=>"Сначала новые · время получения · │ смена сегмента на странице.",
+        "History may be incomplete."=>"История может быть неполной.",
+        "Copy all retained entries (max 128) · no account/message IDs."=>"Все сохранённые записи (до 128) · без ID аккаунта и сообщений.",
+        "Affordability is per offer. Observed prices may change."=>"Доступность для каждого предложения отдельно. Цены могут измениться.",
+        "No positive coin change at displayed precision in these scenarios."=>"В этих сценариях нет положительной разницы монет при показанной точности.",
+        "★ Largest positive change per metric and scenario; ties shown."=>"★ Наибольший положительный эффект по метрике и сценарию; равные отмечены.",
+        "UPGRADE"=>"УЛУЧШЕНИЕ",
+        "Incoming gateway only"=>"Только входящие события",
+        "Hits rank history"=>"История места по попаданиям",
+        "Catalog and Hits rank share one storage record. — means unavailable."=>"Каталог и место по попаданиям хранятся вместе. — нет данных.",
+        "Desktop, focused client only. Disable before changing preset. Preset saved; interception off after reload. Conflicts may go undetected."=>"Только активный клиент ПК. Отключите перед сменой сочетания. Сочетание сохранится, перехват после перезапуска выключен. Возможны конфликты.",
         "Overview"=>"Обзор",
         "Leaderboard"=>"Рейтинг",
         "Session"=>"Сеанс",
@@ -195,7 +214,7 @@ pub fn text(language:Language,value:&str)->&str{
         "COINS EARNED"=>"ДОХОД",
         "BALANCE"=>"БАЛАНС",
         "INVENTORY"=>"ИНВЕНТАРЬ",
-        "TOTAL HITS"=>"ВСЕ ПОПАДАНИЯ",
+        "TOTAL HITS"=>"ВСЕГО ПОПАДАНИЙ",
         "TOTAL MISSES"=>"ВСЕ ПРОМАХИ",
         "ACCOUNT ACCURACY"=>"ТОЧНОСТЬ АККАУНТА",
         "MISSES"=>"ПРОМАХИ",
@@ -294,7 +313,7 @@ pub fn text(language:Language,value:&str)->&str{
         "OBSERVED · Last accepted snapshot"=>"НАБЛЮДАЕМОЕ · Последний принятый снимок",
         "Not observed this account session"=>"Не наблюдалось в текущем сеансе аккаунта",
         "Receipt age is not a freshness guarantee. Refresh redraws local data only."=>"Возраст получения не гарантирует актуальность. Обновление перерисовывает локальные данные.",
-        "No accepted throws"=>"Нет принятых бросков",
+        "No accepted throws"=>"Пока нет зарегистрированных бросков",
         " · review paused (stale)"=>" · анализ приостановлен (устарело)",
         "Upgrades"=>"Улучшения",
         "Current observation segment"=>"Текущий сегмент наблюдений",
@@ -413,6 +432,18 @@ pub fn text(language:Language,value:&str)->&str{
         "Language"=>"Язык",
         "Language applies to the interface only; commands and exports stay English."=>"Язык меняет только интерфейс; команды и экспорт остаются на английском.",
         _=>value,
+    }
+}
+/// Numeric display only; never apply to timestamps, versions or exports.
+pub fn decimal(language:Language,value:String)->String{
+    if language==Language::Russian{value.replace('.',",")}else{value}
+}
+pub fn precise_duration(language:Language,ms:u64)->String{
+    let sec=ms/1000;
+    if sec<3600{return duration(language,ms);}
+    match language{
+        Language::English=>format!("{}h {}m {}s",sec/3600,(sec%3600)/60,sec%60),
+        Language::Russian=>format!("{} ч {} мин {} с",sec/3600,(sec%3600)/60,sec%60),
     }
 }
 pub fn duration(language:Language,ms:u64)->String{
@@ -626,6 +657,12 @@ mod tests{
             assert_ne!(text(Language::Russian,label),label,"Missing Russian label: {label}");
             assert_eq!(text(Language::English,label),label);
         }
+    }
+    #[test]fn localized_decimal_and_precise_span(){
+        assert_eq!(decimal(Language::Russian,"58.9%".to_owned()),"58,9%");
+        assert_eq!(decimal(Language::English,"58.9%".to_owned()),"58.9%");
+        assert_eq!(precise_duration(Language::English,3_601_000),"1h 0m 1s");
+        assert_eq!(precise_duration(Language::Russian,3_601_000),"1 ч 0 мин 1 с");
     }
     #[test]fn compact_effects_keep_units_and_direction(){
         for language in [Language::English,Language::Russian]{
