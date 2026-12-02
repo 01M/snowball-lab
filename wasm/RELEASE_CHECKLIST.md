@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.40: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 host screenshots confirm both renderers; dev.38–40 validation pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
+Status at dev.41: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 host screenshots confirm both renderers; dev.38–41 validation pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -75,7 +75,7 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [ ] Verify dev.26 nested scrolling in Phoenix: top-level tabs and Refresh remain reachable at normal window size; scroll to bottom, switch tabs, refresh, recover from redraw errors. Try a short/narrow window and confirm compact charts fit. Verify tile seams, same-time balance changes, flat series and segment breaks visually. Compare render latency with dev.23.
 
-- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 151 expected native tests (update count if further added).
+- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 153 expected native tests (update count if further added).
 
 - [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
 - [x] Static performance audit, bounded scenario cache, tile clipping fast rejection and synthetic native benchmark harness implemented in dev.32. See [PERFORMANCE.md](PERFORMANCE.md). No performance numbers asserted.
@@ -114,6 +114,7 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [ ] Verify all five Economy screens EN/RU at normal/narrow width; quote matching, max/unaffordable, no offers, timestamp columns, compare and simulation values before/after one scenario timing change, ties/nonpositive deltas and 3/60s boundaries. No purchase actions added. Build pending.
 - [x] Step 5 source, dev.40: Status/Storage/Settings subsections, grouped counters and eight storage statuses with unavailable counts, shared diagnostic status source, explicit settings-only action guards, unchanged v1 export and preferences codec.
 - [ ] Verify all diagnostic subsections EN/RU, statuses (queued vs confirmed, unavailable vs zero), diagnostic copy before/after, language redraw, Composer toggle/retry, shortcut presets and explicit registration, reset and restart. Confirm stale body settings actions are ignored and no history changes. Native/WASM build pending.
-- [ ] Step 6: localization and visual regression — terminology, label lengths, all screens, empty/error states, narrow layout; host Close is outside plugin control.
+- [x] Step 6 source, dev.41: source-level localization audit, compact wrapping controls, remove duplicate build strip, visible graph scope caveats, missing vs zero storage counts and empty/error states, disabled empty journal export. Added translation-label and count-availability tests.
+- [ ] Grouped dev.38–41 build and host checks: all screens EN/RU at normal/narrow width; control wrapping and scroll position, balance scope/renderer changes, comparison/timing, diagnostics/settings, no data/account/stale states where naturally available; confirm unchanged exports and saved history. Host Close and fixed viewport are outside plugin control; no live corruption or account switching required. Full dynamic translations and rendering require visual inspection.
 - [ ] Step 7: animations — dev.34 experiment isolated, first establish intermediate frame visibility and host cost, then decide whether to integrate. Do not merge blindly or change main history.
 - [ ] Step 8: final build, host functional/visual/negative checks and measurement, release only on explicit approval.

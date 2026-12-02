@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.40.
+//! Snowball Bot observation; local archive 2.1.0-dev.41.
 mod core;
 mod archive;
 mod board;
@@ -158,7 +158,7 @@ fn metric_column()->Result<Node,String>{
     node(Hook::Static,Component::Column(stack(Space::None,Align::Start,false)))
 }
 fn row() -> Result<Node, String> {
-    node(Hook::Static, Component::Row(stack(Space::Md, Align::Center, true)))
+    node(Hook::Static, Component::Row(stack(Space::Sm, Align::Center, true)))
 }
 fn text(parent: &Node, value: &str, style: TextStyle, color: Option<u32>) -> Result<(), String> {
     parent.insert(&node(Hook::Static, Component::Text(Text { value: tr(value).to_owned(), style, color }))?, None);
@@ -259,7 +259,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.40: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.41: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -320,7 +320,7 @@ fn persist(me:u64,message:u64,time:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.40: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.41: storage error: {e:?}"));}
         }
     });
 }
@@ -482,7 +482,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.40: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.41: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -615,7 +615,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.40: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.41: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -733,7 +733,7 @@ fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
     if rows.is_empty(){
         let status=if metric==Metric::Hits{HISTORY_STATUS.with_borrow(|s|*s)}else{EXTRA_RANK_STATUS.with_borrow(|s|s[metric.index()-1])};
         text(root,status,TextStyle::Muted,None)?;
-        text(root,"No saved personal rank in this category yet. Run /leaderboard for yourself.",TextStyle::Muted,None)?;return Ok(());
+        text(root,if ui_state::storage_count_known(status){"No saved personal rank in this category yet. Run /leaderboard for yourself."}else{"Saved personal rank history unavailable."},TextStyle::Muted,None)?;return Ok(());
     }
     let table=grid_node(3)?;
     for label in ["OBSERVED UTC","RANK",metric.label()]{cell(&table,label,TextStyle::Label,None)?;}
@@ -771,7 +771,6 @@ fn detail_button(root:&Node,tag:Hook,shown:bool)->Result<(),String>{
 }
 fn board_methodology(root:&Node,trends:bool)->Result<(),String>{
     text(root,"Position scores, not individual player trajectories.",TextStyle::Muted,None)?;
-    detail_button(root,Hook::BoardDetails,BOARD_DETAILS.get())?;
     if BOARD_DETAILS.get(){
         if trends{text(root,"Lines connect retained observations; intermediate values are not measured. Window ends at last receipt.",TextStyle::Muted,None)?;}
         text(root,"Position totals, not individual player trajectories. Coins are balance, not lifetime earnings. Dense history is thinned at the retention limit.",TextStyle::Muted,None)?;
@@ -799,6 +798,7 @@ fn board_view(root:&Node)->Result<(),String>{
     let status=BOARD_STATUS.with_borrow(|s|s[metric.index()]);
     let Some(b)=b else{text(root,status,TextStyle::Body,Some(GOLD))?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
     let Some(last)=b.rows.last() else{text(root,status,TextStyle::Muted,None)?;text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
+    detail_button(root,Hook::BoardDetails,BOARD_DETAILS.get())?;
     let age=now().checked_sub(last.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("Received {} ago","Получено {} назад",display_span(ms)));
     text(root,&lf!("{age} · {} / {} snapshots","{age} · {} / {} снимков",b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;
     if BOARD_DETAILS.get(){text(root,&utc(last.time),TextStyle::Muted,None)?;}
@@ -814,6 +814,8 @@ fn board_view(root:&Node)->Result<(),String>{
         text(root,&lf!("{} window · actual {}{}","Период {} · фактически {}{}",tr(window.label()),display_span(span),tr(coverage)),TextStyle::Muted,None)?;
         if BOARD_DETAILS.get(){text(root,&lf!("Baseline: {}","База: {}",utc(first.time)),TextStyle::Muted,None)?;}
     }else{text(root,"Not enough distinct timestamps for changes in this window.",TextStyle::Muted,None)?;}
+    if metric==Metric::Coins{text(root,"Coins are current balances, not lifetime earnings.",TextStyle::Muted,None)?;}
+    text(root,"Window ends at last receipt.",TextStyle::Muted,None)?;
     if section==BoardSection::Trends{
     if let Some(first)=first{
         divider(root)?;text(root,"Trend · Change over elapsed time",TextStyle::Heading,Some(ICE))?;
@@ -834,7 +836,6 @@ fn board_view(root:&Node)->Result<(),String>{
             let info=compact_column()?;
             text(&info,"Chart scope",TextStyle::Label,Some(ICE))?;
             text(&info,&scope,TextStyle::Body,None)?;
-            text(&info,"Window ends at last receipt.",TextStyle::Muted,None)?;
             plots.insert(&info,None);
         }
         root.insert(&plots,None);
@@ -861,7 +862,12 @@ fn board_view(root:&Node)->Result<(),String>{
 fn catalog_view(root:&Node)->Result<(),String>{
     let quotes=HISTORY.with_borrow(|h|h.as_ref().map(|h|h.quotes.clone()).unwrap_or_default());
     text(root,"Observed upgrade catalog",TextStyle::Heading,Some(ICE))?;
-    if quotes.is_empty(){text(root,HISTORY_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;text(root,"No saved quotes yet. Run /stats and /upgrade for yourself.",TextStyle::Muted,None)?;return Ok(());}
+    if quotes.is_empty(){
+        let status=HISTORY_STATUS.with_borrow(|s|*s);
+        text(root,status,TextStyle::Muted,None)?;
+        text(root,if ui_state::storage_count_known(status){"No saved quotes yet. Run /stats and /upgrade for yourself."}else{"Saved catalog unavailable."},TextStyle::Muted,None)?;
+        return Ok(());
+    }
     for (index,name) in NAMES.iter().enumerate(){
         text(root,name,TextStyle::Heading,None)?;
         if !quotes.iter().any(|q|q.index==index){
@@ -927,7 +933,7 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
         return Ok(());
     }
     let Some(s)=t.state.as_ref().filter(|_|t.stale.is_none()) else{
-        text(root,"Run /stats for yourself, then Refresh.",TextStyle::Body,Some(GOLD))?;return Ok(());
+        text(root,if ACCOUNT.with_borrow(|a|a.is_some()){"Run /stats for yourself, then Refresh."}else{"Waiting for account"},TextStyle::Body,Some(GOLD))?;return Ok(());
     };
     let q=SHOP.with_borrow(Clone::clone);
     let Some(q)=q else{text(root,"Run /upgrade, then Refresh.",TextStyle::Body,Some(GOLD))?;return Ok(());};
@@ -1064,6 +1070,7 @@ fn journal_summary_view(root:&Node)->Result<(),String>{
     for (tag,label) in BALANCE_SCOPES{scopes.insert(&node(tag,button(label,BALANCE_SCOPE.get()==tag))?,None);}
     root.insert(&scopes,None);
     text(root,"Chart filter only · journal totals unchanged.",TextStyle::Muted,None)?;
+    text(root,"Periods end at the last retained receipt, not now.",TextStyle::Muted,None)?;
     if matches!(window,BalanceWindow::Current(_))&&TRACKER.with_borrow(|t|t.stale.is_some()){
         text(root,"Current segment paused; saved observations only.",TextStyle::Muted,Some(GOLD))?;
     }
@@ -1086,8 +1093,9 @@ fn journal_summary_view(root:&Node)->Result<(),String>{
     }else{
         text(root,match coverage{BalanceCoverage::Empty=>"No retained observations in this scope.",_=>"Balance graph needs two distinct receipt times."},TextStyle::Muted,None)?;
     }
+    divider(root)?;
+    text(root,"Retained accuracy by listed chance",TextStyle::Heading,Some(ICE))?;
     if !s.chance_groups.is_empty(){
-        text(root,"Retained accuracy by listed chance",TextStyle::Heading,Some(ICE))?;
         let table=grid_node(4)?;
         for label in ["LISTED","HITS / THROWS","OBSERVED","95% WILSON"]{cell(&table,label,TextStyle::Label,None)?;}
         for (chance,hits,misses) in s.chance_groups{
@@ -1104,8 +1112,8 @@ fn journal_summary_view(root:&Node)->Result<(),String>{
             text(root,"Each interval assumes independent throws with a common underlying probability within that listed-chance group. These are separate marginal intervals, not a simultaneous test. Small samples have wide uncertainty; retained observations may be incomplete or selected.",TextStyle::Muted,None)?;
             text(root,"Grouped by reported chance, not inferred upgrade level. These intervals do not establish the true game probability or test fairness.",TextStyle::Muted,None)?;
         }
-    }
-    divider(root)?;Ok(())
+    }else{text(root,"No retained throws to estimate accuracy.",TextStyle::Muted,None)?;}
+    Ok(())
 }
 fn export_journal(tag:Hook)->Result<(),String>{
     // Only an explicit press on the journal screen may copy this account's data.
@@ -1135,7 +1143,10 @@ fn journal_view(root:&Node)->Result<(),String>{
     });
     text(root,"Retained observations",TextStyle::Heading,Some(ICE))?;
     history_controls(root,kind,p)?;
-    if rows.is_empty(){text(root,"No saved observations yet.",TextStyle::Muted,None)?;}
+    if rows.is_empty(){
+        let status=JOURNAL_STATUS.with_borrow(|s|*s);
+        text(root,if ui_state::storage_count_known(status){"No saved observations yet."}else{"Journal history unavailable."},TextStyle::Muted,None)?;
+    }
     else{
         let table=grid_node(4)?;
         for label in ["RECEIVED UTC","EVENT","SNOWBALLS","COINS"]{cell(&table,label,TextStyle::Label,None)?;}
@@ -1147,8 +1158,10 @@ fn journal_view(root:&Node)->Result<(),String>{
         }
         root.insert(&table,None);
     }
-    text(root,"Up to 128 accepted observations, newest first. Receipt times, not server execution times. History may be incomplete. Refresh may shift rows; export always includes all retained rows.",TextStyle::Muted,None)?;
-    text(root,JOURNAL_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;Ok(())
+    text(root,"Newest first · receipt times · history may be incomplete.",TextStyle::Muted,None)?;
+    let status=JOURNAL_STATUS.with_borrow(|s|*s);
+    if ui_state::storage_display(status).1{text(root,status,TextStyle::Muted,Some(GOLD))?;}
+    Ok(())
 }
 fn copy_diagnostics()->Result<(),String>{
     let account=sync_account();
@@ -1169,7 +1182,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.1.0-dev.40",&sunbird_version(),statuses);
+    let data=report.render("2.1.0-dev.41",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1241,7 +1254,10 @@ fn archive_view(root:&Node,archive:Option<&Archive>,save_status:&str)->Result<()
                 text(root,"Gross throw earnings · not net flow.",TextStyle::Muted,None)?;
                 if SESSION_DETAILS.get(){text(root,"Archive rows record gross throw earnings only, not net flow or full purchase history.",TextStyle::Muted,None)?;}
                 root.insert(&history,None);
-            }else{text(root,"No saved observation segments yet.",TextStyle::Muted,None)?;}
+            }else{
+                text(root,if ui_state::storage_count_known(save_status){"No saved observation segments yet."}else{"Saved observation segments unavailable."},TextStyle::Muted,None)?;
+                if ui_state::storage_display(save_status).1{text(root,save_status,TextStyle::Muted,Some(GOLD))?;}
+            }
         }else{text(root,save_status,TextStyle::Muted,None)?;text(root,"Saved observation segments unavailable.",TextStyle::Muted,None)?;}
     Ok(())
 }
@@ -1308,16 +1324,16 @@ fn diagnostics_storage_view(root:&Node)->Result<(),String>{
         count(ranks[0],128),count(ranks[1],128),
     ];
     let table=grid_node(3)?;
-    for label in ["DATA","RETAINED","STATUS"]{cell(&table,label,TextStyle::Label,None)?;}
+    for label in ["DATA","IN MEMORY","STATUS"]{cell(&table,label,TextStyle::Label,None)?;}
     for ((label,n),status) in labels.into_iter().zip(counts).zip(statuses){
         let (short,attention)=ui_state::storage_display(status);
         cell(&table,label,TextStyle::Body,None)?;
-        cell(&table,&n,TextStyle::Body,None)?;
+        cell(&table,if ui_state::storage_count_known(status){&n}else{"—"},TextStyle::Body,None)?;
         cell(&table,short,TextStyle::Body,Some(if attention{GOLD}else{ICE}))?;
     }
     root.insert(&table,None);
     text(root,"Catalog / Hits rank shows two record counts, not a capacity ratio. — means unavailable.",TextStyle::Muted,None)?;
-    if let Some((retained,total))=journal{
+    if let Some((retained,total))=journal.filter(|_|ui_state::storage_count_known(statuses[1])){
         text(root,&lf!("Journal schema 3 · cumulative {total} · retained {retained}","Журнал, схема 3 · накоплено {total} · сохранено {retained}"),TextStyle::Body,None)?;
     }
     text(root,"Segment archive schema 1 · original JS history remains separate.",TextStyle::Muted,None)?;
@@ -1389,12 +1405,8 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    // The modal title already carries the version. Overview does not
-    // repeat it or insert another divider before the primary figures.
-    if screen!=Hook::Overview{
-        text(&root,if russian(){"2.1.0-dev.40 · Наблюдение · Локальный архив"}else{"2.1.0-dev.40 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
-        divider(&root)?;
-    }
+    // The modal title carries the version; all screens start with their
+    // own navigation/content, not a duplicate build label.
     if screen==Hook::Diagnostics{return diagnostics_view(&root,&t);}
     if screen==Hook::Leaderboard{board_view(&root)?;return Ok(root);}
     if screen==Hook::Economy{
@@ -1408,8 +1420,12 @@ fn content(screen: Hook) -> Result<Node,String>{
         root.insert(&nav,None);
         if section==SessionSection::Journal{
             let buttons=row()?;
-            buttons.insert(&node(Hook::ExportJournalJson,button("Copy JSON",false))?,None);
-            buttons.insert(&node(Hook::ExportJournalCsv,button("Copy CSV",false))?,None);
+            let available=JOURNAL.with_borrow(|j|j.as_ref().is_some_and(|j|!j.entries.is_empty()));
+            for (tag,label) in [(Hook::ExportJournalJson,"Copy JSON"),(Hook::ExportJournalCsv,"Copy CSV")]{
+                let mut component=button(label,false);
+                if let Component::Button(b)=&mut component{b.disabled=!available;}
+                buttons.insert(&node(tag,component)?,None);
+            }
             root.insert(&buttons,None);
             text(&root,"Export all retained journal entries (up to 128), without account or message IDs. Clipboard only.",TextStyle::Muted,None)?;
             journal_view(&root)?;return Ok(root);
@@ -1432,8 +1448,10 @@ fn content(screen: Hook) -> Result<Node,String>{
             text(&root,"Historical segment is not resumed or added to the current session.",TextStyle::Muted,None)?;
             divider(&root)?;
         }
-        text(&root,"Waiting for a fresh self /stats",TextStyle::Heading,Some(ICE))?;
-        text(&root,"Run /stats with no target, then press Refresh.",TextStyle::Body,None)?;
+        if ACCOUNT.with_borrow(|a|a.is_some()){
+            text(&root,"Waiting for a fresh self /stats",TextStyle::Heading,Some(ICE))?;
+            text(&root,"Run /stats with no target, then press Refresh.",TextStyle::Body,None)?;
+        }else{text(&root,"Waiting for account",TextStyle::Heading,Some(GOLD))?;}
         if let Some(reason)=t.stale{text(&root,reason,TextStyle::Body,Some(GOLD))?;}
         if screen==Hook::Session{archive_view(&root,archive.as_ref(),save_status)?;}
         return Ok(root);
@@ -1467,8 +1485,9 @@ fn content(screen: Hook) -> Result<Node,String>{
             if t.stale.is_some(){
                 text(&root,"Review paused until a fresh /stats.",TextStyle::Body,Some(GOLD))?;
             }else{
-                let segment=ui_state::accuracy(t.review.hits,t.review.misses).map_or(tr("No accepted throws").to_owned(),|p|lf!("{p:.1}% · {} throws","{p:.1}% · бросков {}",t.review.throws()));
-                text(&root,&lf!("Segment accuracy: {segment}","Точность сегмента: {segment}"),TextStyle::Body,None)?;
+                if let Some(p)=ui_state::accuracy(t.review.hits,t.review.misses){
+                    text(&root,&lf!("Accuracy: {p:.1}% · {} throws","Точность: {p:.1}% · бросков {}",t.review.throws()),TextStyle::Body,None)?;
+                }else{text(&root,"No accepted throws",TextStyle::Muted,None)?;}
             }
          }
         Hook::Session=>{
@@ -1552,7 +1571,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let body = content(screen)?;
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.40", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.41", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1751,15 +1770,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.40",
-    version: "2.1.0-dev.40",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.41",
+    version: "2.1.0-dev.41",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.40".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.41".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1773,7 +1792,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.0-dev.40: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.41: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1859,7 +1878,10 @@ impl Plugin for Preview {
                         if BOARD_METRIC.with_borrow(|m|*m)!=*metric{RANK_PAGE.set(0);}
                         BOARD_METRIC.set(*metric);
                     }
-                    if let Some((_,window))=WINDOW_TABS.iter().find(|(h,_)|*h==tag){BOARD_WINDOW.set(*window);}
+                    if let Some((_,window))=WINDOW_TABS.iter().find(|(h,_)|*h==tag){
+                        if BOARD_SECTION.with_borrow(|s|*s==BoardSection::History){return;}
+                        BOARD_WINDOW.set(*window);
+                    }
                     update(Hook::Leaderboard)
                 }else{Ok(())}
             },
@@ -1900,7 +1922,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.40: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.41: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

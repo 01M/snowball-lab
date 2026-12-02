@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.41 — Cross-screen consistency and empty-state audit (UI Polish 2.0, step 6)
+
+- Compact wrapping rows, remove repeated version strip, keep chart anchors and current-balance caveats visible, move methodology control before leaderboard data.
+- Distinguish missing reads from known zero in Storage, clarify in-memory counts, improve missing/empty archive, journal, rank and catalog states; disable unavailable exports. Keep account-not-present distinct from waiting for /stats.
+- Fix Russian Pelted terminology and shorten labels; audit direct literal translations and add two tests (153 expected).
+- Source audit only; grouped dev.38–41 build and host validation pending. No changes to parser, economy, storage schema or grants.
+
 ## 2.1.0-dev.40 — Diagnostics and Settings (UI Polish 2.0, step 5)
 
 - Separate Status, Storage and Settings inside Diagnostics. Group parser, update and owner counters, preserve freshness and safety caveats.

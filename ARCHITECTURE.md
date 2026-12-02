@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.40); dev.33 passed 138 native tests, packing, principal live integration checks and the synthetic native benchmark. Further host/negative/performance checks remain pending. Dev.34 is isolated on experiment/ui-animation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
+The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.41); dev.33 passed 138 native tests, packing, principal live integration checks and the synthetic native benchmark. Further host/negative/performance checks remain pending. Dev.34 is isolated on experiment/ui-animation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -66,7 +66,7 @@ The UI rebuilds active content with lightweight tracker snapshots and shared imm
 
 The canonical build is [wasm/build.ps1](wasm/build.ps1), pinned to Sunbird 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20. It copies and verifies the entire src tree and refuses conflicting reused sources. Native tests compile from src/tests.rs. See [build instructions](wasm/README.md) and [release checklist](wasm/RELEASE_CHECKLIST.md).
 
-Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. Dev.33 passed 138/138 native tests in 0.25 s and packed a 251,028-byte component, SHA-256 827beb3d81dff5391245c729c7d8c9929f73028ae7c05fd24727a3304bca592d. The dev.40 candidate has 151 expected tests and requires a new build and test run. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
+Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. Dev.33 passed 138/138 native tests in 0.25 s and packed a 251,028-byte component, SHA-256 827beb3d81dff5391245c729c7d8c9929f73028ae7c05fd24727a3304bca592d. The dev.41 candidate has 153 expected tests and requires a new build and test run. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
 
 ## UI Polish 2.0 (dev.35 onward)
 
@@ -91,3 +91,7 @@ All five Economy sections use compact presentation. Shop effect transitions and 
 ### Dev.40 diagnostics and preferences presentation
 
 Diagnostics has three in-memory subsections: Status, Storage, Settings. Account changes reset to Status. Storage shows all eight records using the existing export status classification, distinguishes unavailable counts from zero, and keeps queued writes explicitly unconfirmed. Status groups parser, owner and update counters; full receipt times remain available. Settings groups language, Composer, shortcut and preference reset. Preference callbacks require current Settings body, export is available on Status/Storage only; account/epoch guards unchanged. No preference schema, storage keys, shortcut registration policy or diagnostics v1 format changes. Build and live validation pending.
+
+### Dev.41 cross-screen audit
+
+Remove duplicate version banner from every screen and use small gaps in wrapping control rows. Keep chart scope and balance-vs-lifetime caveats visible with methodology collapsed; move leaderboard details switch near its metadata. Empty/missing historical records are differentiated; journal export buttons disabled when no retained entries. Storage count availability derives from read status, not merely placeholder object existence; header explicitly describes in-memory counts. Correct Russian Pelted terminology. Native test enumerates audited literal/dynamic UI labels, not a complete localization proof. No storage format, model, parser or grants changes. Host narrow-window/scroll and rare-state checks still required.

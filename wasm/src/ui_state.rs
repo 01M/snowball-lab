@@ -213,6 +213,11 @@ pub fn storage_display(status:&str)->(&'static str,bool){
         _=>("Unknown status",true),
     }
 }
+/// A missing/invalid read may create an empty in-memory placeholder. It is
+/// not evidence that the underlying record contained zero entries.
+pub fn storage_count_known(status:&str)->bool{
+    matches!(storage_label(status),"loaded"|"legacy_loaded"|"write_queued_not_confirmed"|"storage_error"|"record_rejected")
+}
 /// The known host version format is a date/build plus short hex revision.
 /// Unrecognized formats are omitted, not echoed.
 pub fn host_version_label(value:&str)->&str{
@@ -268,6 +273,14 @@ pub fn best_positive(values:impl Iterator<Item=i64>)->Option<i64>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn diagnostic_counts_distinguish_missing_reads_and_in_memory_data(){
+        for status in ["Waiting for account","Not loaded","Archive not returned (absent or read error)","Invalid journal; writes blocked","unrecognized"]{
+            assert!(!storage_count_known(status),"{status}");
+        }
+        for status in ["Historical archive loaded","Legacy hits loaded; original retained","Journal write queued by host","Rank storage error; disk not confirmed","Archive rejected non-increasing record"]{
+            assert!(storage_count_known(status),"{status}");
+        }
+    }
     #[test]fn diagnostic_storage_presentation_preserves_uncertainty(){
         for (status,label,warning) in [
             ("Waiting for account","Not loaded",false),
