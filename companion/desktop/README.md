@@ -63,3 +63,18 @@ receiver, request /stats manually, check displayed data and stop;
 compare idle CPU before and after the session. No Rust/WASM changes.
 
 The footer retains contextual feedback outside Overview so validation and import errors remain visible. No duplicate activity label on Overview.
+
+## 0.11.5 — motion design
+Page content appears immediately with a short 150 ms opacity/5 DIP
+translation; rapid navigation cancels the previous transition. Button and
+popup feedback is 100 ms, navigation colors 120 ms, displayed meter value
+180 ms, changed metric opacity 200 ms, connection dot 150 ms, and the
+latest verified graph point gets a finite 150 ms halo. Actual metric
+values, history gaps and the receiver are not interpolated or modified.
+Windows client-area animation preference is read at startup; disabled
+or unavailable settings skip custom motion. Restart after changing it.
+No added polling timer or perpetual animation. Forms are capped at
+760 DIP while left-aligned. Actual frame pacing and CPU/GPU usage must
+be checked on Windows; no claim of native 360 Hz is made.
+
+The sidebar reports Motion on/off. A failure to load optional motion styles disables custom motion rather than preventing app startup. Identical repeated metric values do not retrigger opacity feedback.

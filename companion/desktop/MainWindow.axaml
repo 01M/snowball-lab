@@ -26,28 +26,29 @@
 <ListBoxItem><Grid ColumnDefinitions="20,*" ColumnSpacing="10"><Path Data="M9,7 L12,4 A5,5 0 0 1 19,11 L16,14 M8,10 L5,13 A5,5 0 0 0 12,20 L15,17 M8,16 L16,8" Classes="navIcon" StrokeThickness="1.5" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="Connection" VerticalAlignment="Center"/></Grid></ListBoxItem>
     </ListBox>
     <StackPanel Grid.Row="3" Spacing="8">
-     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8"><Ellipse Width="8" Height="8" Fill="{Binding StateBrush}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding State}" FontWeight="SemiBold"/></Grid>
+     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8"><Ellipse Classes="statusDot" Width="8" Height="8" Fill="{Binding StateBrush}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding State}" FontWeight="SemiBold"/></Grid>
      <TextBlock Classes="caption" Text="{Binding ConnectionDetail}" TextWrapping="Wrap"/>
      <Border Height="1" Background="#2C3749"/>
-     <TextBlock Classes="caption" Text="v0.11.4 · Bridge v3"/>
+     <TextBlock Classes="caption" Text="v0.11.5 · Bridge v3"/>
      <TextBlock Classes="caption" Text="{Binding DisplayScaling}"/>
+     <TextBlock Name="MotionStatus" Classes="caption" Text="Motion off" ToolTip.Tip="Uses Windows animation preference at startup."/>
     </StackPanel>
    </Grid>
   </Border>
   <Grid Grid.Column="1" Margin="24,20" RowDefinitions="Auto,*,Auto" RowSpacing="16">
    <StackPanel Spacing="4"><TextBlock Classes="pageTitle" Text="{Binding PageTitle}"/><TextBlock Classes="muted" Text="{Binding PageSubtitle}" TextWrapping="Wrap"/></StackPanel>
-   <Grid Grid.Row="1">
+   <Grid Grid.Row="1" Name="PageHost" ClipToBounds="True">
     <ScrollViewer IsVisible="{Binding ShowOverview}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <StackPanel Spacing="14">
       <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
-       <Border Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Snowballs"/><TextBlock Classes="metric" Text="{Binding Inventory}"/><ProgressBar Value="{Binding InventoryPercent, Mode=OneWay}" Maximum="100" Height="5"/></StackPanel></Border>
-       <Border Grid.Column="1" Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Coins"/><TextBlock Classes="metric" Foreground="#EDBD79" Text="{Binding Coins}"/><TextBlock Classes="caption" Text="Observed balance"/></StackPanel></Border>
-       <Border Grid.Column="2" Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Collect cooldown"/><TextBlock Classes="metric" Text="{Binding Cooldown}"/><TextBlock Classes="caption" Text="Validated shop / stats"/></StackPanel></Border>
+       <Border Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Snowballs"/><TextBlock Name="InventoryMetric" Classes="metric" Text="{Binding Inventory}"/><ProgressBar Classes="meter" Value="{Binding InventoryPercent, Mode=OneWay}" Maximum="100" Height="5"/></StackPanel></Border>
+       <Border Grid.Column="1" Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Coins"/><TextBlock Name="CoinsMetric" Classes="metric" Foreground="#EDBD79" Text="{Binding Coins}"/><TextBlock Classes="caption" Text="Observed balance"/></StackPanel></Border>
+       <Border Grid.Column="2" Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Collect cooldown"/><TextBlock Name="CooldownMetric" Classes="metric" Text="{Binding Cooldown}"/><TextBlock Classes="caption" Text="Validated shop / stats"/></StackPanel></Border>
       </Grid>
       <Border Classes="panel" Padding="16">
        <Grid ColumnDefinitions="*,*,2*" ColumnSpacing="12">
         <StackPanel Spacing="5"><TextBlock Classes="muted" Text="Refill batch"/><TextBlock Text="{Binding Batch}" FontSize="20" FontWeight="SemiBold"/></StackPanel>
-        <StackPanel Grid.Column="1" Spacing="5"><TextBlock Classes="muted" Text="Test progress"/><TextBlock Text="{Binding Progress}" FontSize="20" FontWeight="SemiBold"/><ProgressBar Value="{Binding ProgressPercent, Mode=OneWay}" Maximum="100" Height="4"/></StackPanel>
+        <StackPanel Grid.Column="1" Spacing="5"><TextBlock Classes="muted" Text="Test progress"/><TextBlock Text="{Binding Progress}" FontSize="20" FontWeight="SemiBold"/><ProgressBar Classes="meter" Value="{Binding ProgressPercent, Mode=OneWay}" Maximum="100" Height="4"/></StackPanel>
         <StackPanel Grid.Column="2" Spacing="5"><TextBlock Classes="muted" Text="Bound channel"/><TextBlock Text="{Binding Channel}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Channel}"/></StackPanel>
        </Grid>
       </Border>
@@ -70,6 +71,7 @@
      </StackPanel>
     </ScrollViewer>
     <ScrollViewer IsVisible="{Binding ShowSession}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="100*" MaxWidth="760"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
      <StackPanel Spacing="14" HorizontalAlignment="Stretch">
       <Border Classes="panel">
        <StackPanel Spacing="12" IsEnabled="{Binding CanStart}">
@@ -90,8 +92,10 @@
       </Border>
       <Border Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="section" Text="Before you start"/><TextBlock Text="{Binding WorkerStatus}" Classes="muted" TextWrapping="Wrap"/><TextBlock Text="Use Connection to pair the plugin once. Start the receiver, then start the diagnostic stream in Sunbird and request /stats." TextWrapping="Wrap"/></StackPanel></Border>
      </StackPanel>
+    </Grid>
     </ScrollViewer>
     <ScrollViewer IsVisible="{Binding ShowTemplates}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="100*" MaxWidth="760"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
      <StackPanel Spacing="14" HorizontalAlignment="Stretch">
       <Border Classes="panel">
        <StackPanel Spacing="13" IsEnabled="{Binding CanStart}">
@@ -107,6 +111,7 @@
        </StackPanel>
       </Border>
      </StackPanel>
+    </Grid>
     </ScrollViewer>
     <Grid IsVisible="{Binding ShowActivity}" RowDefinitions="Auto,Auto,*" RowSpacing="10">
      <WrapPanel Orientation="Horizontal">
@@ -135,6 +140,7 @@
      </ListBox>
     </Grid>
     <ScrollViewer IsVisible="{Binding ShowConnection}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="100*" MaxWidth="760"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
      <StackPanel Spacing="14" HorizontalAlignment="Stretch">
       <Border Classes="panel"><StackPanel Spacing="12">
        <TextBlock Classes="section" Text="Plugin pairing"/><TextBlock Text="{Binding PairStatus}" TextWrapping="Wrap"/>
@@ -146,6 +152,7 @@
        <Button Classes="danger" Content="Rotate key…" Click="RotateKey" IsEnabled="{Binding CanStart}" HorizontalAlignment="Left"/>
       </StackPanel></Border>
      </StackPanel>
+    </Grid>
     </ScrollViewer>
    </Grid>
    <Border Grid.Row="2" BorderBrush="#2C3749" BorderThickness="0,1,0,0" Padding="0,12,0,0">

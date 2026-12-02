@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Snowball.Desktop.ViewModels;
+using Snowball.Desktop.Services;
 
 namespace Snowball.Desktop;
 
@@ -10,6 +11,8 @@ public partial class MainWindow : Window
     private readonly SessionViewModel model;
     private readonly DispatcherTimer timer;
     private bool closing;
+    private readonly MotionPlayer motion = new();
+    private readonly Dictionary<string, string> lastMetric = new();
     public MainWindow()
     {
         InitializeComponent();
@@ -17,6 +20,8 @@ public partial class MainWindow : Window
         try { Icon = DesktopIcon.Create(); }
         catch (Exception ex) { model.Report("Window icon unavailable: " + ex.GetType().Name); }
         DataContext = model;
+        if (this.FindControl<TextBlock>("MotionStatus") is { } status) status.Text = MotionPolicy.Enabled ? "Motion on" : "Motion off";
+        if (this.FindControl<Grid>("PageHost") is { } host) host.RenderTransform = new Avalonia.Media.TranslateTransform();
         Opened += (_, _) => model.UpdateScaling(RenderScaling);
         ScalingChanged += (_, _) => model.UpdateScaling(RenderScaling);
         timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -27,15 +32,34 @@ public partial class MainWindow : Window
         // Drain only while a session owns the worker. Final drain happens in StartAsync.
         model.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(SessionViewModel.PageIndex) && this.FindControl<Grid>("PageHost") is { } page)
+                motion.Page(page);
+            if (MotionPolicy.Enabled)
+            {
+                (string? Name, string Value) metricInfo = e.PropertyName switch
+                {
+                    nameof(SessionViewModel.Inventory) => ("InventoryMetric", model.Inventory),
+                    nameof(SessionViewModel.Coins) => ("CoinsMetric", model.Coins),
+                    nameof(SessionViewModel.Cooldown) => ("CooldownMetric", model.Cooldown),
+                    _ => (null, "")
+                };
+                if (metricInfo.Name is string metricName && metricInfo.Value != "—" &&
+                    (!lastMetric.TryGetValue(metricName, out var previous) || previous != metricInfo.Value))
+                {
+                    lastMetric[metricName] = metricInfo.Value;
+                    if (model.ShowOverview && this.FindControl<TextBlock>(metricName) is { } metric)
+                        motion.Metric(metric);
+                }
+            }
             if (e.PropertyName == nameof(SessionViewModel.CanStop))
             {
-                if (model.CanStop) timer.Start(); else timer.Stop();
+                if (model.CanStop) { lastMetric.Clear(); timer.Start(); } else timer.Stop();
             }
             if (e.PropertyName is nameof(SessionViewModel.ShowActivity) or nameof(SessionViewModel.LogSummary) or nameof(SessionViewModel.FollowLog))
                 FollowActivity();
         };
         Closing += OnWindowClosing;
-        Closed += (_, _) => { timer.Stop(); model.SaveSettings(); };
+        Closed += (_, _) => { timer.Stop(); motion.CancelAll(); model.SaveSettings(); };
     }
     private void FollowActivity()
     {

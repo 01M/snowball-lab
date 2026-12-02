@@ -45,7 +45,7 @@
     <Style Selector="TextBlock.caption"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{StaticResource AppMuted}"/></Style>
     <Style Selector="Button">
       <Setter Property="Padding" Value="14,9"/><Setter Property="CornerRadius" Value="8"/>
-      <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.12"/></Transitions></Setter>
+      <Setter Property="Transitions" Value="{x:Null}"/>
     </Style>
     <Style Selector="Button:pointerover"><Setter Property="Opacity" Value=".88"/></Style>
     <Style Selector="Button:pressed"><Setter Property="Opacity" Value=".75"/></Style>

@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.VisualTree;
+using Snowball.Desktop.Services;
 
 namespace Snowball.Desktop.Controls;
 
@@ -12,13 +14,30 @@ public sealed class ObservationChart : Control
         AvaloniaProperty.Register<ObservationChart, bool>(nameof(Percent));
     public double?[]? Samples { get => GetValue(SamplesProperty); set => SetValue(SamplesProperty, value); }
     public bool Percent { get => GetValue(PercentProperty); set => SetValue(PercentProperty, value); }
+    private static readonly StyledProperty<double> PointGlowProperty =
+        AvaloniaProperty.Register<ObservationChart, double>("PointGlow", 0);
+    private readonly MotionPlayer motion = new();
     private static readonly IBrush GridBrush = new SolidColorBrush(Color.Parse("#2A3548"));
     private static readonly IBrush Blue = new SolidColorBrush(Color.Parse("#82D6FA"));
     private static readonly IBrush Gold = new SolidColorBrush(Color.Parse("#EDBD79"));
     private static readonly Pen GridPen = new(GridBrush, 1);
     private static readonly Pen InventoryPen = new(Blue, 2);
     private static readonly Pen CoinPen = new(Gold, 2);
-    static ObservationChart() => AffectsRender<ObservationChart>(SamplesProperty, PercentProperty);
+    static ObservationChart() => AffectsRender<ObservationChart>(SamplesProperty, PercentProperty, PointGlowProperty);
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != SamplesProperty) return;
+        motion.Cancel(this);
+        if (IsLoaded && IsEffectivelyVisible && Samples is { Length: > 0 } samples &&
+            samples[^1] is double value && double.IsFinite(value))
+            motion.Play(this, 150, (PointGlowProperty, 1d, 0d));
+    }
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        motion.CancelAll();
+        base.OnDetachedFromVisualTree(e);
+    }
     public override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -49,6 +68,15 @@ public sealed class ObservationChart : Control
             else context.DrawEllipse(brush, null, point, 2.5, 2.5);
             previous = point;
         }
-        if (previous is Point end) context.DrawEllipse(brush, null, end, 3, 3);
+        if (previous is Point end)
+        {
+            var glow = Math.Clamp(GetValue(PointGlowProperty), 0, 1);
+            if (glow > 0)
+            {
+                using (context.PushOpacity(glow * .36))
+                    context.DrawEllipse(brush, null, end, 4 + 2 * glow, 4 + 2 * glow);
+            }
+            context.DrawEllipse(brush, null, end, 3, 3);
+        }
     }
 }

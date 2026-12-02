@@ -1,0 +1,52 @@
+<Styles xmlns="https://github.com/avaloniaui"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Loaded only if Windows allows animations. -->
+  <Style Selector="Button">
+    <Setter Property="Transitions"><Transitions>
+      <DoubleTransition Property="Opacity" Duration="0:0:0.1"/>
+      <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.1"/>
+    </Transitions></Setter>
+  </Style>
+  <Style Selector="Button /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Transitions"><Transitions>
+      <BrushTransition Property="Background" Duration="0:0:0.1"/>
+      <BrushTransition Property="BorderBrush" Duration="0:0:0.1"/>
+      <BrushTransition Property="Foreground" Duration="0:0:0.1"/>
+    </Transitions></Setter>
+  </Style>
+  <Style Selector="ListBox.nav ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Transitions"><Transitions>
+      <BrushTransition Property="Background" Duration="0:0:0.12"/>
+      <BrushTransition Property="Foreground" Duration="0:0:0.12"/>
+    </Transitions></Setter>
+  </Style>
+  <Style Selector="Path.navIcon">
+    <Setter Property="Transitions"><Transitions>
+      <BrushTransition Property="Stroke" Duration="0:0:0.12"/>
+    </Transitions></Setter>
+  </Style>
+  <Style Selector="ComboBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Transitions"><Transitions>
+      <BrushTransition Property="Background" Duration="0:0:0.1"/>
+      <BrushTransition Property="Foreground" Duration="0:0:0.1"/>
+    </Transitions></Setter>
+  </Style>
+  <Style Selector="ComboBox:dropdownopen /template/ Border#PopupBorder">
+    <Style.Animations>
+      <Animation Duration="0:0:0.1" Easing="CubicEaseOut">
+        <KeyFrame Cue="0%"><Setter Property="Opacity" Value=".72"/></KeyFrame>
+        <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1"/></KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+  <Style Selector="ProgressBar.meter">
+    <Setter Property="Transitions"><Transitions>
+      <DoubleTransition Property="Value" Duration="0:0:0.18" Easing="CubicEaseOut"/>
+    </Transitions></Setter>
+  </Style>
+  <Style Selector="Ellipse.statusDot">
+    <Setter Property="Transitions"><Transitions>
+      <BrushTransition Property="Fill" Duration="0:0:0.15"/>
+    </Transitions></Setter>
+  </Style>
+</Styles>
