@@ -35,7 +35,7 @@ Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; h
 
 Observed maximum levels: Bigger Pockets 10, Snow Shovel 5, Aim Training 10, Warm Mittens 5.
 
-The observed capacity sequence matches 5 + 3 × level through level V. The observed Pockets prices match rounded 20 × 1.5^(level − 1) through level V; the 152-coin level VI extrapolation was subsequently confirmed by the Beta 4 shop screen. Price growth of 1.8 for shovel is a hypothesis, not a confirmed general rule. Later levels should be verified from actual shop responses.
+The observed capacity sequence matches 5 + 3 × level through level V. The observed Pockets prices match rounded 20 × 1.5^(level − 1) through level V; the 152-coin level VI extrapolation was subsequently confirmed by the Beta 4 shop screen. Observed Snow Shovel prices for levels I–V are 30, 54, 97, 175 and 315 coins, all purchased. They are consistent with rounded 30 × 1.8^(level − 1), but this is an observed fit, not a general server pricing specification. Snow Shovel V is the observed maximum. Other unobserved upgrade levels still require actual shop evidence.
 
 Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The confirmed table now contains 22 of 30 upgrade levels, including unpurchased quotes.
 
@@ -52,7 +52,7 @@ Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40
 
 ## Model assumptions and unknowns
 
-Throw intervals of 5/10/15 seconds in v2.0.0 are hypothetical scenarios, not measured cooldowns. The 2.1 development version retains these defaults but allows each hypothetical interval to be adjusted from 3 to 60 seconds. Both offline tables share the same timing settings. The observed three-second throw cooldown and observed separation of collect/throw cooldowns are distinct from the assumed two-second interaction gap. Channel slow mode interaction and network delay remain unknown. The simulation assumes independent hit outcomes, uses a one-hour horizon, and evaluates each currently observed offer at most once. It does not establish future prices or guaranteed outcomes.
+Throw intervals of 5/10/15 seconds in v2.0.0 are hypothetical scenarios, not measured cooldowns. The released 2.1 series retains these defaults but allows each hypothetical interval to be adjusted from 3 to 60 seconds. Both offline tables share the same timing settings. The observed three-second throw cooldown and observed separation of collect/throw cooldowns are distinct from the assumed two-second interaction gap. Channel slow mode interaction and network delay remain unknown. The simulation assumes independent hit outcomes, uses a one-hour horizon, and evaluates each currently observed offer at most once. It does not establish future prices or guaranteed outcomes.
 
 Small samples cannot establish whether the listed hit chance is accurate; session review uses a Wilson interval to show uncertainty.
 

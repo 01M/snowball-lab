@@ -75,6 +75,50 @@ internal static class SmokeTests
             var icon = Convert.FromBase64String(iconReader.ReadToEnd().Trim());
             if (icon.Length != 4286 || icon[2] != 1 || icon[4] != 1 || icon[6] != 32 || icon[7] != 32 ||
                 BitConverter.ToUInt32(icon, 14) + 22 != icon.Length) return 23;
+            var reader = new ObservationReader();
+            if (reader.Read("#1 start | observed | none / none") is not null ||
+                reader.Read("inventory: 18/20 | coins: 424") is not null ||
+                reader.Read("collect cooldown: 18s | refill threshold: 6") is not null) return 24;
+            var current = reader.Read("accepted: 1 | rejected: 0 | cooldowns: 0 | duplicates: 0");
+            if (current is null || current.Inventory != "18/20" || current.Batch != "6" || current.Percent != 90) return 25;
+            reader.Read("#2 event | observed | stats / stats");
+            reader.Read("inventory: 18/20 | coins: 424");
+            current = reader.Read("accepted: 2 | rejected: 0 | cooldowns: 0 | duplicates: 0");
+            if (current is null || current.Cooldown != "—" || current.Batch != "—") return 26;
+            reader.Read("#3 snapshot | stale | none / none");
+            reader.Read("inventory: unavailable");
+            current = reader.Read("accepted: 2 | rejected: 0 | cooldowns: 0 | duplicates: 0");
+            if (current is null || current.Inventory != "—") return 27;
+            current = reader.Read("#4 end | missing | none / none");
+            if (current?.Counters != "Stream ended") return 28;
+            reader.Reset();
+            reader.Read("#1 start | observed | none / none");
+            reader.Read("inventory: 18/20 | coins: 424");
+            reader.Read("#2 event | observed | stats / stats");
+            if (!reader.Faulted || reader.Read("accepted: 2 | rejected: 0 | cooldowns: 0 | duplicates: 0") is not null) return 29;
+            reader.Reset();
+            reader.Read("#1 start | observed | none / none");
+            reader.Read("Log queue overflow: 2 lines omitted.");
+            if (!reader.Faulted) return 30;
+            reader.Reset();
+            reader.Read("#1 start | observed | none / none");
+            reader.Read("inventory: 21/20 | coins: 424");
+            if (!reader.Faulted) return 31;
+            reader.Reset();
+            reader.Read("#2 event | observed | stats / stats");
+            if (!reader.Faulted) return 32;
+            reader.Reset();
+            reader.Read("#1 start | observed | none / none");
+            reader.Read("inventory: 18/20 | coins: 424");
+            reader.Read("collect cooldown: 0s | refill threshold: 6");
+            if (!reader.Faulted) return 33;
+            // Pure bounded queue stress, no child process or clipboard.
+            var queue = new DiagnosticWorker(Path.Combine(dir,"unused.exe"));
+            for (int i = 0; i < 1100; i++) queue.Enqueue("fixture");
+            var drained = new List<string>();
+            for (int i = 0; i < 10; i++) drained.AddRange(queue.Drain());
+            if (drained.Count != 1025 || drained[0] != "Log queue overflow: 76 lines omitted." ||
+                drained.Skip(1).Any(s => s != "fixture") || queue.Drain().Any()) return 34;
             return 0;
         }
         catch { return 5; }

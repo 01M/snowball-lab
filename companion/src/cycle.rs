@@ -50,6 +50,26 @@ mod tests{
         assert_eq!(s.next(at(37),0,20),None);
         assert_eq!(s.next(at(38),0,20),Some(Command::Collect));
     }
+    #[test]fn synthetic_mixed_fixture(){
+        let t=Instant::now();
+        let at=|n|t+Duration::from_secs(n);
+        let mut scheduler=Scheduler::new(t,18,6).unwrap();
+        // Fixed fixture from verified shop parameters, not a live executor.
+        assert_eq!(scheduler.next(at(0),18,20),None);
+        let mut balls=18;
+        for second in [4,8,12,16]{
+            assert_eq!(scheduler.next(at(second),balls,20),Some(Command::Throw));
+            scheduler.completed(Command::Throw,at(second));
+            balls-=1;
+            assert_eq!(scheduler.next(at(second+1),balls,20),None);
+        }
+        assert_eq!(balls,14);
+        assert_eq!(scheduler.next(at(19),balls,20),Some(Command::Collect));
+        scheduler.completed(Command::Collect,at(19));
+        assert_eq!(scheduler.next(at(20),20,20),Some(Command::Throw));
+        assert_eq!(scheduler.next(at(37),0,20),None);
+        assert_eq!(scheduler.next(at(38),0,20),Some(Command::Collect));
+    }
     #[test]fn invalid_timing_and_empty(){
         let t=Instant::now();
         assert!(Scheduler::new(t,0,5).is_none());

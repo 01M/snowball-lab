@@ -21,6 +21,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private ThrowTemplate? selectedTemplate;
     private string progress = "—", channel = "Not bound", batch = "—";
     private readonly ObservationHistory history = new();
+    private readonly ObservationReader observationReader = new();
     private double inventoryPercent, progressPercent;
     private bool followLog = true;
     private int pageIndex, logFilter;
@@ -281,7 +282,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         SessionRequest request;
         try { request = SessionRequest.Create(ModeIndex, Actions, Steps, Own, Target, Gap, SelectedTemplate, Consent); }
         catch (Exception ex) { Report(ex.Message); return; }
-        Clear(); history.Reset(); HistoryChanged();
+        Clear(); observationReader.Reset(); history.Reset(); HistoryChanged();
         InventoryPercent = ProgressPercent = 0;
         Inventory = Coins = Cooldown = Batch = Progress = "—"; Channel = "Not bound"; Counters = "Waiting for observation";
         SetRunning(true); State = "Connecting";
@@ -298,12 +299,14 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                 : "Start plugin diagnostic stream, then manually run /stats.");
             var exitCode = await worker.RunAsync(key, request);
             while (Drain()) { }
-            State = exitCode == 0 ? "Completed" : "Stopped";
+            State = observationReader.Faulted ? "Error" : exitCode == 0 ? "Completed" : "Stopped";
             Report($"Worker exited: {exitCode}. Stop the plugin stream before restarting.");
         }
-        catch (Exception ex) { State = "Error"; Report(ex is InvalidDataException ? ex.Message : "Worker: " + ex.GetType().Name); }
+        catch (Exception ex) { while (Drain()) { } State = "Error"; Report(ex is InvalidDataException ? ex.Message : "Worker: " + ex.GetType().Name); }
         finally
         {
+            InvalidateObservation();
+            if (history.Gap()) HistoryChanged();
             if (lease is not null) Report(lease.Restore());
             Consent = false;
             SetRunning(false);
@@ -329,8 +332,24 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         bool graphChanged = false;
         foreach (var line in lines)
         {
-            graphChanged |= history.Observe(line);
-            if (line.StartsWith("Log queue overflow") || line.StartsWith("No snapshot for 60s")) graphChanged |= history.Gap();
+            var wasFaulted = observationReader.Faulted;
+            var observation = observationReader.Read(line);
+            if (!wasFaulted && observationReader.Faulted)
+            {
+                InvalidateObservation();
+                graphChanged |= history.Gap();
+                State = "Error";
+                Report("Error: incomplete observation stream. Restart receiver to restore live metrics.");
+            }
+            if (observation is not null)
+            {
+                ApplyObservation(observation);
+                graphChanged |= history.Observe(observation.Header);
+                if (observation.Inventory != "—")
+                    graphChanged |= history.Observe($"inventory: {observation.Inventory} | coins: {observation.Coins}");
+                else graphChanged |= history.Gap();
+            }
+            if (line.StartsWith("No snapshot for 60s")) graphChanged |= history.Gap();
             Observe(line);
         }
         if (graphChanged) HistoryChanged();
@@ -346,25 +365,23 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         LogChanged();
     }
 
+    private void InvalidateObservation()
+    {
+        Inventory = Coins = Cooldown = Batch = "—";
+        InventoryPercent = 0;
+    }
+    private void ApplyObservation(Observation observation)
+    {
+        Inventory = observation.Inventory; Coins = observation.Coins;
+        InventoryPercent = observation.Percent; Cooldown = observation.Cooldown; Batch = observation.Batch;
+        Counters = observation.Counters;
+        State = observation.Counters == "Stream ended" ? "Ending" :
+            observation.Inventory == "—" ? "Idle stream" : "Receiving";
+        Activity = observation.Header;
+    }
     private void Observe(string line)
     {
         if (line.StartsWith("Bridge v3 listening")) { State = "Listening"; Activity = line; }
-        if (line.StartsWith("#"))
-        {
-            State = line.Contains(" | stale | ") || line.Contains(" | missing | ") ? "Idle stream" : "Receiving";
-            Activity = line;
-        }
-        if (line.Contains(" end |")) { Inventory = Coins = Cooldown = Batch = "—"; InventoryPercent = 0; Counters = "Stream ended"; }
-        if (line.StartsWith("inventory: unavailable")) { Inventory = Coins = Cooldown = Batch = "—"; InventoryPercent = 0; }
-        var inv = Regex.Match(line, @"^inventory: (\d+/\d+) \| coins: (\d+)$");
-        if (inv.Success)
-        {
-            Inventory = inv.Groups[1].Value; Coins = inv.Groups[2].Value; Cooldown = Batch = "—";
-            var pair = Inventory.Split('/');
-            InventoryPercent = uint.TryParse(pair[0], out var b) && uint.TryParse(pair[1], out var c) && c > 0 && b <= c ? b * 100.0 / c : 0;
-        }
-        var time = Regex.Match(line, @"^collect cooldown: (\d+)s \| refill threshold: (\d+)$");
-        if (time.Success) { Cooldown = time.Groups[1].Value + "s"; Batch = time.Groups[2].Value; }
         if (line.StartsWith("Bound composer: ")) Channel = line["Bound composer: ".Length..];
         var step = Regex.Match(line, @"^Step (\d+)/(\d+): matching Tracker");
         if (step.Success)
@@ -376,10 +393,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         if (line.StartsWith("Fresh stats") || line.StartsWith("Validated shop") || line.StartsWith("Plan step") ||
             line.StartsWith("Cycle waiting") || line.StartsWith("Cycle timing") || line.StartsWith("Step "))
             Activity = line;
-        if (line.StartsWith("accepted:")) Counters = line;
         if (line.StartsWith("Rejected bridge request") || line.StartsWith("Error:")) Activity = line;
         if (line.Contains("pairing key mismatch")) PairStatus = "Key mismatch. Stop, copy the key and update Sunbird.";
-        if (line.Contains("No snapshot for 60s")) { State = "Idle stream"; Activity = line; }
-        if (line.Contains("Bridge ended") || line.Contains("Bridge session stopped")) { State = "Ending"; Activity = line; }
+        if (line.Contains("No snapshot for 60s")) { InvalidateObservation(); State = observationReader.Faulted ? "Error" : "Idle stream"; Activity = line; }
+        if (line.Contains("Bridge ended") || line.Contains("Bridge session stopped")) { State = observationReader.Faulted ? "Error" : "Ending"; Activity = line; }
     }
 }

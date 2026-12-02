@@ -78,3 +78,13 @@ No added polling timer or perpetual animation. Forms are capped at
 be checked on Windows; no claim of native 360 Hz is made.
 
 The sidebar reports Motion on/off. A failure to load optional motion styles disables custom motion rather than preventing app startup. Identical repeated metric values do not retrigger opacity feedback.
+
+## 0.11.6 — observation integrity
+The dashboard commits a complete receiver observation only after its
+header, inventory, optional timing and counters have been received.
+Malformed, missing or out-of-sequence lines and queue overflow invalidate
+the observation stream until restart. The 60s no-snapshot notice and
+worker exit clear live metrics, retaining previous graph history.
+A synthetic receiver replay and loopback malformed/truncated request
+tests are included in CI. The existing bounded scheduler has an
+additional fixed fixture; no execution changes. No visual redesign.

@@ -1,5 +1,7 @@
 # Storage inventory and dependency audit — roadmap 1.2
 
+Historical pre-migration inventory (dev.43), not the current storage contract. The 2.1 releases use 1,024 journal rows (schema 4, reads 3) and 256 archive segments. See [current architecture](../ARCHITECTURE.md#wasm-storage-211-unchanged-from-210) and [release evidence](RELEASE_CHECKLIST.md).
+
 2026-12-02. Reviewed main 8d7a0852db25ff32a1e4fbe332c38ff7e985b696 (dev.43 code). Static review, not a native/WASM execution. See [STORAGE_RESEARCH.md](STORAGE_RESEARCH.md) for host contract.
 
 Scope correction from user: old archives were deleted. No recovery, import or migration of deliberately removed legacy generations is requested. Preserve the active dev.43 journal v3 and segment archive v1, plus existing boards, ranks, catalog and preferences. The observed 117/128 journal and 28/32 segments are current-format evidence. Legacy-key source support does not establish those keys exist on the user's machine. Do not remove existing fallback paths in this audit or resurrect deleted records.

@@ -138,6 +138,25 @@ mod tests{
         assert!(headers(request("").replace(PATH,"/v1/snapshot").as_bytes(),KEY).is_err());
         assert!(headers(request("").replace("Bearer ","").as_bytes(),KEY).is_err());
     }
+    // Real loopback sockets, synthetic observations only. No UI or Discord.
+    #[test]fn rejects_truncated_and_malformed_body(){
+        let body="v3,1,start,missing,-,-,-,0,0,0,0,none,none,-,-";
+        for (len,payload) in [(body.len()+1,body.to_owned()),(body.len(),body.replacen("v3","v2",1))]{
+            let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr=listener.local_addr().unwrap();
+            let client=thread::spawn(move||{
+                let mut s=TcpStream::connect(addr).unwrap();
+                let req=request("").replace("Content-Length: 30",&format!("Content-Length: {len}"));
+                // Send the whole small fixture together and close the write side.
+                s.write_all(format!("{req}\r\n\r\n{payload}").as_bytes()).unwrap();
+                s.shutdown(std::net::Shutdown::Write).unwrap();
+            });
+            let (mut stream,_)=listener.accept().unwrap();
+            let result=read_request(&mut stream,KEY,Instant::now()+Duration::from_secs(2));
+            assert!(result.is_err());
+            client.join().unwrap();
+        }
+    }
     #[test]fn actual_loopback_request(){
         let listener=TcpListener::bind("127.0.0.1:0").unwrap();
         let addr=listener.local_addr().unwrap();

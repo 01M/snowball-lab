@@ -1,6 +1,16 @@
-# 2.1 release checklist
+# 2.1 release evidence ledger
 
-Status: final 2.1.0 native suite and clean corrected WASM pack passed; user confirms final build works, uploaded binary digest independently verified. Stable v2.1.0 published and asset digests verified; see section 21. Dev.47 native/build/benchmark and sampled Phoenix upgrade/restart passed; dev.48 sampled updated-host checks passed. See section 19 for exact final build evidence. Historical evidence below remains version-specific. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
+**Current status: v2.1.1 published as Latest; automatic distribution succeeded (2026-12-02).** This is a chronological evidence ledger, not an active backlog. Earlier unchecked items describe the state of their named development iteration; later evidence may supersede them. Genuine untested cases remain untested.
+
+| Current release gate | Evidence |
+| --- | --- |
+| Native tests and WASM | 173/173; matching push and tag build digest (sections 25–26) |
+| Third-party notices | Version-specific bundle generated, reviewed and attached; not legal certification (sections 27–28) |
+| Publication and distribution | Latest release and automatic binary update verified (section 28) |
+| Live host checks | Sampled 2.1.0 checks passed; repeat 2.1.1 smoke test omitted by user decision |
+| Future release description | Duplicate title removed from published 2.1.1; workflow fix committed, CI #9 passed, next real draft not yet exercised |
+
+See [ROADMAP.md](ROADMAP.md) for deferred work. Sections 1–3 refer to dev.23 unless stated otherwise. Historical development evidence and its uncertainties are retained below.
 
 ## 1. Build and static verification
 
@@ -251,3 +261,25 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [x] Confirmed stable v2.1.0 and distribution head 79fd742de9cefd763f837280a81a927576bf392e unchanged before handoff.
 - [x] Reviewed upstream SDK and SDK macro, confirmed SDK EUPL-1.2 and actual compiled allocator/guest bindings; recorded observed dependency versions and licensing scope in THIRD_PARTY_NOTICES.md. This is a preliminary inventory, not a complete license clearance. Original source remains MIT.
 - [ ] Create draft from the versioned candidate (or documentation-only descendant with identical build inputs), verify the actual release artifact, and test that exact binary in Phoenix. Complete dependency attribution/license bundle before publishing; do not claim MIT-only binary or treat the draft as a stable release.
+
+## 26. First automatic draft, v2.1.1 (2026-12-02)
+
+- [x] Tag v2.1.1 resolves to b6678cbdae834008619aa63dd9fb782dc2cf50fe. Release draft run [46957171586](https://github.com/01M/snowball-lab/actions/runs/46957171586) completed successfully, including validate, build and draft jobs. 173 passed, 0 failed/ignored/measured/filtered, 0.35s. Manifest 2.1.1, 306440 bytes; SHA-256 de89035e3c15023f3a27643529daf48c227b413fa721d9096721c4343b8cd830, identical to prior push CI. Draft job verified checksum and reported draft URL https://github.com/01M/snowball-lab/releases/tag/untagged-7330195ef4dfa7236e46. Public-only release lookup by tag does not expose draft assets; no independent download performed here.
+- [x] User opted to omit repeated host smoke tests for this narrow patch. Exact rendered-response delivery and in-place host behavior remain unverified for 2.1.1, not claimed passed.
+- [x] Extracted 44 exact registry package versions from guest build compilation logs (includes build-time dependencies); Rust source commit resolved. Added manifest and a local notice collector that validates draft bytes and gathers original notices and checksum-verified crate source archives without rebuilding. Collector has not been run against the network in this environment.
+- [ ] Generate/review notice ZIP and attach to draft; verify applicable license scope and remaining obligations before publication. User must publish manually, then verify distribution; stable v2.1.0 remains untouched.
+
+## 27. v2.1.1 notice bundle verification
+
+- [x] User ran notice collector successfully and supplied the resulting THIRD_PARTY_LICENSES.zip: 4700615 bytes, SHA-256 3f503387365b8f5b67c5846a0ef7a95b4d59320804eea9ce10648c4048da4157. Independently checked uploaded archive bytes, ZIP integrity, exact inventory of 44 compiled registry package versions, all 44 crate archive SHA-256 values against the included registry checksum index, and all 140 extracted files against their crate source archives. 195 files total, project MIT, SDK EUPL-1.2, Rust standard-library copyright HTML and Rust license files present. Build identity matches v2.1.1 tag and the verified WASM hash. Registry checksums were not independently re-fetched; no linked-symbol analysis or legal certification is claimed.
+- [x] Superseded by section 28: exact companion archive attached and release API digest verified; publication and distribution confirmed. Source/notice links retained in README and third-party notices.
+
+## 28. v2.1.1 publication and automatic distribution (2026-12-02)
+
+- [x] Latest API confirms v2.1.1 published at 20:08:33 UTC, not draft/prerelease; tag remains b6678cbdae834008619aa63dd9fb782dc2cf50fe. Published WASM 306440 bytes, SHA-256 de89035e3c15023f3a27643529daf48c227b413fa721d9096721c4343b8cd830; checksum file 85 bytes, digest 1db9ff049fa12dcb09fd9436f2a210bd1e7191d979872bf95ddfa6cfc76d4707; notice ZIP 4700615 bytes, digest 3f503387365b8f5b67c5846a0ef7a95b4d59320804eea9ce10648c4048da4157. Release asset API digests match prior build and uploaded notice evidence.
+- [x] Automatic [Stable distribution #2](https://github.com/01M/snowball-lab/actions/runs/46959979921) triggered by publication, completed successfully. Job 143744932555 logs confirm checksum OK and new commit cc8f5766af2548589bc0339f65e6c37773490120. Independently checked distribution ref, parent 79fd742de9cefd763f837280a81a927576bf392e, and blob 09ab7591e3ee39213aa7a6a882c8dd47ffaf905e (306440 bytes). Workflow verified the uploaded blob; raw CDN download not independently tested here.
+- [x] CI, draft workflow and actual automatic stable write path verified end to end. Development/release of this patch closed; no tag movement, code changes or new build in this documentation update. Host smoke test deliberately skipped; live v2.1.1 behavior remains unverified. Full legal certification is outside this review.
+
+## 29. Release presentation and documentation closure
+
+- [x] User screenshot confirms duplicate H1 removed from the published v2.1.1 release description. Workflow commit 4bf753c2d2bc7f27a2d71a9140d40b8866d4a7de separates the title and body for future drafts and validates a nonempty body. [CI #9](https://github.com/01M/snowball-lab/actions/runs/46960790462) succeeded. The new draft path has not yet been executed; no new tag required for documentation cleanup.
