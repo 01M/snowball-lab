@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.24: cleanup removed in source; final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
+Status at dev.24: cleanup removed in source; pre-release polish reopened (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -36,4 +36,36 @@ Tested host: 2026.12.01.1955-39ea140. Evidence: supplied build output, screensho
 - [ ] Review final diff, test results, component size, hash, grants and source version.
 - [ ] Prepare accurate release notes and rollback instructions; older builds do not read journal v3. No stable tag/release or download link change until explicitly approved.
 
-Non-blocking UI polish noted during integration: redundant Back to shop button, navigation scrolls with long page content, compact graphs. These are deferred rather than mixed into the cleanup-only candidate.
+## 5. Reopened pre-release polish and audit backlog
+
+Do not treat dev.24 as the final release candidate. Cleanup is complete in source, but polish and the outstanding checks below must be addressed or explicitly deferred with a reason before final validation. Recovered from the dev.11 audit and dev.23 integration screenshots.
+
+### P1 — correctness of presentation and usable navigation
+
+- [ ] Overview: label account-wide accuracy separately from active-segment accuracy; display age of last accepted observation and distinguish last /stats where necessary. Do not equate old observation age with a proven parser error.
+- [ ] Leaderboard: show last saved personal rank with explicit Historical label and receipt time when no current own footer exists; never imply that it belongs to a newer public snapshot.
+- [ ] Remove redundant Back to shop button in Catalog. Keep main navigation accessible on long pages. Investigate bounded body Scroll(max-height) with navigation outside it; the pinned SDK has no sticky-position or viewport-size API, so validate actual window behavior before claiming fixed navigation.
+- [ ] Improve Leaderboard and Balance history chart readability and utilization of available space. Desktop renders SVG icons at fixed 20 px; do not promise arbitrary responsive dimensions. Preserve elapsed-time scale, segment gaps, common scale, flat series and bounds; test seams and narrow windows in Phoenix.
+- [ ] Clarify storage absence/read-failure ambiguity in remaining status text. Do not interpret a missing SDK get result as proof of new or erased data.
+
+### P2 — complete originally proposed usability improvements
+
+- [ ] Paginate all retained journal entries (128), all personal rank records (128/category), and consider navigation through the 32 saved segments instead of only latest rows. Clamp pages on account/category change and storage updates.
+- [ ] Preserve selected tab/subview on reopen within the same account session; reset account-scoped state appropriately.
+- [ ] Display quote receipt time in Catalog; distinguish observed prices from unobserved ones.
+- [ ] Add explicit user-triggered redacted Copy diagnostics; exclude account/message/target IDs, raw content, credentials and personal paths. Verify actual clipboard output.
+- [ ] Session: display observation span rather than claimed active play time; add per-listed-chance uncertainty intervals for retained groups with stated assumptions, not a pooled common-chance interval for mixed throws.
+- [ ] Review remaining partial/invalid storage and empty screen messages, explicit refresh behavior, and whether redundant controls can be removed.
+
+### Verification before final build/release
+
+- [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
+- [ ] Measure full-capacity serialization cost and repeated panel opening/closing in a controlled test; distinguish native timings from Phoenix measurements. Check graph behavior at multiple window sizes and document the host's limits.
+- [ ] Investigate the five pre-session v3 records if feasible; their presence alone does not demonstrate migration. Preserve v3, do not reset it merely to explain provenance.
+- [ ] Rebuild and revalidate the polished candidate; retain cleanup-removal check from section 3.
+
+### Lower-priority scope decisions (not yet implemented)
+
+- Composer button opt-out, configurable shortcut and Russian localization were suggested in the original audit. Decide explicitly whether to include them in 2.1 or defer; they are not completed.
+- Large lib.rs module split was explicitly deferred to after stabilization to avoid unnecessary regressions. No broad refactor or automation-branch changes as part of this polish.
+
