@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.49 — Independent chart defaults
+
+- Restore Wide SVG by default for Leaderboard Trends on user feedback; retain Text by default for Balance history. Independent in-memory mode selection, reset on account change/reload. Both retain Compact/Wide/Text and the SVG fallback warning.
+- Dev.48 host screenshots show 127 retained observations, zero UI errors and storage warnings, functioning Text charts and first-page boundary buttons. Installed host 2026.12.02.1126-eee357b. Exact dev.48 test/build/hash not supplied.
+- No changes to history, model, permissions or renderer algorithms. Shared host SVG registry remains limited; switching to Text avoids registering dynamic chart SVGs, not a global fix. Dev.49 native/build/host verification pending, 166 native tests expected.
+
 ## 2.1.0-dev.48 — Final host feedback
 
 - Default to the verified Text chart renderer on load/account reset. Keep optional Wide/Compact SVG with an explicit blank-chart fallback hint. The host's global 1024-asset registry remains a limitation; no claim to fix its implementation.
