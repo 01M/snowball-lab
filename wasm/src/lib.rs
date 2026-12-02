@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.5.
+//! Snowball Bot observation; local archive 2.1.0-dev.7.
 mod core;
 mod archive;
 mod board;
@@ -11,12 +11,12 @@ use crate::economy::{Shop,Input,Multi,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP
 use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_scores_for,parse_personal_for,utc,inventory_fill,window_rows,span_text,trend_range,trend_coords,tile_path};
 use crate::archive::{Archive,Record};
 use crate::core::{Tracker,TrackerView,Response,NAMES,parse_stats,parse_content};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use exports::sunbird::plugin::ui_handler::Event;
 use sunbird::plugin::{
     log::{write, Level},
     types::{Icon, Place},
-    ui::{mount, open_page, toast, Align, Button, ButtonStyle, Component,
+    ui::{mount, open_page, toast, choose, copy, Align, Button, ButtonStyle, Choice, Component,
          Mounted, Node, Scroll, Space, Stack, Text, TextStyle},
 };
 use sunbird_sdk::{Slot, Event as GatewayEvent};
@@ -28,7 +28,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -50,6 +50,9 @@ struct Page {
 }
 thread_local! {
     static HEADER: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
+    static QUICK_ENTRY: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
+    static QUICK_OPEN: Cell<bool> = const { Cell::new(false) };
+    static QUICK_STATUS: RefCell<&'static str> = const { RefCell::new("Not registered") };
     static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
     static TRACKER: RefCell<Tracker> = RefCell::new(Tracker::default());
     static ACCOUNT: RefCell<Option<u64>> = const { RefCell::new(None) };
@@ -169,7 +172,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.5: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.7: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("No archive returned by host");}
         }
@@ -226,7 +229,7 @@ fn persist(me:u64,message:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.5: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.7: storage error: {e:?}"));}
         }
     });
 }
@@ -328,7 +331,7 @@ fn response(v:&Value,command:&str)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.5: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.7: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -386,7 +389,7 @@ fn observe(payload:&Payload){
     }
     if matches!(outcome,"stats accepted"|"event accepted"){persist(me,message);}
     if let Some(event)=event{persist_journal(me,event,outcome,message);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.5: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.7: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -635,7 +638,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"2.1.0-dev.5 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,"2.1.0-dev.7 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         grid(&root,&[("RUNTIME","WASM",GREEN),("STORAGE",save_status,ICE),("GATEWAY","Incoming only",GREEN),("HISTORY","JS remains separate",ICE)])?;
@@ -654,6 +657,7 @@ fn content(screen: Hook) -> Result<Node,String>{
         text(&root,SHOP_STATUS.with_borrow(|s|*s),TextStyle::Body,None)?;
         text(&root,HISTORY_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;
         text(&root,JOURNAL_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;
+        text(&root,QUICK_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;
         return Ok(root);
     }
     if screen==Hook::Leaderboard{board_view(&root)?;return Ok(root);}
@@ -767,7 +771,7 @@ fn show() -> Result<(), String> {
     root.insert(&tabs, None);
     let body = content(Hook::Overview)?;
     root.insert(&body, None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.5", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.7", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, root, body, nav, screen: Hook::Overview }));
     Ok(())
 }
@@ -786,19 +790,48 @@ fn update(screen: Hook) -> Result<(), String> {
         Ok(())
     })
 }
+// The menu offers only local navigation and explicit copying of literal text.
+fn mount_quick_entry() -> Result<(),String>{
+    let n=node(Hook::QuickActions,Component::Button(Button{
+        label:"Snowball Lab · Quick Actions".to_owned(),
+        icon:Some(Icon::Mana("PanelOpen".to_owned())),
+        style:ButtonStyle::Icon,active:false,disabled:false,
+    }))?;
+    let mounted=mount(Slot::ComposerActions.name(),&n).map_err(|e|e.name().to_owned())?;
+    QUICK_ENTRY.set(Some((n,mounted)));
+    Ok(())
+}
+async fn quick_actions()->Result<(),String>{
+    if QUICK_OPEN.replace(true){return Ok(());}
+    let labels=["Copy /throw","Copy /collect","Open statistics"];
+    let options=labels.into_iter().map(|label|Choice{label:label.to_owned(),icon:None,danger:false}).collect();
+    let selected=choose(Some("Snowball Lab · Quick Actions".to_owned()),
+        Some("Copy command text to clipboard, or open local statistics. Nothing is sent.".to_owned()),
+        options).await;
+    QUICK_OPEN.set(false);
+    match selected{
+        Some(0)=>{copy("/throw");toast("Copy requested: /throw");}
+        Some(1)=>{copy("/collect");toast("Copy requested: /collect");}
+        Some(2)=>{
+            if PAGE.with_borrow(|p|p.is_some()){update(Hook::Overview)?;}else{show()?;}
+        }
+        _=>{}
+    }
+    Ok(())
+}
 struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.5",
-    version: "2.1.0-dev.5",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.7",
+    version: "2.1.0-dev.7",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.5".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.7".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -809,12 +842,20 @@ impl Plugin for Preview {
             subs.push(subscribe(tag.into(),event.name(),Filter{channel:Some(CHANNEL),guild:None,author:None}).map_err(|e|e.name().to_owned())?);
         }
         SUBS.set(subs);
-        write(Level::Info, "Snowball Lab 2.1.0-dev.5: gateway subscriptions active; run self /stats");
+        match mount_quick_entry(){
+            Ok(())=>QUICK_STATUS.set("Composer entry registered"),
+            Err(e)=>{
+                QUICK_STATUS.set("Composer entry unavailable");
+                write(Level::Warn,&format!("Snowball Lab: optional composer entry: {e}"));
+            }
+        }
+        write(Level::Info, "Snowball Lab 2.1.0-dev.7: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(_tag: Hook,payload:&Payload){observe(payload);}
     async fn ui_event(tag: Hook, event: Event, _place: Place) {
         let result = match (tag, event) {
+            (Hook::QuickActions, Event::Press) => quick_actions().await,
             (Hook::Root, Event::Dismissed) => { PAGE.set(None); Ok(()) }
             (Hook::Header, Event::Press) => {
                 if PAGE.with_borrow(|p| p.is_some()) { Ok(()) } else { show() }
@@ -873,8 +914,8 @@ impl Plugin for Preview {
             _ => Ok(()),
         };
         if let Err(e) = result {
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.5: {e}"));
-            toast("Snowball Lab 2.1.0-dev.5 could not draw this screen");
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.7: {e}"));
+            toast("Snowball Lab 2.1.0-dev.7 could not draw this screen");
         }
     }
 }

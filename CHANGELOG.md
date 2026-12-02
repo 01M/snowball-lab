@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.7 — Quick Actions
+
+- Optional composer button opens a native choice dialog: copy literal /throw or /collect text, or open local statistics. Dismissal does nothing. Clipboard is requested only after explicit selection; the host API has no success result. No composer insertion, outgoing requests, command execution or new grants.
+- Keep the original header entry and diagnostics; optional composer mount failure does not stop observation. Version dev.6 skipped to distinguish this source from the separate experimental dev.6 build.
+- Capability Probe confirmed composer press, native dialog and clipboard on the installed Phoenix runtime. Combined Snowball Lab compilation and smoke test remain pending.
+
 ## 2.1.0-dev.5 — Leaderboard categories and time windows
 
 - Separate Hits, Coins and Pelted by embed title and score unit; separate public and account-scoped personal histories. Existing Hits archive is read as fallback and kept untouched; new public keys are independent.
