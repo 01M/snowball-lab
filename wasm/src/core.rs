@@ -66,6 +66,34 @@ fn pair(s:&str)->Option<(u32,u32)> {
     let (a,b)=(number(a)?,number(b)?);
     (b>0 && a<=b).then_some((a,b))
 }
+/// Caller identity is not proof of the subject of a stats response.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum StatsOwner { Verified, Foreign, Unverified }
+pub fn stats_title(title:&str)->bool{
+    let title=title.trim();
+    matches!(title,"Snowball Stats"|"❄ Snowball Stats"|"❄️ Snowball Stats")
+}
+fn mention_id(description:&str)->Option<u64>{
+    if description.len()>64{return None;}
+    let inner=description.trim().strip_prefix("<@")?.strip_suffix('>')?;
+    let digits=inner.strip_prefix('!').unwrap_or(inner);
+    if digits.is_empty()||!digits.bytes().all(|b|b.is_ascii_digit()){return None;}
+    digits.parse::<u64>().ok().filter(|n|*n!=0)
+}
+/// The stats embed must identify one subject by exact mention. Targets are
+/// additional constraints, not a substitute for subject evidence.
+/// None in targets means an explicitly present but malformed non-null target.
+pub fn stats_owner(me:u64,description:Option<&str>,targets:&[Option<u64>])->StatsOwner{
+    if me==0{return StatsOwner::Unverified;}
+    let subject=description.and_then(mention_id);
+    if subject.is_some_and(|id|id!=me)||targets.iter().any(|t|t.is_some_and(|id|id!=0&&id!=me)){
+        return StatsOwner::Foreign;
+    }
+    if targets.iter().any(|t|*t!=Some(me))||subject!=Some(me){
+        return StatsOwner::Unverified;
+    }
+    StatsOwner::Verified
+}
 pub fn parse_stats(fields:&[(String,String)])->Result<Stats,&'static str> {
     let field=|key:&'static str|->Result<String,&'static str>{
         let mut f=fields.iter().filter(|(k,_)|k.trim()==key);
@@ -169,6 +197,11 @@ impl Tracker {
         id!=0&&id>=self.checkpoint&&self.seen.values().any(|(message,_)|*message==id)
     }
     /// Incomplete edits cannot be applied or counted as another result.
+    pub fn note_stats_owner_conflict(&mut self,id:u64)->bool{
+        if !self.knows_message(id){return false;}
+        self.reject("owner of known stats response no longer verified; refresh stats");
+        true
+    }
     pub fn note_partial_update(&mut self,id:u64)->bool{
         if !self.knows_message(id){return false;}
         self.reject("incomplete update to known response; refresh stats");
@@ -425,6 +458,44 @@ mod tests {
         assert_eq!(t.apply(n+1,n+1,Response::Stats(s)),"stats accepted");
         assert!(!t.knows_message(2));assert!(!t.note_partial_update(2));
         assert!(t.knows_message(n+1));assert!(t.stale.is_none());assert_eq!(t.rejected,0);
+    }
+    #[test]fn stats_owner_requires_exact_subject(){
+        use StatsOwner::*;
+        let me=123;
+        for text in ["<@123>","<@!123>","  <@123>\n"]{
+            assert_eq!(stats_owner(me,Some(text),&[]),Verified);
+            assert_eq!(stats_owner(me,Some(text),&[Some(me)]),Verified);
+        }
+        for text in ["@123","<@&123>","<@123> <@456>","For <@123>","<@0>","<@>","<@+123>","<@18446744073709551616>","<@123> extra"]{
+            assert_eq!(stats_owner(me,Some(text),&[]),Unverified);
+        }
+        assert_eq!(stats_owner(me,None,&[Some(me)]),Unverified);
+        assert_eq!(stats_owner(0,Some("<@0>"),&[]),Unverified);
+    }
+    #[test]fn stats_owner_checks_foreign_and_conflicting_targets(){
+        use StatsOwner::*;
+        assert_eq!(stats_owner(123,Some("<@456>"),&[]),Foreign);
+        assert_eq!(stats_owner(123,Some("<@456>"),&[Some(123)]),Foreign);
+        assert_eq!(stats_owner(123,Some("<@123>"),&[Some(123),Some(456)]),Foreign);
+        assert_eq!(stats_owner(123,Some("<@123>"),&[None]),Unverified);
+        assert_eq!(stats_owner(123,Some("<@123>"),&[Some(0)]),Unverified);
+        assert_eq!(stats_owner(123,None,&[Some(456)]),Foreign);
+    }
+    #[test]fn stats_title_requires_known_format(){
+        for title in ["Snowball Stats","❄ Snowball Stats","❄️ Snowball Stats"]{assert!(stats_title(title));}
+        for title in ["Not Snowball Stats","Snowball Stats extras","Upgrade Shop",""]{assert!(!stats_title(title));}
+    }
+    #[test]fn conflicting_known_stats_owner_never_mutates_observation(){
+        let mut t=seeded();
+        let before=t.state.clone();let segment=t.segment;
+        assert!(!t.note_stats_owner_conflict(999));
+        assert!(t.stale.is_none());
+        assert!(t.note_stats_owner_conflict(1));
+        assert_eq!(t.state,before);assert_eq!(t.segment,segment);
+        assert_eq!(t.accepted,1);assert_eq!(t.rejected,1);
+        assert_eq!(t.last_rejection,Some("owner of known stats response no longer verified; refresh stats"));
+        let fresh=before.unwrap();
+        assert_eq!(t.apply(2,2,Response::Stats(fresh)),"stats accepted");assert!(t.stale.is_none());
     }
     #[test]fn formatted_upgrades(){
         let mut f=fields();

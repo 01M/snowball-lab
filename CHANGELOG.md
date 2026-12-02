@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.14 — Stats subject verification (audit step 3)
+
+- An own interaction caller is not sufficient to prove stats ownership. Require exactly one recognized stats embed and an exact numeric user mention in its description matching the current account; any non-null explicit target in either metadata object must agree. Malformed or missing subject evidence is not silently treated as self. The same embed is used for parsing numeric fields.
+- Foreign/unverified snapshots never update live or saved statistics. A conflicting already-known message marks the tracker stale; unrelated foreign responses do not. Diagnostics shows identity-check counts separately from accepted observations; no raw subject IDs or descriptions are logged. Existing archives are preserved, not retroactively certified.
+- Four additional host-independent tests (78 expected). The actual stats description was redacted in the earlier probe; mention grammar remains an assumption to verify on a real client. A different description format will fail closed until supported. No new grants or storage changes.
+
 ## 2.1.0-dev.13 — Partial message update handling (audit step 2)
 
 - Distinguish MESSAGE_CREATE from MESSAGE_UPDATE. Pinned SDK forwards the dispatch JSON, not a fully merged cached message. Route only updates with independently present bot identity, relevant flags, command, required result field and (for personal responses) own caller and interaction key. Normal response validation still applies. Never merge partial data or invent missing fields.
