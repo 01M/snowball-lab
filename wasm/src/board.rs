@@ -161,7 +161,8 @@ pub fn trend_range(rows:&[Snapshot],ranks:&[usize])->(i64,i64){
     if lo==hi{hi=1;}
     (lo,hi)
 }
-/// Six 24-unit tiles, real time along X. Pixel-level thinning bounds SVG size.
+pub const TREND_TILES:u32=12;
+/// Twelve 24-unit tiles, real time along X. Pixel-level thinning bounds SVG size.
 pub fn trend_coords(rows:&[Snapshot],rank:usize,lo:i64,hi:i64)->Vec<(u32,u32)>{
     let (Some(first),Some(last))=(rows.first(),rows.last()) else{return vec![];};
     let duration=last.time.saturating_sub(first.time);
@@ -169,7 +170,7 @@ pub fn trend_coords(rows:&[Snapshot],rank:usize,lo:i64,hi:i64)->Vec<(u32,u32)>{
     let span=(hi-lo).max(1);
     let mut points:Vec<(u32,u32)>=Vec::new();
     for r in rows{
-        let x=((u128::from(r.time.saturating_sub(first.time))*144)/u128::from(duration)).min(144) as u32;
+        let x=((u128::from(r.time.saturating_sub(first.time))*u128::from(TREND_TILES*24))/u128::from(duration)).min(u128::from(TREND_TILES*24)) as u32;
         let d=(i64::from(r.scores[rank])-i64::from(first.scores[rank])).clamp(lo,hi);
         let y=(21-((d-lo)*18+span/2)/span) as u32;
         if points.last().is_some_and(|p|p.0==x) && x!=0{
@@ -209,9 +210,18 @@ mod tests{
         let mut a=snap(1);let mut b=snap(2);let mut c=snap(3);
         a.time=100;b.time=200;c.time=500;a.scores[0]=100;b.scores[0]=110;c.scores[0]=90;
         let p=trend_coords(&[a,b,c],0,-10,10);
-        assert_eq!(p.iter().map(|p|p.0).collect::<Vec<_>>(),vec![0,36,144]);
+        assert_eq!(p.iter().map(|p|p.0).collect::<Vec<_>>(),vec![0,72,288]);
         assert!(p[1].1<p[0].1&&p[2].1>p[0].1);
-        assert!(!tile_path(&p,0).is_empty());assert!(!tile_path(&p,5).is_empty());
+        assert!(!tile_path(&p,0).is_empty());assert!(!tile_path(&p,TREND_TILES-1).is_empty());
+    }
+    #[test]fn widened_trend_dense_and_flat(){
+        let mut rows=Vec::new();
+        for i in 0..=1000u64{let mut s=snap(i+1);s.time=i+1;s.scores[0]=100;rows.push(s);}
+        let p=trend_coords(&rows,0,0,1);
+        assert_eq!(p.len(),(TREND_TILES*24+1) as usize);
+        assert_eq!(p.first(),Some(&(0,21)));assert_eq!(p.last(),Some(&(TREND_TILES*24,21)));
+        for i in 0..TREND_TILES{assert!(!tile_path(&p,i).is_empty());}
+        assert!(tile_path(&p,TREND_TILES).is_empty());
     }
     #[test]fn presentation_labels_and_windows(){
         for (i,m) in Metric::ALL.into_iter().enumerate(){

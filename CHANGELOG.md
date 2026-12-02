@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.11 — Navigation and optional panel shortcut
+
+- Separate leaderboard Scores, Trends and personal rank history; separate current segment, saved analytics and event journal. Wider twelve-tile elapsed-time trend plots include position #2, common scale and explicit span. No additional outgoing activity or grants.
+- Diagnostics shows the actual host version, and an opt-in Ctrl+Alt+9 local panel shortcut, off after reload. Retain the mounted handle until disabled, guard repeated opens and count received callbacks. Registration is not proof of callback delivery.
+- One extra host-independent trend test (66 expected). Native dialog sizing and sticky tabs remain host-controlled; no claim of runtime layout verification. Dev.9–11 await combined build and smoke test.
+
 ## 2.1.0-dev.10 — Journal export
 
 - Add explicit Copy JSON / Copy CSV actions to Session → Event journal. Export all retained accepted entries, not only the ten displayed rows. Stable export schema 1, fixed event/upgrade tokens, receipt milliseconds and ordinal segment numbers; preserve original receipt order including clock rollback. No account IDs, message IDs, raw payloads or internal segment IDs.
