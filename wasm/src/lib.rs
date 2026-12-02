@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.25.
+//! Snowball Bot observation; local archive 2.1.0-dev.26.
 mod core;
 mod archive;
 mod board;
@@ -10,7 +10,7 @@ mod ui_state;
 use crate::journal::Journal;
 use crate::history::{History,Rank,display_rank};
 use crate::economy::{Shop,Input,Multi,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project,multi,effect};
-use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,inventory_fill,window_rows,span_text,trend_range,trend_coords,tile_path};
+use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,inventory_fill,window_rows,span_text,trend_range,trend_coords,tile_path,PlotSize};
 use crate::archive::{Archive,Record};
 use crate::core::{Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,classify_update,UpdateDecision,StatsOwner,stats_owner,stats_title};
 use std::cell::{Cell, RefCell};
@@ -31,7 +31,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -60,7 +60,8 @@ const SESSION_SECTIONS:[(Hook,SessionSection,&str);3]=[
 ];
 struct Page {
     _mounted: Mounted,
-    root: Node,
+    _root: Node,
+    body_host: Node,
     body: Node,
     nav: Vec<(Hook, Node)>,
     screen: Hook,
@@ -71,6 +72,7 @@ thread_local! {
     static QUICK_ENTRY: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
     static QUICK_OPEN: Cell<bool> = const { Cell::new(false) };
     static UI_ERRORS: Cell<u32> = const { Cell::new(0) };
+    static CHART_SIZE: Cell<PlotSize> = const { Cell::new(PlotSize::Wide) };
     static QUICK_STATUS: RefCell<&'static str> = const { RefCell::new("Not registered") };
     static SHORTCUT_HANDLE: RefCell<Option<Mounted>> = const { RefCell::new(None) };
     static SHORTCUT_STATUS: RefCell<&'static str> = const { RefCell::new("Off (not registered)") };
@@ -198,6 +200,7 @@ fn sync_account()->Option<u64>{
         UPDATE_IGNORED.set(0);UPDATE_UNCERTAIN.set(0);UPDATE_ROUTED.set(0);
         OWNER_VERIFIED.set(0);OWNER_FOREIGN.set(0);OWNER_UNVERIFIED.set(0);RESTORED_SKIPPED.set(0);
         FRESHNESS.set(ui_state::Freshness::default());
+        CHART_SIZE.set(PlotSize::Wide);
         TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);SHOP_STATUS.set("Waiting for shop");*old=user;
         let Some(me)=user else{SAVE_STATUS.set("Waiting for account");return;};
         load_history(me);
@@ -206,7 +209,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.25: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.26: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -267,7 +270,7 @@ fn persist(me:u64,message:u64,time:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.25: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.26: storage error: {e:?}"));}
         }
     });
 }
@@ -422,7 +425,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.25: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.26: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -550,7 +553,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.25: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.26: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -567,14 +570,28 @@ fn inventory_bar(parent:&Node,value:u32,max:u32)->Result<(),String>{
     }
     parent.insert(&r,None);Ok(())
 }
-fn trend(parent:&Node,rows:&[Snapshot],rank:usize,lo:i64,hi:i64)->Result<(),String>{
-    let p=trend_coords(rows,rank,lo,hi);
-    let r=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
-    for i in 0..board::TREND_TILES{
-        let svg=format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{}" stroke="currentColor" stroke-width="2" fill="none"/></svg>"#,tile_path(&p,i));
-        r.insert(&node(Hook::Static,Component::Icon(Icon::Svg(svg)))?,None);
+fn chart_size_button(root:&Node,size:PlotSize)->Result<(),String>{
+    let label=match size{PlotSize::Wide=>"Compact chart",PlotSize::Compact=>"Wide chart"};
+    root.insert(&node(Hook::ChartSizeToggle,button(label,false))?,None);
+    Ok(())
+}
+/// The renderer fixes each SVG icon at 20px, so compose a bounded tile grid.
+/// Zero gap in both axes; host layout/seams still require live verification.
+fn plot_grid(parent:&Node,size:PlotSize,mut tile:impl FnMut(u32,u32)->String)->Result<(),String>{
+    let chart=node(Hook::Static,Component::Column(stack(Space::None,Align::Start,false)))?;
+    for y in 0..size.rows(){
+        let row=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
+        for x in 0..size.columns(){
+            let svg=format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{}</svg>"#,tile(x,y));
+            row.insert(&node(Hook::Static,Component::Icon(Icon::Svg(svg)))?,None);
+        }
+        chart.insert(&row,None);
     }
-    parent.insert(&r,None);Ok(())
+    parent.insert(&chart,None);Ok(())
+}
+fn trend(parent:&Node,rows:&[Snapshot],rank:usize,lo:i64,hi:i64,size:PlotSize)->Result<(),String>{
+    let points=trend_coords(rows,rank,lo,hi,size);
+    plot_grid(parent,size,|x,y|format!(r#"<path d="{}" stroke="currentColor" stroke-width="1.5" fill="none"/>"#,tile_path(&points,size,x,y)))
 }
 const METRIC_TABS:[(Hook,Metric);3]=[(Hook::BoardHits,Metric::Hits),(Hook::BoardCoins,Metric::Coins),(Hook::BoardPelted,Metric::Pelted)];
 const WINDOW_TABS:[(Hook,Window);5]=[(Hook::Board15m,Window::ALL[0]),(Hook::Board1h,Window::ALL[1]),(Hook::Board6h,Window::ALL[2]),(Hook::Board24h,Window::ALL[3]),(Hook::BoardAll,Window::ALL[4])];
@@ -652,12 +669,12 @@ fn board_view(root:&Node)->Result<(),String>{
     if section==BoardSection::Trends{
     if let Some(first)=first{
         divider(root)?;text(root,"Trend · Change over elapsed time",TextStyle::Heading,Some(ICE))?;
+        let size=CHART_SIZE.get();chart_size_button(root,size)?;
         let ranks=[0,1,2,4,9];let (lo,hi)=trend_range(rows,&ranks);
         for i in ranks{
             let d=i64::from(last.scores[i])-i64::from(first.scores[i]);
-            let line=row()?;
-            text(&line,&format!("#{} · {d:+} {}",i+1,metric.unit()),TextStyle::Label,Some(if d>0{GREEN}else if d<0{GOLD}else{ICE}))?;
-            trend(&line,rows,i,lo,hi)?;root.insert(&line,None);
+            text(root,&format!("#{} · {d:+} {}",i+1,metric.unit()),TextStyle::Label,Some(if d>0{GREEN}else if d<0{GOLD}else{ICE}))?;
+            trend(root,rows,i,lo,hi,size)?;
         }
         text(root,&format!("Elapsed: 0 → {} · shared vertical range {lo:+}…{hi:+}",span_text(last.time-first.time)),TextStyle::Body,None)?;
         text(root,&format!("{} observations · {} → {} · common scale {lo:+}…{hi:+} {}",rows.len(),utc(first.time),utc(last.time),metric.unit()),TextStyle::Muted,None)?;
@@ -706,7 +723,6 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     root.insert(&nav,None);
     divider(root)?;
     if section==EconomySection::Catalog{
-        root.insert(&node(Hook::EconomyShop,button("Back to shop",false))?,None);
         return catalog_view(root);
     }
     if section==EconomySection::Timing{
@@ -800,7 +816,8 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     text(root,"Screen-selected hypothetical sequences, not proven optimal or live forecasts. Refresh redraws local state only.",TextStyle::Muted,None)?;Ok(())
 }
 fn journal_summary_view(root:&Node)->Result<(),String>{
-    let data=JOURNAL.with_borrow(|j|j.as_ref().map(|j|(j.cumulative(),j.summary(),j.balance_plot())));
+    let size=CHART_SIZE.get();
+    let data=JOURNAL.with_borrow(|j|j.as_ref().map(|j|(j.cumulative(),j.summary(),j.balance_plot(size))));
     text(root,"Cumulative journal analytics",TextStyle::Heading,Some(ICE))?;
     let Some((total,s,plot))=data else{
         text(root,"Journal unavailable; no historical totals inferred.",TextStyle::Muted,None)?;return Ok(());
@@ -823,12 +840,8 @@ fn journal_summary_view(root:&Node)->Result<(),String>{
     if let Some(p)=plot{
         text(root,"Balance history",TextStyle::Heading,Some(ICE))?;
         text(root,&format!("Observed range: {}–{} coins · {} observations",p.min,p.max,p.count),TextStyle::Body,None)?;
-        let chart=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
-        for i in 0..journal::BALANCE_TILES{
-            let svg=format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{}</svg>"#,p.tile(i));
-            chart.insert(&node(Hook::Static,Component::Icon(Icon::Svg(svg)))?,None);
-        }
-        root.insert(&chart,None);
+        chart_size_button(root,size)?;
+        plot_grid(root,size,|x,y|p.tile(x,y))?;
         text(root,&format!("{} → {} · {}",utc(p.first),utc(p.last),span_text(p.last-p.first)),TextStyle::Muted,None)?;
         text(root,"Receipt time; latest nondecreasing clock range. Segment breaks are not joined.",TextStyle::Muted,None)?;
     }else{text(root,"Balance graph needs two distinct receipt times.",TextStyle::Muted,None)?;}
@@ -889,7 +902,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"2.1.0-dev.25 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,"2.1.0-dev.26 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         text(&root,"Runtime and archive",TextStyle::Heading,Some(ICE))?;
@@ -1066,7 +1079,7 @@ fn show() -> Result<(), String> {
     BOARD_WINDOW.set(Window::H1);
     SESSION_SECTION.set(SessionSection::Review);
     let root = node(Hook::Root, Component::Column(stack(Space::Md, Align::Stretch, false)))?;
-    let tabs = row()?;
+    let tabs = node(Hook::Static,Component::Row(stack(Space::Sm,Align::Center,true)))?;
     let mut nav = Vec::new();
     for (tag, label) in TABS {
         let n = node(tag, button(label, tag == Hook::Overview))?;
@@ -1075,10 +1088,15 @@ fn show() -> Result<(), String> {
     }
     tabs.insert(&node(Hook::Refresh,button("Refresh",false))?,None);
     root.insert(&tabs, None);
+    // Keep navigation outside the independently scrollable screen content.
+    // The host exposes no viewport query: a very short window may still scroll
+    // the outer modal. Use a fixed, conservative body height.
+    let body_host=node(Hook::Static,Component::Scroll(Scroll{max_height:Some(520),columns:1}))?;
     let body = content(Hook::Overview)?;
-    root.insert(&body, None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.25", &root).map_err(|e| e.name().to_owned())?;
-    PAGE.set(Some(Page { _mounted: mounted, root, body, nav, screen: Hook::Overview, view:ui_state::ViewState::default() }));
+    body_host.insert(&body,None);
+    root.insert(&body_host,None);
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.26", &root).map_err(|e| e.name().to_owned())?;
+    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen: Hook::Overview, view:ui_state::ViewState::default() }));
     Ok(())
 }
 fn update(screen: Hook) -> Result<(), String> {
@@ -1089,13 +1107,13 @@ fn update(screen: Hook) -> Result<(), String> {
             Err(e)=>{
                 // Subview preferences or account may already have changed.
                 // Detach the obsolete body and block its queued actions until recovery.
-                p.root.remove(&p.body);
+                p.body_host.remove(&p.body);
                 p.view.body_failed();
                 return Err(e);
             }
         };
-        p.root.remove(&p.body);
-        p.root.insert(&next, None);
+        p.body_host.remove(&p.body);
+        p.body_host.insert(&next, None);
         p.body = next;
         let previous=p.screen;
         p.screen = screen;
@@ -1172,15 +1190,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.25",
-    version: "2.1.0-dev.25",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.26",
+    version: "2.1.0-dev.26",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.25".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.26".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1199,7 +1217,7 @@ impl Plugin for Preview {
                 write(Level::Warn,&format!("Snowball Lab: optional composer entry: {e}"));
             }
         }
-        write(Level::Info, "Snowball Lab 2.1.0-dev.25: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.26: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1225,6 +1243,15 @@ impl Plugin for Preview {
             (Hook::Overview | Hook::Leaderboard | Hook::Session | Hook::Economy | Hook::Diagnostics,
              Event::Press) => update(tag),
             (Hook::ExportJournalJson | Hook::ExportJournalCsv, Event::Press) => export_journal(tag),
+            (Hook::ChartSizeToggle,Event::Press)=>{
+                let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|p.screen));
+                let active=match screen{
+                    Some(Hook::Leaderboard)=>BOARD_SECTION.with_borrow(|s|*s==BoardSection::Trends),
+                    Some(Hook::Session)=>SESSION_SECTION.with_borrow(|s|*s==SessionSection::Analytics),
+                    _=>false,
+                };
+                if active{CHART_SIZE.set(CHART_SIZE.get().toggled());update(screen.expect("active chart"))}else{Ok(())}
+            },
             (Hook::SessionReview | Hook::SessionAnalytics | Hook::SessionJournal, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session)){
                     if let Some((_,section,_))=SESSION_SECTIONS.iter().find(|(h,_,_)|*h==tag){SESSION_SECTION.set(*section);}
@@ -1278,7 +1305,7 @@ impl Plugin for Preview {
         };
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.25: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.26: {e}"));
             toast("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

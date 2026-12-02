@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.26 — Navigation and chart layout (polish step 2)
+
+- Place top-level navigation and Refresh outside a dedicated 520px bounded scroll body; wrap main navigation when needed. Preserve redraw recovery in the body container. The host can still scroll the outer modal on very short windows. Remove redundant Back to shop.
+- Use wide (18×2) or compact (12×1) SVG tile grids for leaderboard trends and journal balances. Move trend labels above plots, clip on both axes with common scales, preserve vertical same-X transitions and segment gaps. Toggle size locally; default wide, reset on account change. No external images or network calls.
+- Four additional host-independent tests (112 expected), including seam clipping, vertical changes, common scales and disconnected journal segments. Native/WASM build, actual Phoenix layout and performance verification pending. No storage or grant changes.
+
 ## 2.1.0-dev.25 — Observation freshness and rank presentation (polish step 1)
 
 - Record accepted-state and verified stats receipt times separately in account-session memory. Cooldowns, duplicates, shop and rejected responses do not advance state freshness. Archive and journal writes share the same receipt timestamp for an event. Display account accuracy and segment accuracy separately; age does not guarantee current state.

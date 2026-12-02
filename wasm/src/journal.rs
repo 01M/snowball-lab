@@ -141,24 +141,29 @@ impl Totals{
         Self::from_numbers(&prefix)
     }
 }
-pub const BALANCE_TILES:u32=12;
+use crate::board::{PlotSize,tile_path};
 /// Receipt-time plot of the newest nondecreasing clock suffix. Never connect
 /// distinct observation segments; points and lines are display-only.
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct BalancePlot{
     pub first:u64,pub last:u64,pub min:u32,pub max:u32,pub count:usize,
     pub runs:Vec<Vec<(u32,u32)>>,
+    pub size:PlotSize,
 }
 impl BalancePlot{
-    pub fn tile(&self,tile:u32)->String{
+    pub fn tile(&self,col:u32,row:u32)->String{
+        use std::fmt::Write as _;
         let mut svg=String::new();
-        if tile>=BALANCE_TILES{return svg;}
-        let left=tile*24;let right=left+24;
+        if col>=self.size.columns()||row>=self.size.rows(){return svg;}
+        let left=col*24;let top=row*24;
         for run in &self.runs{
-            svg.push_str(&format!(r#"<path d="{}" stroke="currentColor" stroke-width="1.5" fill="none"/>"#,crate::board::tile_path(run,tile)));
+            let path=tile_path(run,self.size,col,row);
+            if !path.is_empty(){let _=write!(svg,r#"<path d="{path}" stroke="currentColor" stroke-width="1.5" fill="none"/>"#);}
             for &(x,y) in run{
-                if x>=left&&(x<right||(tile+1==BALANCE_TILES&&x==right)){
-                    svg.push_str(&format!(r#"<circle cx="{}" cy="{y}" r="0.9" fill="currentColor"/>"#,x-left));
+                // Include overlapping marker edges on both sides of tile seams.
+                if x.saturating_add(1)>=left&&x<=left+25&&y.saturating_add(1)>=top&&y<=top+25{
+                    let cx=i64::from(x)-i64::from(left);let cy=i64::from(y)-i64::from(top);
+                    let _=write!(svg,r#"<circle cx="{cx}" cy="{cy}" r="1" fill="currentColor"/>"#);
                 }
             }
         }
@@ -188,7 +193,7 @@ impl Journal{
         out.chance_groups=groups.into_iter().map(|(chance,(hits,misses))|(chance,hits,misses)).collect();
         out
     }
-    pub fn balance_plot(&self)->Option<BalancePlot>{
+    pub fn balance_plot(&self,size:PlotSize)->Option<BalancePlot>{
         let start=self.entries.windows(2).rposition(|w|w[1].time<w[0].time).map_or(0,|i|i+1);
         let rows=&self.entries[start..];
         let first=rows.first()?.time;let last=rows.last()?.time;
@@ -200,12 +205,12 @@ impl Journal{
         let mut runs:Vec<Vec<(u32,u32)>>=vec![];let mut previous=None;
         for e in rows{
             if previous!=Some(e.segment){runs.push(vec![]);previous=Some(e.segment);}
-            let x=(u128::from(e.time-first)*u128::from(BALANCE_TILES*24)/u128::from(duration)) as u32;
-            let y=if span==0{12}else{21-((u64::from(e.coins-min)*18+span/2)/span) as u32};
+            let x=(u128::from(e.time-first)*u128::from(size.width())/u128::from(duration)) as u32;
+            let y=size.y(u64::from(e.coins-min),span);
             let run=runs.last_mut().expect("segment started");
             if run.last()!=Some(&(x,y)){run.push((x,y));}
         }
-        Some(BalancePlot{first,last,min,max,count:rows.len(),runs})
+        Some(BalancePlot{first,last,min,max,count:rows.len(),runs,size})
     }
     pub fn push(&mut self,e:Entry)->bool{
         if self.account==0||!e.valid()||self.entries.last().is_some_and(|p|e.message<=p.message||e.segment<p.segment){return false;}
@@ -345,19 +350,31 @@ mod tests{
         let s=j.summary();assert_eq!((s.observations,s.segments,s.hits,s.misses,s.earned,s.spent,s.net()),(5,2,1,1,13,164,-151));
         assert_eq!(s.chance_groups,vec![(70,1,1)]);
         assert_eq!(Journal::decode(&j.encode(),42).unwrap().summary(),s);
-        assert_eq!(j.balance_plot().unwrap().runs.len(),2);
+        assert_eq!(j.balance_plot(PlotSize::Compact).unwrap().runs.len(),2);
     }
     #[test]fn balance_plot_breaks_and_clock_rollback(){
         let mut j=Journal::new(42);
         for (message,time,segment,coins) in [(1,1000,1,100),(2,2000,1,200),(3,3000,3,250),(4,500,3,300),(5,1000,3,350),(6,1500,6,350)]{
             assert!(j.push(Entry{message,time,segment,event:Event::Snapshot,balls:0,capacity:5,coins,chance:50}));
         }
-        let p=j.balance_plot().unwrap();
+        let p=j.balance_plot(PlotSize::Compact).unwrap();
         assert_eq!((p.first,p.last,p.min,p.max,p.count),(500,1500,300,350,3));
         assert_eq!(p.runs,vec![vec![(0,21),(144,3)],vec![(288,3)]]);
-        assert!(p.tile(11).contains("circle"));assert!(p.tile(BALANCE_TILES).is_empty());
+        assert!(p.tile(11,0).contains("circle"));assert!(p.tile(12,0).is_empty());
         assert_eq!(j.summary().observations,6);
-        let empty=Journal::new(42);assert!(empty.balance_plot().is_none());assert_eq!(empty.summary(),Summary::default());
+        let empty=Journal::new(42);assert!(empty.balance_plot(PlotSize::Compact).is_none());assert_eq!(empty.summary(),Summary::default());
+    }
+    #[test]fn wide_balance_preserves_gaps_and_same_time_changes(){
+        let mut j=Journal::new(42);
+        for (message,time,segment,coins) in [(1,1000,1,100),(2,1000,1,200),(3,2000,1,200),(4,3000,4,100)]{
+            assert!(j.push(Entry{message,time,segment,event:Event::Snapshot,balls:0,capacity:5,coins,chance:50}));
+        }
+        let p=j.balance_plot(PlotSize::Wide).unwrap();
+        assert_eq!(p.runs,vec![vec![(0,45),(0,3),(216,3)],vec![(432,45)]]);
+        assert!(p.tile(0,0).contains("M0.00 24.00 L0.00 3.00"));
+        assert!(!p.tile(17,1).contains("<path"));
+        assert!(p.tile(17,1).contains("circle"));
+        assert!(p.tile(18,1).is_empty());
     }
     #[test]fn export_exact_purchase_and_reset(){
         let mut j=Journal::new(999_999_999_999_999_991);
