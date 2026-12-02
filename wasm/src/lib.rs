@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.35.
+//! Snowball Bot observation; local archive 2.1.0-dev.36.
 mod core;
 mod archive;
 mod board;
@@ -33,7 +33,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartImageProbe }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -80,6 +80,7 @@ thread_local! {
     static QUICK_OPEN: Cell<bool> = const { Cell::new(false) };
     static UI_ERRORS: Cell<u32> = const { Cell::new(0) };
     static CHART_SIZE: Cell<PlotSize> = const { Cell::new(PlotSize::Wide) };
+    static CHART_IMAGE_PROBE: Cell<bool> = const { Cell::new(false) };
     static JOURNAL_PAGE: Cell<usize> = const { Cell::new(0) };
     static RANK_PAGE: Cell<usize> = const { Cell::new(0) };
     static ARCHIVE_PAGE: Cell<usize> = const { Cell::new(0) };
@@ -225,7 +226,7 @@ fn sync_account()->Option<u64>{
         OWNER_VERIFIED.set(0);OWNER_FOREIGN.set(0);OWNER_UNVERIFIED.set(0);RESTORED_SKIPPED.set(0);
         FRESHNESS.set(ui_state::Freshness::default());
         OBSERVATION_SPAN.set(ui_state::ObservationSpan::default());
-        CHART_SIZE.set(PlotSize::Wide);
+        CHART_SIZE.set(PlotSize::Wide);CHART_IMAGE_PROBE.set(false);
         let mut navigation=LAST_SCREEN.get();navigation.reset();LAST_SCREEN.set(navigation);
         JOURNAL_PAGE.set(0);RANK_PAGE.set(0);ARCHIVE_PAGE.set(0);
         TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);SHOP_STATUS.set("Waiting for shop");*old=user;
@@ -236,7 +237,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.35: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.36: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -297,7 +298,7 @@ fn persist(me:u64,message:u64,time:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.35: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.36: storage error: {e:?}"));}
         }
     });
 }
@@ -459,7 +460,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.35: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.36: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -592,7 +593,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.35: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.36: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -614,9 +615,11 @@ fn inventory_bar(parent:&Node,value:u32,max:u32)->Result<(),String>{
     parent.insert(&r,None);Ok(())
 }
 fn chart_size_button(root:&Node,size:PlotSize)->Result<(),String>{
-    let label=match size{PlotSize::Wide=>"Compact chart",PlotSize::Compact=>"Wide chart"};
-    root.insert(&node(Hook::ChartSizeToggle,button(label,false))?,None);
-    Ok(())
+    let (current,label)=match size{PlotSize::Wide=>("Chart: Wide","Use compact chart"),PlotSize::Compact=>("Chart: Compact","Use wide chart")};
+    let controls=row()?;
+    text(&controls,current,TextStyle::Label,Some(ICE))?;
+    controls.insert(&node(Hook::ChartSizeToggle,button(label,false))?,None);
+    root.insert(&controls,None);Ok(())
 }
 /// The renderer fixes each SVG icon at 20px, so compose a bounded tile grid.
 /// Zero gap in both axes; host layout/seams still require live verification.
@@ -634,7 +637,7 @@ fn plot_grid(parent:&Node,size:PlotSize,mut tile:impl FnMut(u32,u32)->String)->R
 }
 fn trend(parent:&Node,rows:&[Snapshot],rank:usize,lo:i64,hi:i64,size:PlotSize)->Result<(),String>{
     let points=trend_coords(rows,rank,lo,hi,size);
-    plot_grid(parent,size,|x,y|format!(r#"<path d="{}" stroke="currentColor" stroke-width="1.5" fill="none"/>"#,tile_path(&points,size,x,y)))
+    plot_grid(parent,size,|x,y|format!(r#"<path d="{}" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>"#,tile_path(&points,size,x,y)))
 }
 const METRIC_TABS:[(Hook,Metric);3]=[(Hook::BoardHits,Metric::Hits),(Hook::BoardCoins,Metric::Coins),(Hook::BoardPelted,Metric::Pelted)];
 const WINDOW_TABS:[(Hook,Window);5]=[(Hook::Board15m,Window::ALL[0]),(Hook::Board1h,Window::ALL[1]),(Hook::Board6h,Window::ALL[2]),(Hook::Board24h,Window::ALL[3]),(Hook::BoardAll,Window::ALL[4])];
@@ -758,9 +761,8 @@ fn board_view(root:&Node)->Result<(),String>{
     let status=BOARD_STATUS.with_borrow(|s|s[metric.index()]);
     let Some(b)=b else{text(root,status,TextStyle::Body,Some(GOLD))?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
     let Some(last)=b.rows.last() else{text(root,status,TextStyle::Muted,None)?;text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
-    text(root,&lf!("{} · {} / {} retained snapshots","{} · {} / {} сохранённых снимков",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;
-    let age=now().checked_sub(last.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("Last snapshot received {} ago","Последний снимок получен {} назад",display_span(ms)));
-    text(root,&lf!("{age} · window ends at last receipt, not now","{age} · период до последнего получения, не до текущего времени"),TextStyle::Muted,None)?;
+    let age=now().checked_sub(last.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("Received {} ago","Получено {} назад",display_span(ms)));
+    text(root,&lf!("{} · {age} · {} / {} snapshots","{} · {age} · {} / {} снимков",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;
     let rows=window_rows(&b.rows,window);
     let first=rows.first().filter(|s|s.time<last.time);
     if let Some(first)=first{
@@ -770,21 +772,21 @@ fn board_view(root:&Node)->Result<(),String>{
             Some(ms) if span>ms=>" · baseline older than requested window",
             _=>"",
         };
-        text(root,&lf!("{} window · actual span {}{} · baseline {}","Период {} · фактический интервал {}{} · база {}",tr(window.label()),display_span(span),tr(coverage),utc(first.time)),TextStyle::Muted,None)?;
+        text(root,&lf!("{} window · actual {}{} · baseline {}","Период {} · фактически {}{} · база {}",tr(window.label()),display_span(span),tr(coverage),utc(first.time)),TextStyle::Muted,None)?;
     }else{text(root,"Not enough distinct timestamps for changes in this window.",TextStyle::Muted,None)?;}
     if section==BoardSection::Trends{
     if let Some(first)=first{
         divider(root)?;text(root,"Trend · Change over elapsed time",TextStyle::Heading,Some(ICE))?;
         let size=CHART_SIZE.get();chart_size_button(root,size)?;
         let ranks=[0,1,2,4,9];let (lo,hi)=trend_range(rows,&ranks);
+        text(root,&lf!("Shared scale: {lo:+} to {hi:+} {}","Общая шкала: {lo:+}…{hi:+} {}",tr(metric.unit())),TextStyle::Label,Some(ICE))?;
         for i in ranks{
             let d=i64::from(last.scores[i])-i64::from(first.scores[i]);
             text(root,&format!("#{} · {d:+} {}",i+1,tr(metric.unit())),TextStyle::Label,Some(if d>0{GREEN}else if d<0{GOLD}else{ICE}))?;
             trend(root,rows,i,lo,hi,size)?;
         }
-        text(root,&lf!("Elapsed: 0 → {} · shared vertical range {lo:+}…{hi:+}","Время: 0 → {} · общий диапазон {lo:+}…{hi:+}",display_span(last.time-first.time)),TextStyle::Body,None)?;
-        text(root,&lf!("{} observations · {} → {} · common scale {lo:+}…{hi:+} {}","Наблюдений: {} · {} → {} · общий масштаб {lo:+}…{hi:+} {}",rows.len(),utc(first.time),utc(last.time),tr(metric.unit())),TextStyle::Muted,None)?;
-        text(root,"X = elapsed time. Lines connect retained observations; intermediate values are not measured.",TextStyle::Muted,None)?;
+        text(root,&lf!("Elapsed: 0 → {} · {} observations","Время: 0 → {} · наблюдений: {}",display_span(last.time-first.time),rows.len()),TextStyle::Body,None)?;
+        text(root,"Lines connect retained observations; intermediate values are not measured. Window ends at last receipt.",TextStyle::Muted,None)?;
     }
         text(root,"Position totals, not individual player trajectories. Coins are balance, not lifetime earnings. Dense history is thinned at the retention limit.",TextStyle::Muted,None)?;
         return Ok(());
@@ -947,11 +949,13 @@ fn journal_summary_view(root:&Node)->Result<(),String>{
     text(root,"Totals cover retained events only; gaps, older evicted entries and pre-journal purchases are not included. Net flow is not the difference between arbitrary balance snapshots.",TextStyle::Muted,None)?;
     if let Some(p)=plot{
         text(root,"Balance history",TextStyle::Heading,Some(ICE))?;
-        text(root,&lf!("Observed range: {}–{} coins · {} observations","Диапазон: {}–{} монет · наблюдений: {}",p.min,p.max,p.count),TextStyle::Body,None)?;
+        text(root,&lf!("{} observations · {} plotted segments","Наблюдений: {} · сегментов на графике: {}",p.count,p.segment_count()),TextStyle::Body,None)?;
         chart_size_button(root,size)?;
+        text(root,&lf!("Upper bound: {} coins","Верхняя граница: {} монет",p.max),TextStyle::Label,Some(ICE))?;
         plot_grid(root,size,|x,y|p.tile(x,y))?;
-        text(root,&format!("{} → {} · {}",utc(p.first),utc(p.last),display_span(p.last-p.first)),TextStyle::Muted,None)?;
-        text(root,"Receipt time; latest nondecreasing clock range. Segment breaks are not joined.",TextStyle::Muted,None)?;
+        text(root,&lf!("Lower bound: {} coins · elapsed {}","Нижняя граница: {} монет · интервал {}",p.min,display_span(p.last-p.first)),TextStyle::Label,Some(ICE))?;
+        text(root,&format!("{} → {}",utc(p.first),utc(p.last)),TextStyle::Muted,None)?;
+        text(root,"Large dots mark segment boundaries; gaps are not connected. Only the latest nondecreasing receipt-time range is plotted.",TextStyle::Muted,None)?;
     }else{text(root,"Balance graph needs two distinct receipt times.",TextStyle::Muted,None)?;}
     if !s.chance_groups.is_empty(){
         text(root,"Retained accuracy by listed chance",TextStyle::Heading,Some(ICE))?;
@@ -1035,7 +1039,7 @@ fn copy_diagnostics()->Result<(),String>{
     let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
     let statuses=[SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
         boards[0],boards[1],boards[2],ranks[0],ranks[1]];
-    let data=report.render("2.1.0-dev.35",&sunbird_version(),statuses);
+    let data=report.render("2.1.0-dev.36",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1081,6 +1085,21 @@ fn overview_receipt(root:&Node)->Result<(),String>{
     };
     text(root,&label,TextStyle::Label,Some(color))
 }
+// Static synthetic fixture, not generated from account data. The local
+// data URI is permitted by the pinned runtime; desktop rendering is unverified.
+const CHART_IMAGE_URI:&str="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAAAoAgMAAAAEQhkLAAAADFBMVEUAAACUo7hgpfrpxnipbU6aAAAABHRSTlMA////sy1AiAAABnNJREFUeAEBaAaX+QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD8AAAEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEvwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKo/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAqgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAqoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAqqqqqqqqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACoAAAAAAAAAAAAAAAAAAAAAAQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQSgQQQQQQQQQQQQQQQQQQQAAAAAAAAAAAAAAAAAAAAAAAPwAAAAAAAAKgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/AAAAAAAAKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAr8AAAAAAAqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoAAAAAAA/oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoAAAAAAAD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoAAAAAAAAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBpBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBAAAAAAAAAAAAqqqqqqoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAqAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD+oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbK0wRwzt7cUAAAAASUVORK5CYII=";
+fn chart_image_probe(root:&Node)->Result<(),String>{
+    let enabled=CHART_IMAGE_PROBE.get();
+    root.insert(&node(Hook::ChartImageProbe,button(if enabled{"Hide chart image test"}else{"Test local chart image"},false))?,None);
+    if enabled{
+        text(root,"Experimental: a synthetic blue chart with gold endpoints and a gap. No network host or account data.",TextStyle::Muted,None)?;
+        match node(Hook::Static,Component::Image(sunbird::plugin::ui::Image{url:CHART_IMAGE_URI.to_owned(),width:640,height:160})){
+            Ok(image)=>{root.insert(&image,None);text(root,"Image node accepted; actual visibility must be checked on screen.",TextStyle::Muted,None)?;}
+            Err(_)=>text(root,"Image node rejected by host; existing charts remain available.",TextStyle::Body,Some(GOLD))?,
+        }
+    }
+    Ok(())
+}
 fn content(screen: Hook) -> Result<Node,String>{
     sync_account();
     let t=TRACKER.with_borrow(|t|t.view());
@@ -1089,7 +1108,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     // The modal title already carries the version. Overview does not
     // repeat it or insert another divider before the primary figures.
     if screen!=Hook::Overview{
-        text(&root,if russian(){"2.1.0-dev.35 · Наблюдение · Локальный архив"}else{"2.1.0-dev.35 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
+        text(&root,if russian(){"2.1.0-dev.36 · Наблюдение · Локальный архив"}else{"2.1.0-dev.36 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
         divider(&root)?;
     }
     if screen==Hook::Diagnostics {
@@ -1131,6 +1150,7 @@ fn content(screen: Hook) -> Result<Node,String>{
         divider(&root)?;text(&root,"UI",TextStyle::Heading,Some(ICE))?;
         text(&root,&lf!("UI errors since plugin load: {}","Ошибок интерфейса с загрузки: {}",UI_ERRORS.get()),TextStyle::Muted,None)?;
         text(&root,"Refresh redraws local observations; it does not request new game data.",TextStyle::Muted,None)?;
+        chart_image_probe(&root)?;
         divider(&root)?;text(&root,"Settings · installation preferences",TextStyle::Heading,Some(ICE))?;
         let p=PREFERENCES.get();
         text(&root,"Language",TextStyle::Label,None)?;
@@ -1320,7 +1340,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let body = content(screen)?;
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.35", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.36", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1516,15 +1536,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.35",
-    version: "2.1.0-dev.35",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.36",
+    version: "2.1.0-dev.36",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.35".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.36".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1538,7 +1558,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.0-dev.35: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.36: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1575,6 +1595,9 @@ impl Plugin for Preview {
             (Hook::JournalNewest | Hook::JournalNewer | Hook::JournalOlder | Hook::JournalOldest |
              Hook::RankNewest | Hook::RankNewer | Hook::RankOlder | Hook::RankOldest |
              Hook::ArchiveNewest | Hook::ArchiveNewer | Hook::ArchiveOlder | Hook::ArchiveOldest,Event::Press)=>move_history(tag),
+            (Hook::ChartImageProbe,Event::Press)=>{
+                if diagnostics_active(){CHART_IMAGE_PROBE.set(!CHART_IMAGE_PROBE.get());update(Hook::Diagnostics)}else{Ok(())}
+            }
             (Hook::ChartSizeToggle,Event::Press)=>{
                 let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|p.screen));
                 let active=match screen{
@@ -1637,7 +1660,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.35: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.36: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

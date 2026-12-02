@@ -151,6 +151,9 @@ pub struct BalancePlot{
     pub size:PlotSize,
 }
 impl BalancePlot{
+    /// Number of observation segments represented in the plotted clock range,
+    /// not the whole retained journal.
+    pub fn segment_count(&self)->usize{self.runs.len()}
     pub fn tile(&self,col:u32,row:u32)->String{
         use std::fmt::Write as _;
         let mut svg=String::new();
@@ -158,12 +161,15 @@ impl BalancePlot{
         let left=col*24;let top=row*24;
         for run in &self.runs{
             let path=tile_path(run,self.size,col,row);
-            if !path.is_empty(){let _=write!(svg,r#"<path d="{path}" stroke="currentColor" stroke-width="1.5" fill="none"/>"#);}
-            for &(x,y) in run{
+            if !path.is_empty(){let _=write!(svg,r#"<path d="{path}" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>"#);}
+            for (i,&(x,y)) in run.iter().enumerate(){
+                // Larger boundary markers distinguish actual segment ends,
+                // including a one-point segment. Interior observations stay small.
+                let radius=if i==0||i+1==run.len(){2}else{1};
                 // Include overlapping marker edges on both sides of tile seams.
-                if x.saturating_add(1)>=left&&x<=left+25&&y.saturating_add(1)>=top&&y<=top+25{
+                if x.saturating_add(radius)>=left&&x<=left+24+radius&&y.saturating_add(radius)>=top&&y<=top+24+radius{
                     let cx=i64::from(x)-i64::from(left);let cy=i64::from(y)-i64::from(top);
-                    let _=write!(svg,r#"<circle cx="{cx}" cy="{cy}" r="1" fill="currentColor"/>"#);
+                    let _=write!(svg,r#"<circle cx="{cx}" cy="{cy}" r="{radius}" fill="currentColor"/>"#);
                 }
             }
         }
@@ -363,6 +369,20 @@ mod tests{
         assert!(p.tile(11,0).contains("circle"));assert!(p.tile(12,0).is_empty());
         assert_eq!(j.summary().observations,6);
         let empty=Journal::new(42);assert!(empty.balance_plot(PlotSize::Compact).is_none());assert_eq!(empty.summary(),Summary::default());
+    }
+    #[test]fn balance_marks_segment_boundaries_without_bridging_gaps(){
+        let p=BalancePlot{first:100,last:200,min:10,max:20,count:4,
+            runs:vec![vec![(0,10),(12,10),(24,10)],vec![(72,10)]],size:PlotSize::Wide};
+        assert_eq!(p.segment_count(),2);
+        let first=p.tile(0,0);
+        assert!(first.contains(r#"cx="0" cy="10" r="2""#));
+        assert!(first.contains(r#"cx="12" cy="10" r="1""#));
+        assert!(first.contains(r#"cx="24" cy="10" r="2""#));
+        let next=p.tile(1,0);
+        assert!(!next.contains("<path"));assert!(next.contains(r#"cx="0" cy="10" r="2""#));
+        assert!(!p.tile(2,0).contains("<path"));
+        assert!(p.tile(3,0).contains(r#"cx="0" cy="10" r="2""#));
+        assert!(!p.tile(3,0).contains("<path"));
     }
     #[test]fn wide_balance_preserves_gaps_and_same_time_changes(){
         let mut j=Journal::new(42);

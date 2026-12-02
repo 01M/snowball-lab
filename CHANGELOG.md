@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.36 — Chart clarity and local image probe (UI Polish 2.0, step 2a)
+
+- Keep existing tiled chart sizes; thicken lines and distinguish balance segment boundaries, including singleton segments, without connecting gaps. Add explicit scale/elapsed time and plotted segment counts. Compact repeated leaderboard metadata and distinguish current chart size from switch action.
+- Inspect pinned SDK image and icon paths; add a manually enabled synthetic PNG capability probe in Diagnostics. No additional permission, account data in images, or production renderer change. Host visibility and SVG cache behavior require testing.
+- One new native regression test (141 expected). Native/WASM and real-client visual validation pending.
+
 ## 2.1.0-dev.35 — Overview visual hierarchy (UI Polish 2.0, step 1)
 
 - Group balance and hits, and pair each inventory/accuracy label and figure with its own fractional indicator and compact context. Reuse the same metrics for the clearly labeled historical Overview. Keep stale and empty states explicit; no unknown-accuracy bar.

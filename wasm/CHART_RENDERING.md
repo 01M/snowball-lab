@@ -1,0 +1,21 @@
+# Chart rendering investigation (dev.36)
+
+Pinned Sunbird: 3c0869fec4353e1dd46355c78f9b515c9eb0ffda.
+
+## What the actual host exposes
+
+- wit/ui.wit: Icon and Image components. Image takes URL, width, height; no canvas, SVG-size control, or viewport query.
+- crates/runtime-desktop/src/modal.rs: SVG icon path uses gpui.svg_any at 20px; Image calls image_div(url,width,height). gpui.rs image_any delegates source loading to GPUI (URL vs asset); no explicit data-URI decoding in this inspected code.
+- crates/runtime/src/permissions.rs: image gate accepts non-http/https/relative-network schemes; accepting a data URI does not establish actual desktop rendering.
+- crates/runtime-desktop/src/icons.rs: MAX_SVG 64 KiB, MAX_ICONS 1024, content-hashed global registry with no eviction in inspected implementation. New unique SVGs can stop being registered after reaching cap; this is a possible host failure mechanism, not proof it caused the user's screenshot. Do not expand the tile grid or add many animated SVG variants until tested.
+- crates/runtime/src/wasm/imports.rs and pages.rs: node updates redraw page snapshots; no cheap animation path established.
+
+## Changes and limits
+
+Keep 12×1 compact and 18×2 wide tiles. Larger balance segment boundary dots (singleton included), smaller interior dots, rounded 2-unit stroke. Never connect different segments or claim intermediate observations. Count only segments of the rendered monotonic receipt-time range. Scale labels are numeric bounds, not a fully aligned axis. Shared leaderboard range displayed once; remove duplicate metadata, preserve last receipt and baseline, actual time span and coverage, and caveat. Full chart width/height improvement remains unresolved.
+
+## Capability test
+
+Diagnostics → Test local chart image. Static 160×40 indexed PNG (transparent background, gray guide dots, two blue line segments with gold endpoints), requested display size 640×160. The URI is constant synthetic content only, no account data or remote host, no new grants. Host accepting node creation does not guarantee image decoding, fetch behavior, or display. If blank/rejected, hide test; actual charts unaffected. Record exact host version, screenshot, any UI errors, and whether both segments/endpoints visible. Check repeated redraw and narrower window. Do not treat this as real chart rendering. If supported, develop bounded renderer and measure host resource use; otherwise retain existing chart rendering and document limitation.
+
+The fixture was constructed with PNG signature, indexed palette, transparency chunk and a zlib stored block. Chunk CRCs and block length/complement were verified during generation; actual Phoenix decoding untested. No native build executed for dev.36 yet.

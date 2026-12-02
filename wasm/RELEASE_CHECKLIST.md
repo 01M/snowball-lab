@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.35: UI Polish 2.0 started (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.35 revalidation pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
+Status at dev.36: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.35–36 revalidation pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -75,7 +75,7 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [ ] Verify dev.26 nested scrolling in Phoenix: top-level tabs and Refresh remain reachable at normal window size; scroll to bottom, switch tabs, refresh, recover from redraw errors. Try a short/narrow window and confirm compact charts fit. Verify tile seams, same-time balance changes, flat series and segment breaks visually. Compare render latency with dev.23.
 
-- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 140 expected native tests (update count if further added).
+- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 141 expected native tests (update count if further added).
 
 - [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
 - [x] Static performance audit, bounded scenario cache, tile clipping fast rejection and synthetic native benchmark harness implemented in dev.32. See [PERFORMANCE.md](PERFORMANCE.md). No performance numbers asserted.
@@ -103,7 +103,8 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 ### Visual backlog (user-approved plan)
 
 - [x] Step 1, dev.35: compact Overview and grouped metrics, fractional accuracy bar, exact freshness details in Diagnostics. Native and host visual validation pending. Historical/unknown/stale states remain separate. Verify all numbers and partial fills, clock reversal and no-throws via native tests; compare English/Russian fresh and historical screenshots, normal and narrow windows.
-- [ ] Step 2: charts — inspect SDK alternatives, meaningful segment breaks/endpoints, axis labels, useful width/height, seams and resource cost. Never invent continuity between segments or observed intermediate values. The user identified balance chart appearing broken, and trends still use too little width.
+- [x] Step 2a, dev.36: chart labels and endpoint markers, thicker strokes, no bridged gaps; inspected SDK image/icon paths and 1024 unique SVG registry limit. Existing tile count unchanged. Added local synthetic PNG probe; native and live checks pending.
+- [ ] Step 2b: verify Diagnostics → Test local chart image displays both blue segments and gold endpoints at requested 640×160; node acceptance alone is not visibility. Try hide/reopen, check normal/narrow window. Only if supported, implement single-image rendering and measure resource/cache behavior. If unsupported, document limitation and retain tiled fallback; investigate bounded alternatives. Actual chart width/height and seams remain open.
 - [ ] Step 3: Leaderboard/Session — personal rank placement, current segment before archive, compact tables and saved analytics with detailed methodology available; preserve evidence and pagination.
 - [ ] Step 4: Economy — compact offer effects, catalog columns (Russian cooldown text nearly overlaps price), comparison/simulation/timing clarity, no changed model or purchase mechanics.
 - [ ] Step 5: Diagnostics/Settings — group technical statuses, separate settings, preserve export contract and caveats.
