@@ -308,6 +308,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         try
         {
             SaveSettings();
+            failureKind = "clipboard_stage";
             if (request.Template is { } template)
             {
                 lease = TemplateClipboard.Lease.Stage(template);
@@ -315,30 +316,33 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                     Report("Unsupported original clipboard contents replaced by saved template; no backup available.");
                 Report("Template staged. Do not copy other content during the session.");
             }
+            failureKind = "worker_start_or_run";
             Report(IsTest ? "Start plugin stream, close its panel, then focus the authorized empty composer. Setup queries run once."
                 : "Start plugin diagnostic stream, then manually run /stats.");
             exitCode = await worker.RunAsync(key, request);
+            failureKind = "none";
             while (Drain()) { }
             var result = outcome.Finish(exitCode.Value, observationReader.Faulted || observationReader.HasIncompleteFrame);
             if (result.State == "Error") failureKind = observationReader.Faulted || observationReader.HasIncompleteFrame ? "observation_integrity" : outcome.Faulted ? "completion_integrity" : exitCode != 0 ? "worker_exit" : "missing_completion";
             State = result.State;
             Report($"Worker exited: {exitCode}. {result.Summary} Stop the plugin stream before restarting.");
         }
-        catch (Exception ex) { while (Drain()) { } failureKind = "session_exception"; State = "Error"; Report(ex is InvalidDataException ? ex.Message : "Worker: " + ex.GetType().Name); }
+        catch (Exception ex) { while (Drain()) { } if (failureKind == "none") failureKind = "session_exception"; State = "Error"; Report(ex is InvalidDataException ? ex.Message : "Session: " + ex.GetType().Name); }
         finally
         {
             InvalidateObservation();
             if (history.Gap()) HistoryChanged();
             try
             {
-                if (lease is not null) AddLog(await lease.RestoreAsync());
-                try
-                {
-                    if (reportBuilder is { } builder)
-                        SessionReportStore.Default().Write(builder.Finish(State, exitCode, outcome, observationReader.Faulted || observationReader.HasIncompleteFrame, failureKind));
-                    AddLog("Local session summary saved to reports/last-session.json (no raw logs or secrets).");
-                }
-                catch (Exception ex) { AddLog("Could not save local summary: " + ex.GetType().Name); }
+                await SessionCleanup.RunAsync(
+                    lease is null ? null : lease.RestoreAsync,
+                    () =>
+                    {
+                        if (reportBuilder is not { } builder) throw new InvalidOperationException("Report builder missing.");
+                        SessionReportStore.Default().Write(builder.Finish(State, exitCode, outcome,
+                            observationReader.Faulted || observationReader.HasIncompleteFrame, failureKind));
+                    },
+                    AddLog);
                 LogChanged();
             }
             finally

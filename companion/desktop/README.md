@@ -218,3 +218,12 @@ native response latency log samples. These measurements include responses
 observed before an action is fully confirmed, not just completed steps.
 Missing samples are represented by null statistics. Memory use for these
 aggregates is constant. No command timings or permissions were changed.
+
+### Session cleanup reliability
+
+Clipboard restoration and report persistence are independent cleanup steps.
+A restoration exception is logged but does not suppress the report attempt.
+Session failure kinds distinguish clipboard staging from worker startup/run
+exceptions. A log overflow after an End frame still invalidates observation
+evidence. Stop tolerates the child exiting between the status check and Kill.
+No automatic restart, command timing change or new permissions are introduced.

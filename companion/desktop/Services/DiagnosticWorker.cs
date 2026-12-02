@@ -93,6 +93,7 @@ internal sealed class DiagnosticWorker(string executable)
     {
         var child = process;
         if (child is null || child.HasExited) return;
-        child.Kill();
+        try { child.Kill(); }
+        catch (InvalidOperationException) when (child.HasExited) { }
     }
 }

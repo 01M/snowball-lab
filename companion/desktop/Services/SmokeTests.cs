@@ -289,6 +289,22 @@ internal static class SmokeTests
                 latencyReport.ResponseMaxMs != 300 || latencyReport.ResponseMeanMs != 200 ||
                 latencyReport.SessionElapsedMs < 0 || latencyReport.Version != 3) return 78;
             if (continuousReport.ResponseSamples != 0 || continuousReport.ResponseMeanMs is not null) return 79;
+            var cleanupLogs = new List<string>();
+            bool reportWritten = false;
+            SessionCleanup.RunAsync(() => Task.FromException<string>(new InvalidOperationException()),
+                () => reportWritten = true, cleanupLogs.Add).GetAwaiter().GetResult();
+            if (!reportWritten || cleanupLogs.Count != 2 || !cleanupLogs[0].Contains("restoration") ||
+                !cleanupLogs[1].Contains("summary saved")) return 80;
+            cleanupLogs.Clear();
+            SessionCleanup.RunAsync(null, () => throw new IOException(), cleanupLogs.Add).GetAwaiter().GetResult();
+            if (cleanupLogs.Count != 1 || !cleanupLogs[0].Contains("Could not save local summary")) return 81;
+            var endedReader = new ObservationReader();
+            endedReader.Read("#1 start | missing | none / none");
+            endedReader.Read("inventory: unavailable");
+            endedReader.Read("accepted: 0 | rejected: 0 | cooldowns: 0 | duplicates: 0");
+            if (endedReader.Read("#2 end | missing | none / none") is null || endedReader.Faulted) return 82;
+            endedReader.Read("Log queue overflow: 1 lines omitted.");
+            if (!endedReader.Faulted) return 83;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

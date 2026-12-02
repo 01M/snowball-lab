@@ -28,8 +28,9 @@ internal sealed class ObservationReader
     internal void Fault() { faulted = true; ClearPending(); }
     internal Observation? Read(string line)
     {
-        if (faulted || ended) return null;
+        // A queue loss can also hide completion evidence after an End frame.
         if (line.StartsWith("Log queue overflow", StringComparison.Ordinal)) { Fault(); return null; }
+        if (faulted || ended) return null;
         if (line.StartsWith('#'))
         {
             var match = Regex.Match(line, @"\A#([0-9]+) (start|snapshot|event|end) \| (observed|missing|stale) \| [a-z_]+ / [a-z_]+\z");
