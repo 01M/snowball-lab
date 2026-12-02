@@ -39,3 +39,13 @@ handler itself. A cancelled in-flight request fails closed.
 The experimental CI job now tests and builds the native Companion and
 uploads its executable with SHA-256 alongside the existing WASM job.
 Stable main and the release/distribution workflows are not changed.
+
+## Companion 0.8.0
+
+Protocol v2 and the existing WASM remain unchanged. The native test plan
+is supplied locally, has a fixed bounded list and requires fresh stats.
+It waits for matching observed results, stops on uncertainty, and
+requires manual target selection with a display-label guard. No account-ID
+validation or deterministic interaction correlation is claimed. The
+Windows launcher uses PowerShell 7 and WinForms; CI packages it and checks
+its syntax. The native UI and live test plan require runtime verification.

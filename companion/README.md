@@ -1,4 +1,4 @@
-# Snowball Companion 0.7.0
+# Snowball Companion 0.8.0
 
 Independent Windows UI Automation diagnostic; no WASM or Sunbird changes.
 
@@ -108,3 +108,49 @@ Clear the clipboard and key after testing; do not share the key in logs.
 Protocol v2 is incompatible with v1. Use the paired experimental WASM build
 and Companion 0.7.0. No control endpoint, automated target choice or command
 submission is added by the bridge. UI modes are separate from bridge mode.
+
+## Explicit bounded test plan (0.8.0)
+
+The existing v2 WASM is compatible; no plugin reinstall is required.
+Use only in a test environment whose rules permit automated input and
+with consenting participants. Start a new receiver using a fresh key
+and the native plan mode instead of --bridge:
+
+```powershell
+$env:SNOWBALL_BRIDGE_KEY = [guid]::NewGuid().ToString("N")
+$env:SNOWBALL_BRIDGE_KEY | Set-Clipboard
+.\snowball-companion.exe --run-plan collect,throw --allow-submit --test-composer 'Написать #test-channel' --self-display 'Own display name' --target-display 'Consenting test participant'
+```
+
+Set the key in Sunbird, start the diagnostic stream, close the panel and
+manually request self /stats. The receiver waits for verified stats (up
+to 120s) and then provides five seconds to focus the empty composer.
+For each throw, select the configured participant manually with Tab.
+The extra display-label guard is not ID verification; ensure the actual
+selected participant is correct. The plan performs only explicitly
+listed actions (1–8), one at a time, and verifies a subsequent matching
+Tracker event and expected counter/inventory changes. The default gap
+is five seconds; --gap-seconds sets an explicit fixed gap (1–60).
+No command-selection by the bridge, no retry after cooldown, refusal,
+unverified result, timeout, focus loss or unexpected events. Do not
+perform other commands during the plan; correlation is observational,
+not proven by an interaction ID. Ctrl+C or switching windows stops
+further input. There is a remaining foreground race and an already
+requested Enter cannot be revoked. The plan is bounded to 180s after
+setup. At the end, stop the plugin stream; the local receiver exits
+when the plan exits. A new plan requires a fresh key and stream.
+
+### Windows launcher
+
+The Companion CI artifact now includes launcher.ps1 next to the executable.
+Open it using PowerShell 7:
+
+```powershell
+pwsh -NoProfile -File .\launcher.ps1
+```
+
+It offers diagnostic or explicit test-plan mode, a generated pairing key
+and copy button, exact composer and target label inputs, a fixed delay,
+an explicit submission consent checkbox, and a live process log. Stop
+terminates the local process; it cannot revoke input already submitted.
+No GUI runtime test is implied by the CI syntax check.

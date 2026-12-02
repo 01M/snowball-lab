@@ -1,0 +1,82 @@
+//! Explicit bounded diagnostic test plan; never chooses participants.
+use crate::{model::Command,bridge_protocol::{Frame,Kind,Status,ResultCode,Command as WireCommand}};
+
+pub fn parse(input:&str)->Result<Vec<Command>, &'static str>{
+    let commands=input.split(',').map(Command::parse).collect::<Option<Vec<_>>>()
+        .ok_or("plan must be comma-separated collect/throw")?;
+    if commands.is_empty()||commands.len()>8{return Err("plan must contain 1..=8 actions");}
+    Ok(commands)
+}
+pub fn ready(frame:Frame,command:Command)->bool{
+    if frame.kind==Kind::End||frame.snapshot.status!=Status::Observed{return false;}
+    match frame.snapshot.inventory{
+        Some((b,c,_))=>match command{Command::Collect=>b<c,Command::Throw=>b>0},
+        None=>false,
+    }
+}
+pub fn fresh_stats(frame:Frame)->bool{
+    frame.kind==Kind::Event&&frame.command==WireCommand::Stats&&frame.result==ResultCode::Stats&&frame.snapshot.status==Status::Observed&&frame.snapshot.inventory.is_some()
+}
+pub fn verify(before:Frame,after:Frame,command:Command)->Result<(),&'static str>{
+    if before.seq.checked_add(1)!=Some(after.seq)||after.kind!=Kind::Event||after.snapshot.status!=Status::Observed{
+        return Err("unexpected sequence, frame type, or stale state");
+    }
+    let wire=match command{Command::Collect=>WireCommand::Collect,Command::Throw=>WireCommand::Throw};
+    if after.command!=wire{return Err("different command observed");}
+    let Some((b,c,m))=before.snapshot.inventory else{return Err("missing baseline");};
+    let Some((nb,nc,nm))=after.snapshot.inventory else{return Err("missing inventory");};
+    let [accepted,rejected,cooldowns,duplicates]=before.snapshot.counters;
+    if c!=nc||accepted.checked_add(1)!=Some(after.snapshot.counters[0])
+        ||[rejected,cooldowns,duplicates]!=after.snapshot.counters[1..]{
+        return Err("counters or capacity changed unexpectedly");
+    }
+    let valid=match (command,after.result){
+        (Command::Collect,ResultCode::Collected)=>nb>b&&nb<=c&&nm==m,
+        (Command::Throw,ResultCode::Hit)=>b.checked_sub(1)==Some(nb)&&m.checked_add(10)==Some(nm),
+        (Command::Throw,ResultCode::Miss)=>b.checked_sub(1)==Some(nb)&&m.checked_add(3)==Some(nm),
+        _=>false,
+    };
+    if valid{Ok(())}else{Err("result is refused, unknown, or inventory delta disagrees")}
+}
+/// The user supplies display labels and chooses the participant manually.
+/// This is only an additional guard, not a Discord account-ID verification.
+pub fn target_matches(draft:&str,own:&str,target:&str)->bool{
+    fn clean(s:&str)->String{s.trim().trim_start_matches('@').replace(['\u{fe0e}','\u{fe0f}'],"").to_lowercase()}
+    let Some(chosen)=draft.strip_prefix("/throw target:@")else{return false;};
+    let (a,b,c)=(clean(chosen),clean(own),clean(target));
+    !a.is_empty()&&!b.is_empty()&&!c.is_empty()&&b!=c&&a==c&&!chosen.contains(['\r','\n'])
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use crate::bridge_protocol::Snapshot;
+    fn frame(seq:u64,b:u32,m:u32,command:WireCommand,result:ResultCode)->Frame{
+        Frame{seq,kind:Kind::Event,snapshot:Snapshot::new(false,Some((b,20,m)),[seq as u32,0,0,0]),command,result}
+    }
+    #[test]fn bounded_plan(){
+        assert_eq!(parse("collect,throw").unwrap(),vec![Command::Collect,Command::Throw]);
+        for s in ["","throw,","/collect","collect,upgrade","throw,throw,throw,throw,throw,throw,throw,throw,throw"]{assert!(parse(s).is_err());}
+    }
+    #[test]fn verifies_expected_changes(){
+        let a=frame(2,18,788,WireCommand::Stats,ResultCode::Stats);
+        let b=frame(3,20,788,WireCommand::Collect,ResultCode::Collected);
+        let c=frame(4,19,798,WireCommand::Throw,ResultCode::Hit);
+        let d=frame(5,18,801,WireCommand::Throw,ResultCode::Miss);
+        assert!(fresh_stats(a));assert!(ready(a,Command::Collect));assert!(!ready(b,Command::Collect));
+        assert!(verify(a,b,Command::Collect).is_ok());assert!(verify(b,c,Command::Throw).is_ok());assert!(verify(c,d,Command::Throw).is_ok());
+    }
+    #[test]fn no_retry_on_refusal_or_gap(){
+        let a=frame(2,18,788,WireCommand::Stats,ResultCode::Stats);
+        for result in [ResultCode::Cooldown,ResultCode::SelfTarget,ResultCode::Duplicate,ResultCode::Empty,ResultCode::Rejected,ResultCode::Unverified]{
+            assert!(verify(a,frame(3,18,788,WireCommand::Throw,result),Command::Throw).is_err());
+        }
+        assert!(verify(a,frame(4,17,798,WireCommand::Throw,ResultCode::Hit),Command::Throw).is_err());
+        assert!(verify(a,frame(3,17,799,WireCommand::Throw,ResultCode::Hit),Command::Throw).is_err());
+    }
+    #[test]fn exact_manual_target_guard(){
+        assert!(target_matches("/throw target:@Example ☃️","Self","Example ☃"));
+        assert!(!target_matches("/throw target:@Self","Self","Self"));
+        assert!(!target_matches("/throw target:@Other","Self","Example"));
+        assert!(!target_matches("/throw target:Example","Self","Example"));
+    }
+}

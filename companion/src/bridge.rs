@@ -32,36 +32,40 @@ fn headers(raw: &[u8], key: &str) -> Option<usize> {
     len.filter(|n| (1..=MAX_BODY).contains(n))
 }
 
-fn read_request(stream: &mut TcpStream, key: &str, deadline: Instant) -> io::Result<Option<Frame>> {
+fn read_request(stream: &mut TcpStream, key: &str, deadline: Instant) -> Result<Frame,&'static str> {
     let mut data = Vec::new();
     let mut chunk = [0u8; 512];
     let mut parsed = None;
     loop {
         if let Some((start,len)) = parsed {
             if data.len() >= start+len {
-                if data.len() != start+len { return Ok(None); }
-                return Ok(Frame::parse(&data[start..]));
+                if data.len() != start+len { return Err("unexpected bytes after body"); }
+                return Frame::parse(&data[start..]).ok_or("invalid v2 frame schema");
             }
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() { return Ok(None); }
-        stream.set_read_timeout(Some(remaining.min(Duration::from_millis(500))))?;
-        let count = stream.read(&mut chunk)?;
-        if count == 0 { return Ok(None); }
+        if remaining.is_zero() { return Err("request deadline"); }
+        stream.set_read_timeout(Some(remaining.min(Duration::from_millis(500)))).map_err(|_|"read timeout setup failed")?;
+        let count = stream.read(&mut chunk).map_err(|_|"read failed or timed out")?;
+        if count == 0 { return Err(if data.is_empty(){"empty TCP connection"}else{"truncated HTTP request"}); }
         data.extend_from_slice(&chunk[..count]);
-        if data.len() > MAX_HEADER+MAX_BODY { return Ok(None); }
+        if data.len() > MAX_HEADER+MAX_BODY { return Err("request too large"); }
         if parsed.is_none() {
             if let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") {
-                if end+4 > MAX_HEADER { return Ok(None); }
-                let Some(len) = headers(&data[..end],key) else { return Ok(None); };
+                if end+4 > MAX_HEADER { return Err("header too large"); }
+                let Some(len) = headers(&data[..end],key) else { return Err("HTTP header, host or authentication invalid"); };
                 parsed = Some((end+4,len));
-            } else if data.len() >= MAX_HEADER { return Ok(None); }
+            } else if data.len() >= MAX_HEADER { return Err("header too large"); }
         }
     }
 }
 
 pub fn run()->Result<(),Box<dyn std::error::Error>>{
     if std::env::args().skip(1).ne(["--bridge"]){return Err("--bridge is a standalone mode".into());}
+    serve(||false, |_|true)
+}
+
+pub fn serve(mut stopped:impl FnMut()->bool, mut received:impl FnMut(Frame)->bool)->Result<(),Box<dyn std::error::Error>>{
     let key=std::env::var("SNOWBALL_BRIDGE_KEY").map_err(|_|"set SNOWBALL_BRIDGE_KEY first")?;
     if !bridge_protocol::valid_key(&key){return Err("bridge key must be 32 hexadecimal characters".into());}
     let listener=TcpListener::bind(ADDRESS)?;
@@ -72,7 +76,7 @@ pub fn run()->Result<(),Box<dyn std::error::Error>>{
     let mut idle_reported=false;
     let mut rejected=0u64;
     println!("Bridge v2 listening on {ADDRESS}; 30-minute maximum session. No UI actions.");
-    while Instant::now()<deadline{
+    while Instant::now()<deadline&&!stopped(){
         if !idle_reported&&last_receipt.is_some_and(|t|t.elapsed()>Duration::from_secs(60)){
             println!("No snapshot for 60s; last observation may be stale. No heartbeat guarantee.");
             idle_reported=true;
@@ -83,23 +87,27 @@ pub fn run()->Result<(),Box<dyn std::error::Error>>{
                 if stream.set_write_timeout(Some(Duration::from_millis(500))).is_err(){continue;}
                 let limit=deadline.min(Instant::now()+Duration::from_secs(2));
                 match read_request(&mut stream,&key,limit){
-                    Ok(Some(f)) if receiver.accept(&f)=>{
+                    Ok(f) if receiver.accept(&f)=>{
                         let response=bridge_protocol::ack(f.seq);
                         let reply=format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len());
                         last_receipt=Some(Instant::now());idle_reported=false;
                         println!("#{} {} | {} | {} / {}",f.seq,f.kind.wire(),f.snapshot.status.wire(),f.command.wire(),f.result.wire());
-                        if let Some((b,c,m))=f.snapshot.inventory{println!("inventory: {b}/{c} | coins: {m}");}
-                        else{println!("inventory: unavailable");}
-                        let [a,r,c,d]=f.snapshot.counters;
-                        println!("accepted: {a} | rejected: {r} | cooldowns: {c} | duplicates: {d}");
+                        if f.kind!=bridge_protocol::Kind::End{
+                            if let Some((b,c,m))=f.snapshot.inventory{println!("inventory: {b}/{c} | coins: {m}");}
+                            else{println!("inventory: unavailable");}
+                            let [a,r,c,d]=f.snapshot.counters;
+                            println!("accepted: {a} | rejected: {r} | cooldowns: {c} | duplicates: {d}");
+                        }
                         if stream.write_all(reply.as_bytes()).is_err(){
                             return Err("snapshot accepted locally but acknowledgement failed; restart session".into());
                         }
+                        if !received(f){return Err("diagnostic consumer stopped or queue full".into());}
                         if receiver.ended(){println!("Bridge ended by plugin. Rejected requests: {rejected}");return Ok(());}
                     }
-                    _=>{
+                    refused=>{
                         rejected=rejected.saturating_add(1);
-                        if rejected<=5||rejected%20==0{println!("Rejected bridge request #{rejected}: authentication, HTTP, schema or sequence invalid");}
+                        let reason=match refused{Ok(_)=>"invalid sequence or session ended",Err(reason)=>reason};
+                        if rejected<=5||rejected%20==0{println!("Rejected bridge request #{rejected}: {reason}");}
                         let _=stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     }
                 }
@@ -108,7 +116,7 @@ pub fn run()->Result<(),Box<dyn std::error::Error>>{
             Err(e)=>return Err(e.into()),
         }
     }
-    println!("Bridge session expired. Rejected requests: {rejected}");
+    println!("Bridge session stopped or expired. Rejected requests: {rejected}");
     Ok(())
 }
 #[cfg(test)]
@@ -136,7 +144,7 @@ mod tests{
             s.write_all(format!("{req}\r\n\r\n{body}").as_bytes()).unwrap();
         });
         let (mut stream,_)=listener.accept().unwrap();
-        let frame=read_request(&mut stream,KEY,Instant::now()+Duration::from_secs(2)).unwrap().unwrap();
+        let frame=read_request(&mut stream,KEY,Instant::now()+Duration::from_secs(2)).unwrap();
         assert_eq!(frame.seq,1);client.join().unwrap();
     }
 }

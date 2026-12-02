@@ -292,6 +292,128 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
     }
 }
 
+// The bridge remains receive-only. The plan is supplied locally at launch;
+// no network frame can enqueue a new action.
+struct PlanBridge{
+    rx:std::sync::mpsc::Receiver<(crate::bridge_protocol::Frame,Instant)>,
+    stop:std::sync::Arc<std::sync::atomic::AtomicBool>,
+    worker:Option<thread::JoinHandle<()>>,
+}
+impl PlanBridge{
+    fn start()->Self{
+        use std::sync::{Arc,atomic::{AtomicBool,Ordering},mpsc};
+        let (tx,rx)=mpsc::sync_channel(32);
+        let stop=Arc::new(AtomicBool::new(false));let flag=stop.clone();
+        let worker=thread::spawn(move||{
+            if let Err(e)=crate::bridge::serve(||flag.load(Ordering::Acquire),|f|tx.try_send((f,Instant::now())).is_ok()){
+                eprintln!("Bridge: {e}");
+            }
+        });
+        Self{rx,stop,worker:Some(worker)}
+    }
+    fn poll(&self)->std::result::Result<Option<(crate::bridge_protocol::Frame,Instant)>,Box<dyn std::error::Error>>{
+        use std::sync::mpsc::TryRecvError;
+        match self.rx.try_recv(){Ok(f)=>Ok(Some(f)),Err(TryRecvError::Empty)=>Ok(None),Err(TryRecvError::Disconnected)=>Err("diagnostic receiver disconnected".into())}
+    }
+}
+impl Drop for PlanBridge{
+    fn drop(&mut self){
+        self.stop.store(true,std::sync::atomic::Ordering::Release);
+        if let Some(w)=self.worker.take(){let _=w.join();}
+    }
+}
+fn run_plan(commands:Vec<Command>,label:&str,own:&str,target:&str,gap:u64)->std::result::Result<(),Box<dyn std::error::Error>>{
+    use crate::{plan,bridge_protocol::Kind};
+    println!("LOCAL BOUNDED TEST PLAN: {} actions. Real submission enabled; permitted test environments only.",commands.len());
+    println!("Start diagnostic stream in Snowball Lab, then close panel and manually run /stats. Do not send other commands during the plan.");
+    let bridge=PlanBridge::start();
+    let setup_deadline=Instant::now()+Duration::from_secs(120);
+    let mut started=false;
+    let mut baseline=loop{
+        let remaining=setup_deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero(){return Err("setup timed out".into());}
+        let (f,_)=bridge.rx.recv_timeout(remaining)?;
+        if f.kind==Kind::Start{started=true;continue;}
+        if !started||f.kind==Kind::End{return Err("diagnostic session ended or invalid start".into());}
+        if plan::fresh_stats(f){break f;}
+    };
+    println!("Fresh stats observed. Focus the empty composer within 5 seconds.");
+    thread::sleep(Duration::from_secs(5));
+    if bridge.poll()?.is_some(){return Err("unexpected Tracker update during setup".into());}
+    let _apartment=Apartment::new()?;
+    let automation:IUIAutomation=unsafe{CoCreateInstance(&CUIAutomation,None,CLSCTX_INPROC_SERVER)?};
+    let hwnd=unsafe{GetForegroundWindow()};
+    let mut title=[0u16;512];let len=unsafe{GetWindowTextW(hwnd,&mut title)};
+    if len<=0||!String::from_utf16_lossy(&title[..len as usize]).ends_with("Discord"){return Err("foreground window is not Discord".into());}
+    let deadline=Instant::now()+Duration::from_secs(180);
+    let total=commands.len();
+    for (index,command) in commands.into_iter().enumerate(){
+        if !plan::ready(baseline,command){return Err("plan stopped: inventory precondition failed; no input".into());}
+        println!("Plan step {}/{}: {}",index+1,total,command.text());
+        let mut p=Preparation::with_send_once(command,true);
+        let mut phase_start=Instant::now();
+        let mut submit_started=None;
+        let mut observed=None;
+        loop{
+            if Instant::now()>=deadline||phase_start.elapsed()>Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}){
+                return Err("plan stopped: timeout; result may be unknown; no retry".into());
+            }
+            if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed".into());}
+            if let Some((f,received_at))=bridge.poll()?{
+                let Some(t)=submit_started else{return Err("plan stopped: Tracker updated before submission".into());};
+                if received_at<t||observed.is_some(){return Err("plan stopped: unexpected or multiple responses".into());}
+                plan::verify(baseline,f,command).map_err(|e|format!("plan stopped: {e}; no retry"))?;
+                observed=Some(f);
+            }
+            let root=unsafe{automation.ElementFromHandle(hwnd)?};
+            let s=snapshot(&automation,&root,true)?.ok_or("plan stopped: UI snapshot unavailable")?;
+            if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during read".into());}
+            if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){return Err("plan stopped: composer changed or inconsistent".into());}
+            if p.phase==Phase::Finished{
+                if !s.focused||!s.value.is_empty()||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){return Err("plan stopped: composer changed while awaiting result".into());}
+                if let Some(f)=observed{baseline=f;break;}
+            }else{
+                let old=p.phase;
+                let mut outcome=p.observe(&s,label);
+                if let Outcome::Act(action)=outcome{
+                    if action==Action::Submit&&command==Command::Throw&&!plan::target_matches(&s.value,own,target){
+                        return Err("plan stopped: selected target label does not match configured non-self target".into());
+                    }
+                    if bridge.poll()?.is_some(){return Err("plan stopped: Tracker changed before UI action".into());}
+                    let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
+                    if action==Action::Submit{submit_started=Some(Instant::now());}
+                    let accepted=control_probe(&automation,hwnd,label,probe,&s.value)?;
+                    outcome=p.action_result(action,accepted);
+                }
+                if old!=p.phase{phase_start=Instant::now();println!("phase: {:?} -> {:?}",old,p.phase);}
+                match outcome{
+                    Outcome::TargetRequired=>println!("Choose the configured consenting test participant manually with Tab. Do not press Enter."),
+                    Outcome::Stop(reason)=>return Err(format!("plan stopped: {reason}").into()),
+                    Outcome::SubmitRequested=>println!("Enter requested once; awaiting matching Tracker observation."),
+                    _=>{}
+                }
+            }
+            thread::sleep(Duration::from_millis(500));
+        }
+        println!("Step {}/{}: matching Tracker event observed ({})",index+1,total,baseline.result.wire());
+        if index+1<total{
+            println!("Waiting {gap}s before the next explicitly listed action.");
+            let next=Instant::now()+Duration::from_secs(gap);
+            while Instant::now()<next{
+                if Instant::now()>=deadline||unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped during gap".into());}
+                if bridge.poll()?.is_some(){return Err("plan stopped: unexpected Tracker update during gap".into());}
+                let root=unsafe{automation.ElementFromHandle(hwnd)?};
+                let s=snapshot(&automation,&root,true)?.ok_or("plan stopped: UI snapshot unavailable")?;
+                if s.composer_name!=label||!s.focused||s.read_only||!s.value.is_empty()||s.document.as_ref()!=Some(&s.value)||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
+                    return Err("plan stopped: composer no longer ready during gap".into());
+                }
+                thread::sleep(Duration::from_millis(500));
+            }
+        }
+    }
+    println!("Plan finished: all listed steps matched observed outcomes. No further input. Correlation is observational, not interaction-ID proof.");
+    Ok(())
+}
 pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let mut seconds = 30u64;
@@ -302,6 +424,9 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut test_composer: Option<String> = None;
     let mut inspect_arguments = false;
     let mut interval_ms = 500u64;
+    let mut plan_commands=None;
+    let mut allow_submit=false;
+    let mut own=String::new();let mut target=String::new();let mut gap=5u64;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--seconds" => {
@@ -310,6 +435,14 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     return Err("duration must be 1..=120 seconds".into());
                 }
             }
+            "--run-plan" => {
+                if plan_commands.is_some(){return Err("only one plan".into());}
+                plan_commands=Some(crate::plan::parse(&args.next().ok_or("missing plan")?)?);
+            }
+            "--allow-submit" => allow_submit=true,
+            "--self-display" => own=args.next().ok_or("missing own display label")?,
+            "--target-display" => target=args.next().ok_or("missing target display label")?,
+            "--gap-seconds" => {gap=args.next().ok_or("missing gap")?.parse()?;if !(1..=60).contains(&gap){return Err("gap must be 1..=60 seconds".into());}}
             "--show-draft" => show_draft = true,
             "--send-once" => send_once = true,
             "--inspect-arguments" => inspect_arguments = true,
@@ -328,11 +461,21 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
             "--help" | "-h" => {
                 println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--focus-test|--prepare throw|collect --test-composer LABEL] [--send-once]");
+                println!("Explicit test plan: --run-plan collect,throw --allow-submit --test-composer LABEL --self-display OWN --target-display TARGET [--gap-seconds 1..60]");
                 return Ok(());
             }
             _ => return Err(format!("unknown argument: {arg}").into()),
         }
     }
+    if let Some(commands)=plan_commands{
+        if !allow_submit||send_once||prepare.is_some()||focus_test{return Err("plan requires --allow-submit and cannot be combined with preparation modes".into());}
+        let label=test_composer.as_deref().filter(|s|!s.trim().is_empty()).ok_or("plan requires --test-composer")?;
+        if commands.contains(&Command::Throw)&&!crate::plan::target_matches(&format!("/throw target:@{target}"),&own,&target){
+            return Err("throw plan requires distinct --self-display and --target-display labels".into());
+        }
+        return run_plan(commands,label,&own,&target,gap);
+    }
+    if allow_submit{return Err("--allow-submit requires --run-plan".into());}
     if send_once && prepare.is_none() { return Err("--send-once requires --prepare throw or collect".into()); }
     if focus_test && prepare.is_some() { return Err("choose one control test".into()); }
     if (focus_test || prepare.is_some()) && test_composer.as_ref().map_or(true, |s| s.trim().is_empty()) {

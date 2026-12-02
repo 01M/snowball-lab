@@ -1,5 +1,6 @@
 mod model;
 mod prepare;
+mod plan;
 mod bridge;
 #[path = "../../wasm/src/bridge_protocol.rs"]
 mod bridge_protocol;
