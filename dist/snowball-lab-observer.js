@@ -1,11 +1,11 @@
 // @description Local personal Snowball statistics observer with native panel; no command execution
-// @version 1.1.1
+// @version 1.2.0
 // @author Snowball Lab
 // @permissions gateway
 (() => {
   'use strict';
   const bot='1572007031743713323', channel='1575194420809048094';
-  const prefix='[Snowball Observer v1.1.1] ';
+  const prefix='[Snowball Observer v1.2.0] ';
   const names=['Bigger Pockets','Snow Shovel','Aim Training','Warm Mittens'];
   const seen=new Map(), SEEN_LIMIT=20000;
   let checkpointId=null, limitWarned=false;
@@ -469,25 +469,137 @@
     return rows.join('\n');
   }
   function panelText(){return personalPanelText()+ '\n'+boardText().join('\n');}
-  async function showPanel(){
+  // Native UI only. Data and persistence remain in the existing observer.
+  const screens=['overview','leaderboard','session','economy','diagnostics'];
+  const screenNames={overview:'Overview',leaderboard:'Leaderboard',session:'Session',economy:'Economy',diagnostics:'Diagnostics'};
+  let nativePage=null, pageGeneration=0;
+  const uiText=(title,text)=>({type:'text',title,text});
+  const uiCode=(title,text)=>({type:'code',title,text,monospace:true,highlight:false});
+  const uiButtons=(title,buttons)=>({type:'buttons',title,buttons});
+  const fmt=n=>String(n);
+  const signed=n=>(n>0?'+':'')+n;
+  function bar(n,max,width=12){
+    const fill=max>0?Math.round(Math.max(0,Math.min(1,n/max))*width):0;
+    return '█'.repeat(fill)+'░'.repeat(width-fill);
+  }
+  function spark(values){
+    const glyphs='▁▂▃▄▅▆▇█', lo=Math.min(...values),hi=Math.max(...values);
+    return values.map(n=>glyphs[hi===lo?3:Math.round((n-lo)/(hi-lo)*7)]).join('');
+  }
+  function boardSections(){
+    const last=boardHistory[boardHistory.length-1],prev=boardHistory[boardHistory.length-2];
+    const out=[uiText('Capture', (boardEnabled?'● ON':'○ OFF')+'  ·  Public responses only  ·  '+boardHistory.length+'/'+BOARD_LIMIT+' snapshots')];
+    if(!last){out.push(uiText('Waiting for data','No public leaderboard snapshot has been parsed yet.'));return out;}
+    const table=last.scores.map((n,i)=>String(i+1).padStart(2,' ')+'  '+bar(n,last.scores[0],14)+'  '+String(n).padStart(7,' ')+(prev?'  '+signed(n-prev.scores[i]):'')).join('\n');
+    out.push(uiCode('Top 10 · hits'+(prev?' / change':''),table));
+    const history=boardHistory.slice(-24);
+    if(history.length>1){
+      out.push(uiCode('Recent history · '+history.length+' snapshots',
+        [1,3,5,10].map(rank=>{const values=history.map(x=>x.scores[rank-1]);return '#'+String(rank).padEnd(2,' ')+' '+spark(values)+'  '+signed(values[values.length-1]-values[0]);}).join('\n')));
+      out.push(uiText('Chart notes','Each row uses its own vertical scale. Equal spacing = one snapshot, not equal elapsed time. Position totals, not individual players.'));
+    }
+    out.push(uiText('Last snapshot (UTC)',last.at+(prev?'\nLatest interval: '+Math.max(0,(Date.parse(last.at)-Date.parse(prev.at))/1000).toFixed(1)+'s':'')));
+    if(boardPersonal&&boardPersonal.id===last.id)out.push(uiText('Your rank','#'+boardPersonal.rank+'  ·  '+boardPersonal.hits+' hits'));
+    if(boardDiagnostic)out.push(uiText('Format warning','Latest response was not recognized; previous valid history retained.'));
+    out.push(uiText('Storage',boardStorageFailed?'Write failed; current history is session-only.':storageAvailable?'Saved locally.':'Session only.'));
+    return out;
+  }
+  function overviewSections(){
+    const s=state||saved?.state;
+    const out=[uiText('Status',state?(stale?'STALE · last valid numbers':'OBSERVED · current session'):(s?'HISTORICAL · account not verified':'NO SNAPSHOT'))];
+    if(!s){out.push(uiText('Getting started','Run /stats manually to obtain a personal snapshot.'));return out;}
+    const total=s.hits+s.misses, accuracy=total?s.hits/total*100:0;
+    out.push(uiCode('Wallet & inventory',
+      'COINS       '+fmt(s.coins)+'\nSNOWBALLS   '+bar(s.snowballs,s.capacity)+'  '+s.snowballs+'/'+s.capacity));
+    out.push(uiCode('Accuracy',
+      'Observed    '+bar(accuracy,100)+'  '+accuracy.toFixed(1)+'%\nListed      '+bar(s.chance,100)+'  '+s.chance+'%\n\nHits '+s.hits+'    Misses '+s.misses));
+    out.push(uiCode('Upgrades',names.map(n=>{const u=s.upgrades[n];return n.padEnd(15,' ')+' '+bar(u.level,u.max,10)+' '+u.level+'/'+u.max;}).join('\n')));
+    out.push(uiText('Activity','Collected: '+s.collected+'  ·  Times hit (last stats): '+s.timesHit+'\nListed collect cooldown: '+s.cooldown+'s'));
+    const last=boardHistory[boardHistory.length-1];
+    if(last)out.push(uiText('Leaderboard snapshot','#1 '+last.scores[0]+' hits   ·   #10 '+last.scores[9]+' hits\n'+boardHistory.length+' recorded snapshots'));
+    if(!state)out.push(uiText('Historical data',saved.savedAt));
+    return out;
+  }
+  function sessionSections(){
+    const c=state?cohort:saved?.review, s=state||saved?.state;
+    const out=[uiText('Observation',state?(stale?'Paused — stale data':'Current segment'):'Historical segment — not resumed')];
+    if(state)out.push(uiText('Reconciliation',lastReconciliation));
+    if(state&&stale){out.push(uiText('Reason',staleReason||'Unknown'));return out;}
+    const v=s&&validReview(c,s)?retrospective(c):null;
+    if(!v){out.push(uiText('Sample','No verified throws in this segment.'));return out;}
+    out.push(uiCode('Outcomes','HITS    '+bar(c.hits,v.n)+'  '+c.hits+'\nMISSES  '+bar(c.misses,v.n)+'  '+c.misses+'\n\nTotal '+v.n+'  ·  Gross coins '+v.earned));
+    out.push(uiCode('Probability','Observed  '+bar(v.observed,1)+'  '+(v.observed*100).toFixed(1)+'%\nListed    '+bar(v.nominal,1)+'  '+(v.nominal*100).toFixed(1)+'%\n95% Wilson: '+(v.low*100).toFixed(1)+'–'+(v.high*100).toFixed(1)+'%'));
+    out.push(uiText('Interpretation','Expected hits: '+v.expected.toFixed(1)+'. Actual: '+c.hits+'.\nInterval assumes independent outcomes; small samples are noisy.'));
+    return out;
+  }
+  function economySections(){
+    if(!state||stale||!shop)return [uiText('Model unavailable','Requires current /stats and a matching /upgrade shop snapshot. Historical data is not used for projections.')];
+    return [uiText('Assumptions','Hypothetical manual activity. Throw cooldown unknown: 5 / 10 / 15s. No unobserved upgrade levels.'),
+      uiCode('One-step comparison',economyText(state,shop).slice(2).join('\n')),
+      uiCode('Offline multi-step comparison',offlineMultiText(state,shop).slice(2).join('\n')||'No validated model.')];
+  }
+  function diagnosticsSections(){
+    return [uiText('Observer','Version 1.2.0 · read-only gateway\n'+(state?(stale?'STALE':'OBSERVED'):'Waiting for fresh stats')),
+      uiText('Deduplication',seen.size+'/'+SEEN_LIMIT+' entries\n'+(staleReason||'No current stale reason')),
+      uiText('Reconciliation',lastReconciliation),
+      uiText('Storage',storageFailed?'Personal storage error':storageAvailable?'Local storage available':'Session only'),
+      uiText('Leaderboard',boardDiagnostic?'Unrecognized response; see leaderboard_parse_diagnostic.':boardHistory.length+' accepted snapshots.'),
+      uiText('Interface','Native page where supported; otherwise local sheet. No automatic server requests.')];
+  }
+  function sectionsFor(screen){
+    const body=screen==='leaderboard'?boardSections():screen==='session'?sessionSections():screen==='economy'?economySections():screen==='diagnostics'?diagnosticsSections():overviewSections();
+    const nav=uiButtons('Navigate',screens.filter(x=>x!==screen).map(x=>({label:screenNames[x],onPress:()=>openScreen(x)})));
+    const actions=[{label:'Refresh view',onPress:()=>openScreen(screen)}];
+    if(screen==='leaderboard')actions.push({label:boardEnabled?'Pause capture':'Resume capture',onPress:()=>{boardEnabled=!boardEnabled;log('leaderboard_capture',{enabled:boardEnabled});openScreen('leaderboard');}});
+    actions.push({label:'Close',onPress:()=>closeNativePage()});
+    return [nav,...body,uiButtons('Actions',actions)];
+  }
+  function closeNativePage(){
+    const previous=nativePage;nativePage=null;pageGeneration++;
+    if(previous&&typeof previous.close==='function'){try{previous.close();}catch(_){}}
+  }
+  async function fallbackScreen(screen){
     if(viewerOpen)return;
     viewerOpen=true;
-    try{await phoenix.ui.showSheet({title:'Snowball Lab',text:panelText(),monospace:false,highlight:false});}
-    catch(_){phoenix.log.warn(prefix+'native viewer unavailable');}
+    try{
+      let current=screen;
+      while(true){
+        const body=sectionsFor(current).filter(x=>x.type!=='buttons').map(x=>(x.title?x.title+'\n':'')+x.text).join('\n\n');
+        const choices=screens.filter(x=>x!==current);
+        const actions=choices.map(x=>screenNames[x]).concat(['Refresh']);
+        if(current==='leaderboard')actions.push(boardEnabled?'Pause capture':'Resume capture');
+        const picked=await phoenix.ui.showSheet({title:'Snowball Lab · '+screenNames[current],text:body,monospace:false,highlight:false,options:actions});
+        if(!Number.isInteger(picked)||picked<0||picked>=actions.length)break;
+        if(picked<choices.length)current=choices[picked];
+        else if(picked>choices.length&&current==='leaderboard'){boardEnabled=!boardEnabled;log('leaderboard_capture',{enabled:boardEnabled});}
+      }
+    }catch(_){phoenix.log.warn(prefix+'native viewer unavailable');}
     finally{viewerOpen=false;}
   }
+  function openScreen(screen='overview'){
+    if(!screens.includes(screen))screen='overview';
+    if(viewerOpen)return;
+    closeNativePage();
+    if(typeof phoenix.ui?.openPage==='function'){
+      try{
+        const generation=pageGeneration;
+        const sections=sectionsFor(screen);
+        for(const section of sections)if(section.type==='buttons')for(const button of section.buttons){
+          const press=button.onPress;button.onPress=()=>{if(generation===pageGeneration)press();};
+        }
+        nativePage=phoenix.ui.openPage({title:'Snowball Lab · '+screenNames[screen],sections});
+        if(nativePage&&typeof nativePage.close==='function')return;
+      }catch(_){phoenix.log.warn(prefix+'native page unavailable; using sheet');}
+    }
+    void fallbackScreen(screen);
+  }
   try{
-    if(typeof phoenix.ui?.addHeaderButton==='function'&&typeof phoenix.ui?.showSheet==='function'){
-      phoenix.ui.addHeaderButton({icon:'res://ic_mana_panel_open',label:'Snowball Lab — local statistics',onPress:()=>{void showPanel();}});
+    if(typeof phoenix.ui?.addHeaderButton==='function'&&(typeof phoenix.ui?.openPage==='function'||typeof phoenix.ui?.showSheet==='function')){
+      phoenix.ui.addHeaderButton({icon:'res://ic_mana_panel_open',label:'Snowball Lab — dashboard',onPress:()=>openScreen('overview')});
       phoenix.log.info(prefix+'UI registered');
       try{
-        phoenix.ui.addHeaderButton({icon:'res://ic_mana_panel_open',label:'Leaderboard — Start/Stop passive capture',onPress:()=>{
-          boardEnabled=!boardEnabled;
-          log('leaderboard_capture',{enabled:boardEnabled});
-          void showPanel();
-        }});
-        phoenix.log.info(prefix+'Leaderboard toggle registered');
-      }catch(_){phoenix.log.warn(prefix+'Leaderboard toggle unavailable; passive capture remains enabled');}
+        phoenix.ui.addHeaderButton({icon:'res://ic_mana_panel_open',label:'Snowball Lab — leaderboard',onPress:()=>openScreen('leaderboard')});
+      }catch(_){phoenix.log.warn(prefix+'Leaderboard shortcut unavailable; use dashboard navigation');}
     }
   }catch(_){phoenix.log.warn(prefix+'native header registration failed; logs still available');}
   let count=0;
