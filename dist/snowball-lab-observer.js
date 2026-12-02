@@ -1,11 +1,11 @@
 // @description Local personal Snowball statistics observer with native panel; no command execution
-// @version 1.0.0
+// @version 1.0.1
 // @author Snowball Lab
 // @permissions gateway
 (() => {
   'use strict';
   const bot='1572007031743713323', channel='1575194420809048094';
-  const prefix='[Snowball Observer v1.0.0] ';
+  const prefix='[Snowball Observer v1.0.1] ';
   const names=['Bigger Pockets','Snow Shovel','Aim Training','Warm Mittens'];
   const seen=new Map(), SEEN_LIMIT=20000;
   let checkpointId=null, limitWarned=false;
@@ -35,7 +35,8 @@
     }catch(_){storageFailed=true;}
   }
   const log=(kind, data)=>phoenix.log.info(prefix+JSON.stringify({kind,...data}));
-  const warn=reason=>{stale=true;log('needs_stats',{reason});};
+  let staleReason=null;
+  const warn=reason=>{stale=true;if(!staleReason)staleReason=reason;log('needs_stats',{reason});};
   const str=x=>typeof x==='string'?x:'';
   const plain=x=>str(x).replace(/\*\*/g,'');
   const num=(x,re)=>{const a=plain(x).match(re); if(!a)return null;const n=Number(a[1]);return Number.isSafeInteger(n)&&n>=0?n:null;};
@@ -102,6 +103,15 @@
   function report(source){persist();const total=state.hits+state.misses;log('state',{source,status:stale?'needs_stats':'observed',...state,accuracy:total?Math.round(state.hits/total*10000)/100:0,timesHitAsOfStats:true,shopKnown:!!shop});}
   // Discord IDs are decimal strings, never converted to unsafe JS numbers.
   const cmp=(a,b)=>a.length-b.length||(a<b?-1:a>b?1:0);
+  // Report only bounded, redacted header/footer excerpts, never the full message.
+  function throwDiagnostic(m,event,content,hit,miss,reward){
+    const lines=content.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    const redact=x=>Array.from(x.replace(/<[^>\r\n]{1,120}>/g,'[redacted]').replace(/@\S+/g,'[redacted]').replace(/\d{15,}/g,'[id]')).slice(0,120).join('');
+    const header=lines[0]||'', footer=lines.find(x=>/\bcoins?\b|snowballs?\s+left/i.test(x)&&x!==header)||'';
+    log('throw_parse_diagnostic',{event,ephemeral:typeof m.flags==='number'&&(m.flags&64)!==0,
+      contentLength:content.length,embedCount:Array.isArray(m.embeds)?m.embeds.length:0,
+      header:redact(header),rewardLine:redact(footer),hitMarker:hit,missMarker:miss,rewardMatched:!!reward});
+  }
   function observe(event,m){
     if(!m||m.channel_id!==channel||m.author?.id!==bot)return;
     const command=m.interaction_metadata?.name??m.interaction?.name;
@@ -131,7 +141,7 @@
     seen.set(key,body);
     latestId=m.id;
     if(command==='stats'){
-      const s=stats(m);if(!s){warn('unrecognized stats');return;}acceptSnapshot(s);state=s;stale=false;if(shop&&!modelInputs(s,shop))shop=null;report('stats');return;
+      const s=stats(m);if(!s){warn('unrecognized stats');return;}acceptSnapshot(s);state=s;stale=false;staleReason=null;if(shop&&!modelInputs(s,shop))shop=null;report('stats');return;
     }
     if(command==='upgrade'){
       const s=parseShop(m);
@@ -158,9 +168,11 @@
       state={...state,snowballs:b,collected:state.collected+g};report('collect');return;
     }
     if(command==='throw'){
-      const hit=/^#\s*🎯\s*HIT!/u.test(content), miss=/^#\s*💨\s*Miss\.{3}/iu.test(content);
-      const a=content.match(/\+(\d+)\s*🪙\s*coins\s*·\s*(\d+)\s*snowballs? left/u);
-      if(!a||hit===miss){if(/Still winding up/i.test(content)){log('unapplied',{command,reason:'cooldown'});return;}if(/out of snowballs/i.test(content)&&state.snowballs===0){log('unapplied',{command,reason:'empty inventory'});return;}warn('unrecognized or inconsistent throw response');return;}
+      // Formatting variants only: keep the original reward and inventory validation.
+      const normalized=content.replace(/[\uFE0E\uFE0F]/g,'').trim();
+      const hit=/^#\s*🎯\s*HIT!/u.test(normalized), miss=/^#\s*💨\s*Miss(?:\.{3}|…)/iu.test(normalized);
+      const a=normalized.match(/\+(\d+)\s*🪙\s*coins\s*·\s*(\d+)\s*snowballs? left/u);
+      if(!a||hit===miss){if(/Still winding up/i.test(content)){log('unapplied',{command,reason:'cooldown'});return;}if(/out of snowballs/i.test(content)&&state.snowballs===0){log('unapplied',{command,reason:'empty inventory'});return;}throwDiagnostic(m,event,content,hit,miss,a);warn('unrecognized or inconsistent throw response');return;}
       const [coins,b]=a.slice(1).map(Number);if(coins!==(hit?10:3)||b!==state.snowballs-1||b<0){warn('throw inventory or reward mismatch');return;}
       state={...state,snowballs:b,coins:state.coins+coins,hits:state.hits+(hit?1:0),misses:state.misses+(miss?1:0)};recordOutcome(hit,coins);report('throw');
     }
@@ -347,6 +359,7 @@
       `Hit chance: ${state.chance}% | Collect cooldown: ${state.cooldown}s`, '', 'UPGRADES'];
     for(const n of names){const u=state.upgrades[n];let line=`${n}: ${u.level}/${u.max}`;
       if(!stale && shop && shop.items[n].level===u.level && shop.items[n].max===u.max){const item=shop.items[n];if(item.cost!==null)line+=` | Next: ${item.next} — ${item.cost} coins`;} rows.push(line);}
+    if(stale&&staleReason)rows.push('', 'First stale reason: '+staleReason);
     rows.push(...retrospectiveText());
     rows.push('', 'Deduplication window: '+seen.size+'/'+SEEN_LIMIT);
     if(!shop||stale)rows.push('', 'Shop snapshot unavailable or stale.');
