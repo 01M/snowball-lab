@@ -443,7 +443,7 @@
     return lines;
   }
 
-  // Native, local snapshot viewer. Never invokes a Discord command.
+  // Native, local snapshot viewer.
   let viewerOpen=false;
   function personalPanelText(){
     if(!state){
