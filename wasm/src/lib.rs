@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.28.
+//! Snowball Bot observation; local archive 2.1.0-dev.29.
 mod core;
 mod archive;
 mod board;
@@ -85,6 +85,7 @@ thread_local! {
     static LAST_SCREEN: Cell<ui_state::NavigationMemory<Hook>> = const { Cell::new(ui_state::NavigationMemory::new(Hook::Overview)) };
     static TRACKER: RefCell<Tracker> = RefCell::new(Tracker::default());
     static FRESHNESS: Cell<ui_state::Freshness> = Cell::new(ui_state::Freshness::default());
+    static OBSERVATION_SPAN: Cell<ui_state::ObservationSpan> = Cell::new(ui_state::ObservationSpan::default());
     // Counts only in-scope bot updates or updates to a known personal response.
     static UPDATE_IGNORED: Cell<u32> = const { Cell::new(0) };
     static UPDATE_UNCERTAIN: Cell<u32> = const { Cell::new(0) };
@@ -205,6 +206,7 @@ fn sync_account()->Option<u64>{
         UPDATE_IGNORED.set(0);UPDATE_UNCERTAIN.set(0);UPDATE_ROUTED.set(0);
         OWNER_VERIFIED.set(0);OWNER_FOREIGN.set(0);OWNER_UNVERIFIED.set(0);RESTORED_SKIPPED.set(0);
         FRESHNESS.set(ui_state::Freshness::default());
+        OBSERVATION_SPAN.set(ui_state::ObservationSpan::default());
         CHART_SIZE.set(PlotSize::Wide);
         let mut navigation=LAST_SCREEN.get();navigation.reset();LAST_SCREEN.set(navigation);
         JOURNAL_PAGE.set(0);RANK_PAGE.set(0);ARCHIVE_PAGE.set(0);
@@ -216,7 +218,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.28: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.29: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -277,7 +279,7 @@ fn persist(me:u64,message:u64,time:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.28: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.29: storage error: {e:?}"));}
         }
     });
 }
@@ -432,7 +434,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.28: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.29: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -557,10 +559,13 @@ fn observe(tag:Hook,payload:&Payload){
     let receipt=now();
     if matches!(outcome,"stats accepted"|"event accepted"){
         let mut freshness=FRESHNESS.get();freshness.observe(outcome,receipt);FRESHNESS.set(freshness);
+        let mut span=OBSERVATION_SPAN.get();
+        span.observe(TRACKER.with_borrow(|t|t.segment),outcome,receipt);
+        OBSERVATION_SPAN.set(span);
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.28: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.29: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -919,15 +924,18 @@ fn journal_summary_view(root:&Node)->Result<(),String>{
     if !s.chance_groups.is_empty(){
         text(root,"Retained accuracy by listed chance",TextStyle::Heading,Some(ICE))?;
         let table=grid_node(4)?;
-        for label in ["LISTED","HITS","THROWS","OBSERVED"]{cell(&table,label,TextStyle::Label,None)?;}
+        for label in ["LISTED","HITS / THROWS","OBSERVED","95% WILSON"]{cell(&table,label,TextStyle::Label,None)?;}
         for (chance,hits,misses) in s.chance_groups{
-            let n=hits+misses;
-            for value in [format!("{chance}%"),hits.to_string(),n.to_string(),format!("{:.1}%",100.0*f64::from(hits)/f64::from(n))]{
+            let n=u64::from(hits)+u64::from(misses);
+            let observed=ui_state::accuracy(hits,misses).map_or("—".to_owned(),|p|format!("{p:.1}%"));
+            let interval=ui_state::wilson95(hits,misses).map_or("—".to_owned(),|(lo,hi)|format!("{lo:.1}–{hi:.1}%"));
+            for value in [format!("{chance}%"),format!("{hits}/{n}"),observed,interval]{
                 cell(&table,&value,TextStyle::Body,None)?;
             }
         }
         root.insert(&table,None);
-        text(root,"Descriptive samples only; small samples are noisy. Grouped by reported chance, not inferred upgrade level.",TextStyle::Muted,None)?;
+        text(root,"Each interval assumes independent throws with a common underlying probability within that listed-chance group. These are separate marginal intervals, not a simultaneous test. Small samples have wide uncertainty; retained observations may be incomplete or selected.",TextStyle::Muted,None)?;
+        text(root,"Grouped by reported chance, not inferred upgrade level. These intervals do not establish the true game probability or test fairness.",TextStyle::Muted,None)?;
     }
     divider(root)?;Ok(())
 }
@@ -995,7 +1003,7 @@ fn copy_diagnostics()->Result<(),String>{
     let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
     let statuses=[SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
         boards[0],boards[1],boards[2],ranks[0],ranks[1]];
-    let data=report.render("2.1.0-dev.28",&sunbird_version(),statuses);
+    let data=report.render("2.1.0-dev.29",&sunbird_version(),statuses);
     copy(&data);toast("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1004,7 +1012,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"2.1.0-dev.28 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,"2.1.0-dev.29 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         root.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
@@ -1142,9 +1150,16 @@ fn content(screen: Hook) -> Result<Node,String>{
         }
         Hook::Session=>{
             text(&root,t.reconciliation,TextStyle::Heading,Some(ICE))?;
+            text(&root,"Current observation segment",TextStyle::Heading,Some(ICE))?;
+            let span=OBSERVATION_SPAN.get();
+            if let Some((first,last))=span.bounds(){
+                text(&root,&format!("Accepted receipts: {} → {}",utc(first),utc(last)),TextStyle::Body,None)?;
+                let elapsed=span.elapsed().map_or("Unavailable (clock moved backwards)".to_owned(),span_text);
+                text(&root,&format!("Observation span: {elapsed}{}",if t.stale.is_some(){" · paused"}else{""}),TextStyle::Body,Some(ICE))?;
+            }else{text(&root,"Observation span unavailable.",TextStyle::Muted,None)?;}
+            text(&root,"First to last accepted state receipt; includes idle time, not active play time. Refresh and cooldowns do not extend it.",TextStyle::Muted,None)?;
             if t.stale.is_some(){text(&root,"Review paused until a fresh /stats.",TextStyle::Body,None)?;return Ok(root);}
             let n=t.review.hits+t.review.misses;
-            text(&root,"Current observation segment",TextStyle::Heading,Some(ICE))?;
             text(&root,&format!("Opening balance {} · last accepted balance {}",t.review.opening_balance,s.coins),TextStyle::Body,None)?;
             let earned=t.review.coins.to_string();let spent=t.review.spent.to_string();let net=format!("{:+}",t.review.net());
             let purchases=t.review.purchases.to_string();
@@ -1155,8 +1170,7 @@ fn content(screen: Hook) -> Result<Node,String>{
             text(&root,&format!("{} successful collect actions · segment counters exclude earlier history and unobserved activity.",t.review.collections),TextStyle::Muted,None)?;
             if n==0{text(&root,"No verified throws in this segment.",TextStyle::Body,None)?;text(&root,save_status,TextStyle::Muted,None)?;return Ok(root);}
             divider(&root)?;
-            let p=f64::from(t.review.hits)/f64::from(n);let nn=f64::from(n);let z=1.959963984540054_f64;let z2=z*z;
-            let center=(p+z2/(2.0*nn))/(1.0+z2/nn);let half=z*(p*(1.0-p)/nn+z2/(4.0*nn*nn)).sqrt()/(1.0+z2/nn);
+            let p=f64::from(t.review.hits)/f64::from(n);
             let probs=grid_node(2)?;
             let mean=t.review.mean_listed_chance().expect("nonempty throws");
             let mean_units=(mean*100.0).round() as u32;
@@ -1168,8 +1182,10 @@ fn content(screen: Hook) -> Result<Node,String>{
             if t.review.mixed_chance{
                 text(&root,"Throws span different listed chances; observed accuracy and the throw-weighted mean are descriptive only. No common-probability interval is shown.",TextStyle::Muted,None)?;
             }else{
-                text(&root,&format!("95% Wilson interval: {:.1}–{:.1}% · listed during throws: {}%",(center-half).max(0.0)*100.0,(center+half).min(1.0)*100.0,t.review.throw_chance.unwrap_or(s.chance)),TextStyle::Body,None)?;
-                text(&root,"Small samples are noisy; assumes independent outcomes at a common chance.",TextStyle::Muted,None)?;
+                if let Some((lo,hi))=ui_state::wilson95(t.review.hits,t.review.misses){
+                    text(&root,&format!("95% Wilson interval: {lo:.1}–{hi:.1}% · listed during throws: {}%",t.review.throw_chance.unwrap_or(s.chance)),TextStyle::Body,None)?;
+                }
+                text(&root,"Assumes independent outcomes at a common underlying probability. Small or incomplete samples limit interpretation; this is not a fairness test.",TextStyle::Muted,None)?;
             }
         }
         _=>{}
@@ -1203,7 +1219,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let body = content(screen)?;
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.28", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.29", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1305,15 +1321,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.28",
-    version: "2.1.0-dev.28",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.29",
+    version: "2.1.0-dev.29",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.28".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.29".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1332,7 +1348,7 @@ impl Plugin for Preview {
                 write(Level::Warn,&format!("Snowball Lab: optional composer entry: {e}"));
             }
         }
-        write(Level::Info, "Snowball Lab 2.1.0-dev.28: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.29: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1423,7 +1439,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.28: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.29: {e}"));
             toast("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

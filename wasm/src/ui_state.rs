@@ -29,6 +29,43 @@ pub fn accuracy(hits:u32,misses:u32)->Option<f64>{
     let n=u64::from(hits)+u64::from(misses);
     (n>0).then(||100.0*f64::from(hits)/n as f64)
 }
+/// Receipt span of accepted state observations in one live tracker segment.
+/// A backwards clock step makes the span unreliable until a new segment.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct ObservationSpan{
+    segment:u64,first:Option<u64>,last:Option<u64>,clock_reversed:bool,
+}
+impl ObservationSpan{
+    pub fn observe(&mut self,segment:u64,outcome:&str,time:u64){
+        if segment==0||!matches!(outcome,"stats accepted"|"event accepted"){return;}
+        if self.segment!=segment||self.first.is_none(){
+            *self=Self{segment,first:Some(time),last:Some(time),clock_reversed:false};
+        }else{
+            self.clock_reversed|=self.last.is_some_and(|last|time<last);
+            self.last=Some(time);
+        }
+    }
+    pub fn bounds(self)->Option<(u64,u64)>{Some((self.first?,self.last?))}
+    pub fn elapsed(self)->Option<u64>{
+        if self.clock_reversed{return None;}
+        let (first,last)=self.bounds()?;last.checked_sub(first)
+    }
+}
+/// Marginal 95% Wilson score interval in percentage units, conditional on
+/// independent Bernoulli observations at a common underlying probability.
+/// No interval for zero observations; never pool different listed chances.
+pub fn wilson95(hits:u32,misses:u32)->Option<(f64,f64)>{
+    let count=u64::from(hits)+u64::from(misses);
+    if count==0{return None;}
+    let n=count as f64;let p=f64::from(hits)/n;
+    let z=1.959963984540054_f64;let z2=z*z;
+    let den=1.0+z2/n;
+    let center=(p+z2/(2.0*n))/den;
+    let half=z*(p*(1.0-p)/n+z2/(4.0*n*n)).sqrt()/den;
+    let low=if hits==0{0.0}else{(center-half).clamp(0.0,1.0)*100.0};
+    let high=if misses==0{100.0}else{(center+half).clamp(0.0,1.0)*100.0};
+    Some((low,high))
+}
 pub const PAGE_SIZE:usize=10;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum PageMove{Newest,Newer,Older,Oldest}
@@ -122,6 +159,46 @@ impl DiagnosticReport{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn segment_span_uses_only_accepted_observations(){
+        let mut s=ObservationSpan::default();
+        assert_eq!(s.elapsed(),None);
+        s.observe(1,"waiting for fresh stats",1);assert_eq!(s.bounds(),None);
+        s.observe(10,"stats accepted",1000);assert_eq!(s.elapsed(),Some(0));
+        s.observe(10,"event accepted",6000);
+        for outcome in ["duplicate","cooldown; unchanged","empty; unchanged","invalid","shop observed; not imported"]{
+            s.observe(10,outcome,9000);
+        }
+        assert_eq!(s.bounds(),Some((1000,6000)));assert_eq!(s.elapsed(),Some(5000));
+        s.observe(10,"stats accepted",11000);assert_eq!(s.elapsed(),Some(10000));
+    }
+    #[test]fn segment_span_clock_reversal_is_sticky_until_reset(){
+        let mut s=ObservationSpan::default();
+        s.observe(1,"stats accepted",1000);
+        s.observe(1,"event accepted",2000);s.observe(1,"event accepted",1500);
+        assert_eq!(s.elapsed(),None);
+        s.observe(1,"stats accepted",3000);assert_eq!(s.elapsed(),None);
+        s.observe(2,"stats accepted",4000);assert_eq!(s.elapsed(),Some(0));
+        s.observe(2,"event accepted",4000);assert_eq!(s.elapsed(),Some(0));
+        s.observe(2,"event accepted",5000);assert_eq!(s.elapsed(),Some(1000));
+        s=ObservationSpan::default();assert_eq!(s.bounds(),None);
+    }
+    #[test]fn wilson_matches_reference_small_samples(){
+        let (lo,hi)=wilson95(2,3).unwrap();
+        assert!((lo-11.76208).abs()<0.001&&(hi-76.92758).abs()<0.001);
+        let (lo,hi)=wilson95(4,6).unwrap();
+        assert!((lo-16.81803).abs()<0.001&&(hi-68.73261).abs()<0.001);
+    }
+    #[test]fn wilson_empty_extremes_and_large_counts(){
+        assert_eq!(wilson95(0,0),None);
+        let (lo,hi)=wilson95(0,1).unwrap();assert_eq!(lo,0.0);assert!(hi>79.0&&hi<80.0);
+        let (lo2,hi2)=wilson95(1,0).unwrap();assert_eq!(hi2,100.0);assert!((lo2-(100.0-hi)).abs()<1e-10);
+        let (lo,hi)=wilson95(u32::MAX,u32::MAX).unwrap();
+        assert!(lo<50.0&&hi>50.0&&hi-lo<0.01);
+    }
+    #[test]fn wilson_interval_narrows_at_same_observed_rate(){
+        let (a,b)=wilson95(2,3).unwrap();let (c,d)=wilson95(20,30).unwrap();
+        assert!(c>a&&d<b&&d-c<b-a);
+    }
     #[test]fn navigation_remembers_success_and_explicit_open(){
         let mut n=NavigationMemory::new(0);
         assert_eq!(n.resolve(None),0);n.commit(3);

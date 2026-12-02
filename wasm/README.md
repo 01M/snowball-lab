@@ -4,7 +4,7 @@ The recommended installation is the ready-made [stable WASM release](https://git
 
 ## Development status
 
-**main: 2.1.0-dev.28** — pre-release polish, not a published release. Dev.25 adds separate accepted-state and stats receipt ages, account/segment accuracy labels, historical own-rank fallback and explicit missing-storage ambiguity. Dev.26 places top-level tabs outside a bounded scroll body, removes redundant Back to shop, and adds wide/compact tiled charts. Dev.27 paginates all retained journal, rank and segment history, newest first, ten rows per page. Export remains full-retained. Dev.28 remembers navigation within an account session, shows offer receipt timestamps, and adds a clipboard-only aggregate diagnostics report. Native/WASM and live verification of these changes remain pending. Dev.23 (commit 2a18042) passed 103 native tests, clean WASM packing and the principal Windows/Phoenix integration and normal-restart checks. Dev.24 removes temporary journal cleanup after physical storage verification; its own build and smoke checks remain pending. See the release checklist for remaining negative scenarios and limitations. Stable v2.0.0 remains the recommended release.
+**main: 2.1.0-dev.29** — pre-release polish, not a published release. Dev.25 adds separate accepted-state and stats receipt ages, account/segment accuracy labels, historical own-rank fallback and explicit missing-storage ambiguity. Dev.26 places top-level tabs outside a bounded scroll body, removes redundant Back to shop, and adds wide/compact tiled charts. Dev.27 paginates all retained journal, rank and segment history, newest first, ten rows per page. Export remains full-retained. Dev.28 remembers navigation within an account session, shows offer receipt timestamps, and adds a clipboard-only aggregate diagnostics report. Dev.29 shows the current segment's accepted-receipt span (not active play time) and separate marginal Wilson intervals for retained listed-chance groups. Native/WASM and live verification of these changes remain pending. Dev.23 (commit 2a18042) passed 103 native tests, clean WASM packing and the principal Windows/Phoenix integration and normal-restart checks. Dev.24 removes temporary journal cleanup after physical storage verification; its own build and smoke checks remain pending. See the release checklist for remaining negative scenarios and limitations. Stable v2.0.0 remains the recommended release.
 
 The current observer includes account-scoped validation, bounded deduplication, separate MESSAGE_UPDATE handling, cumulative journal v3, three leaderboard categories, session review, offline economy, local JSON/CSV export and optional Quick Actions / Ctrl+Alt+9. See [architecture](../ARCHITECTURE.md) for current behavior and [changelog](../CHANGELOG.md) for version-by-version history.
 
@@ -34,18 +34,18 @@ cd snowball-lab
 For an existing checkout, use `git pull --ff-only`.
 
 ```powershell
-$test = Join-Path $env:TEMP "snowball-dev28-tests.exe"
+$test = Join-Path $env:TEMP "snowball-dev29-tests.exe"
 rustc --edition=2024 --test .\wasm\src\tests.rs -o $test
 if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
 & $test
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
-pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev28
+pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev29
 if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
-explorer .\wasm\out\dev28
+explorer .\wasm\out\dev29
 ```
 
-The development suite contains 121 expected tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The revised build script passed a clean dev.23 build with all ten source files verified. The polished candidate must be rebuilt.
+The development suite contains 126 expected tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The revised build script passed a clean dev.23 build with all ten source files verified. The polished candidate must be rebuilt.
 
 To build the released 2.0.0 source rather than development main, check out tag `v2.0.0` in a separate checkout and follow its build instructions.
 

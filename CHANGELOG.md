@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.29 — Observation span and statistical uncertainty (polish step 5)
+
+- Show current segment first/last accepted-state receipt and elapsed observation span, including idle time. Ignore rejected, duplicate, cooldown and non-state events; keep span frozen while stale and reset on segment/account change. Backwards receipt clock steps invalidate duration until a new segment.
+- Share one host-independent Wilson 95% interval calculator for common-chance session samples and separate retained listed-chance groups. Use widened counts, explicit empty sample handling, and bounded endpoints. Do not pool mixed-chance throws or present marginal intervals as simultaneous tests or fairness evidence.
+- Five added host-independent tests (126 expected), no storage or grant changes. Native/WASM compilation and real-client verification pending.
+
 ## 2.1.0-dev.28 — Navigation memory, catalog timestamps and diagnostics (polish step 4)
 
 - Remember successful top-level screen, subviews and historical page positions while the same account session remains active; reset on account change or plugin reload. Quick Actions Open statistics explicitly opens Overview. Detect previous-account body actions and redraw Overview instead of applying them.
