@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0-dev.42 — Diagnostics WASM build fix
+
+- Fix E0308 in content(): propagate diagnostics_view() errors and return the constructed root Node, as for other screens.
+- Dev.41 passed 153/153 native tests in 0.25 s; the pinned SDK compiler rejected the UI glue. Dev.42 requires a new WASM build. No new native tests or behavior changes beyond the corrected dispatch.
+
 ## 2.1.0-dev.41 — Cross-screen consistency and empty-state audit (UI Polish 2.0, step 6)
 
 - Compact wrapping rows, remove repeated version strip, keep chart anchors and current-balance caveats visible, move methodology control before leaderboard data.
