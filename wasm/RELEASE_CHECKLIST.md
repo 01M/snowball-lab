@@ -1,6 +1,6 @@
 # 2.1 release checklist
 
-Status: final 2.1.0 source prepared, publication pending. Dev.47 native/build/benchmark and sampled Phoenix upgrade/restart passed; dev.48 sampled updated-host checks passed; dev.49 chart selection and final versioned build pending. Historical evidence below remains version-specific. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
+Status: final 2.1.0 native suite and clean corrected WASM pack passed; targeted host check and publication pending. Dev.47 native/build/benchmark and sampled Phoenix upgrade/restart passed; dev.48 sampled updated-host checks passed. See section 19 for exact final build evidence. Historical evidence below remains version-specific. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -197,10 +197,17 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [x] Verify baseline dev.49 8117a8aba8f5e95c0cfe81fb060abe5092b2513b, compare manifest with v2.0.0, sole gateway grant unchanged, stable identity, only sunbird-sdk dependency, pinned build inputs under wasm/src, no storage::delete or outgoing game-request API in current lib.rs. User-visible copies are explicit. Verify 166 test declarations in current native modules, archive v1 field layout/validation unchanged relative to stable. This is static review, not final execution.
 - [x] Change Cargo and all lib.rs version strings to 2.1.0; runtime source otherwise identical to dev.49. Consolidate release notes, README and changelog, preserve historical validation. Stable download/tag unchanged until publication. No binary uploaded or local storage accessed.
-- [ ] Final 166 native tests and clean pinned SDK pack; record exact commit, component size and SHA-256 from supplied log. Verify installed version and SVG Trends default with Text fallback available. No repeated broad screenshot or benchmark cycle required unless regression. Existing unverified cases (last-page/clipboard parity in host, complete RU and rare account/event cases, long-run host performance and crash durability) remain documented, not certified.
+- [x] Final native suite and clean corrected pinned SDK pack; exact source and artifact metadata recorded in sections 18–19.
+- [ ] Verify installed version and SVG Trends default with Text fallback available. No repeated broad screenshot or benchmark cycle required unless regression. Existing unverified cases (last-page/clipboard parity in host, complete RU and rare account/event cases, long-run host performance and crash durability) remain documented, not certified.
 - [ ] Publish stable v2.1.0 only after user approval, attach matching component and checksum. Update stable download links only upon publication.
 
 ## 18. Final source first build and chart-handler correction
 
 - [x] User PowerShell transcript for exact 7c176e9224872aad359f718f14ddb8c1dae5b434: fast-forward from 97fedb4, unrelated untracked companion/ left untouched; 166 native tests passed, zero failed/ignored/measured/filtered, 0.23 s. Fresh pinned SDK checkout 3c0869f, 12 source files plus Cargo.toml verified; plugin-pack v0.6.1 built.
 - [ ] Final WASM compilation failed with E0308 in ui_event at lib.rs:2057: return Ok(()) attempted to return Result from a unit-returning async function. No packed final artifact or SHA-256 established. Corrected chart handler to a single guarded match returning Result to the existing common error handler; inactive views return Ok(()) as a match value, not a function return. Removed unnecessary expect. Chart choices, defaults, storage, permissions, native test modules and model unchanged. Static audit of remaining ui_event branches found no other return Ok/Err from the unit callback. Rebuild and targeted host smoke pending; no stable tag/release created.
+
+## 19. Final 2.1.0 successful WASM pack (2026-12-02)
+
+- [x] User PowerShell transcript confirms fast-forward 7c176e9 -> 006424a209ed3d1f5b84f92a6fe2334a4f7af4c7 on main, clean dedicated pinned Sunbird 3c0869fec4353e1dd46355c78f9b515c9eb0ffda checkout, 12 source files plus Cargo.toml verified, plugin-pack v0.6.1 and optimized snowball-lab v2.1.0 compiled with no warnings shown. Previous E0308 resolved. Manifest name snowball-lab, version 2.1.0, author Snowball Lab.
+- [x] Component snowball-lab.wasm, 303305 bytes; SHA-256 10716b807bd9bd5c49bbfbd1c45cd946fd06f3e010bc53e1d13ac287d4ccc6d2 (reported by user's build script, not independently hashed here). Native suite 166/166 in 0.23 s on 7c176e9; native test inputs unchanged by 006424a, suite not rerun on latter commit. No repeat benchmark required for chart-handler-only correction.
+- [ ] Install the exact final component, verify launch and default Wide SVG Trends, optionally toggle modes; obtain user approval for publication. Binary is on user's local machine, not yet available to the assistant or attached to a release. Verify bytes against the recorded digest before uploading; attach WASM and SHA256SUMS.txt. Tag the exact build source 006424a (or verify any documentation-only descendant has identical build inputs). v2.0.0 remains the published stable release. No claim of final host test or publication yet.

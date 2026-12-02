@@ -11,7 +11,7 @@ The detailed sections below remain a technical reference, not a mandatory list o
 2. Analytics: dev.45 source adds practical filters/rank summary/model explanation; synthetic JS sensitivity check complete, native/host validation pending. Keep more ambitious model features optional.
 3. UI: dev.46 source implements targeted screenshot-driven polish, direct chart modes, compact summaries and diagnostics; native/host verification pending. Defer speculative renderer, full animation and further features.
 4. Validation: dev.47 native/build/benchmark, normal upgrade/restart, sampled filters and RU Overview passed. Dev.48 Text charts and first-page pagination confirmed on updated host. Dev.49 restores Wide SVG Trends and separates chart choices on user feedback; targeted rebuild and smoke checks remain. Fix observed blockers only.
-5. Release: final 2.1.0 source and documentation prepared; one final native/build and targeted host check, then publication only with explicit approval. Detailed deferred features and historical evidence are not new release requirements.
+5. Release: final 2.1.0 source and documentation prepared; native suite and corrected WASM build passed, targeted host check and publication only with explicit approval remain. Detailed deferred features and historical evidence are not new release requirements.
 
 Defer multi-level economy, optional optimization objectives/horizons, ambitious animation/renderer work and broad refactors unless cheap and demonstrably useful. Retain the release evidence gates. Existing data and observer-only scope are non-negotiable.
 

@@ -8,7 +8,7 @@
 - English/Russian interface, optional Composer quick actions (copy only), opt-in desktop shortcut, local preferences and redacted diagnostics.
 - Stronger identity, stale-state, partial-edit, account and UI-event guards. Same plugin identity and gateway-only grant; no automated commands or outgoing game requests.
 - Independent chart modes: Wide SVG Trends, Text Balance; optional manual fallback due to host SVG registry limit. See release notes for upgrade and rollback cautions.
-- Prior dev.47: 166/166 native tests, native benchmark, clean WASM pack and normal upgrade/restart verified; dev.48 sampled host checks passed. Final versioned binary and targeted smoke test pending. No new runtime logic relative to dev.49.
+- Prior dev.47: 166/166 native tests, native benchmark, clean WASM pack and normal upgrade/restart verified; dev.48 sampled host checks passed. Final native suite passed (166/166); corrected final WASM pack passed (303305 bytes). A chart callback compilation error was fixed without changing model, storage or chart defaults. Targeted host smoke and publication pending.
 
 ## 2.1.0-dev.49 — Independent chart defaults
 
