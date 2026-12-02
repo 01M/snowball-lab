@@ -212,6 +212,20 @@ mod tests{
         assert_eq!(r.each_ref().map(|x|(x.result.p10,x.result.p90)),[(384,416),(197,218),(128,149)]);
         assert!(r.iter().all(|x|x.result.completed==64));
     }
+    #[test]fn deterministic_probability_endpoints_match_projection(){
+        let mut i=input();i.offers.clear();
+        for chance in [0,100]{
+            i.current[2]=chance;
+            for scenario in Timing::DEFAULT.scenarios(){
+                let p=project(i.current,i.balls,scenario);
+                let r=trial(&i,&[],scenario,42);
+                assert_eq!(r.hits+r.misses,p.throws);
+                assert_eq!(f64::from(r.hits),p.hits);
+                assert_eq!(r.earned as f64,p.earned);
+                assert_eq!(r.coins,u64::from(i.coins)+r.earned);
+            }
+        }
+    }
     #[test]fn conservation(){let i=input();for seq in orders(&i.offers){for scenario in Timing::DEFAULT.scenarios(){for seed in [0,1,42,u32::MAX]{let r=trial(&i,&seq,scenario,seed);assert_eq!(u64::from(i.coins)+r.earned,r.coins+r.spent);assert_eq!(i.balls+r.gathered,r.balls+r.hits+r.misses);assert!(r.purchases<=seq.len());}}}}
     #[test]fn timing_bounds_and_independent_columns(){
         let mut timing=Timing::DEFAULT;

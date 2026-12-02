@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.45 — Practical analytics
+
+- Journal filters (all, throws including failed attempts, collects including cooldown, purchases, stats), matching-count pagination and full retained export independent of filter.
+- Saved segment All / With throws and accuracy (undefined without throws); v1 does not identify collection/purchase activity. Personal rank retained last/best/worst and change per observation, including across page boundaries.
+- Clarify hits-first model objective, purchase gap vs upfront comparison, hour horizon and combined offer price. Keep Monte Carlo parameters unchanged after independent synthetic JS comparison (24 scenario cases; alternate 16+64 shortlist matched 256-run reference 24/24 versus current 23/24; only changed case improved reference mean hits by 0.172/hour; not proof of optimality or a WASM benchmark).
+- Four additional host-independent tests (164 expected), source only. No schema/grant changes relative to dev.44. Native, build and host tests pending.
+
 ## 2.1.0-dev.44 — Bounded storage expansion
 
 - Retain 1024 journal events and 256 archive segments (8x), with independent 128/64 KiB decoder bounds and unchanged other storage limits. Journal v4 reads strict current v3 in place, preserving cumulative totals and retained rows even after historical eviction; no deleted legacy archive import or new keys. Archive v1 encoding unchanged.

@@ -175,6 +175,10 @@ impl HistoryPage{
     pub fn newest_first<'a,T>(&self,rows:&'a [T])->impl Iterator<Item=&'a T>{
         rows.iter().rev().skip(self.start).take(self.end-self.start)
     }
+    pub fn newest_matching<'a,T,F>(&self,rows:&'a [T],mut matches:F)->impl Iterator<Item=&'a T>
+    where F:FnMut(&T)->bool+'a{
+        rows.iter().rev().filter(move |r|matches(*r)).skip(self.start).take(self.end-self.start)
+    }
 }
 /// Remember only a successfully opened/rendered top-level screen in memory.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]

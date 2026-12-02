@@ -14,6 +14,8 @@ pub struct Record {
 pub struct Archive {pub account:u64,pub records:Vec<Record>}
 use crate::storage_codec::{checksum,encode_numbers};
 impl Record{
+    /// v1 archives can establish successful throws, not absence of other activity.
+    pub fn has_throws(&self)->bool{self.hits!=0||self.misses!=0}
     pub fn from_tracker(t:&Tracker,message:u64,time:u64)->Option<Self>{
         if t.stale.is_some(){return None;}
         let r=Self{segment:t.segment,message,time,stats:t.state.clone()?,
@@ -99,6 +101,11 @@ mod tests{
     fn stats()->Stats{Stats{balls:8,capacity:20,coins:216,hits:53,misses:52,times_hit:2,collected:110,chance:54,cooldown:30,upgrades:[(5,10),(3,5),(1,10),(0,5)]}}
     fn record(id:u64)->Record{
         Record{segment:id,message:id,time:123456,stats:stats(),hits:0,misses:0,earned:0,matched:false}
+    }
+    #[test]fn throws_filter_does_not_infer_idle(){
+        let mut r=record(1);assert!(!r.has_throws());
+        r.misses=1;r.earned=3;assert!(r.has_throws());
+        r.misses=0;r.hits=1;r.earned=10;assert!(r.has_throws());
     }
     #[test]fn roundtrip(){let mut a=Archive::new(42);assert!(a.push(record(1)));assert_eq!(Archive::decode(&a.encode(),42),Some(a));}
     #[test]fn wrong_account(){let a=Archive::new(42);assert!(Archive::decode(&a.encode(),43).is_none());}

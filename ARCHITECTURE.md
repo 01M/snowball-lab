@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.44); dev.33 passed 138 native tests, packing, principal live integration checks and the synthetic native benchmark. Further host/negative/performance checks remain pending. Dev.34 is isolated on experiment/ui-animation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
+The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.45); dev.33 passed 138 native tests, packing, principal live integration checks and the synthetic native benchmark. Further host/negative/performance checks remain pending. Dev.34 is isolated on experiment/ui-animation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events

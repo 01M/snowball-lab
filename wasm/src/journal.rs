@@ -11,6 +11,20 @@ const MAX_BYTES:usize=128*1024;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Event{Snapshot,Collect(u32),Hit,Miss,CollectCooldown,ThrowCooldown,Empty,Purchase{index:u8,cost:u32}}
+/// Presentation-only filters: include unsuccessful attempts in Throws/Collects.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum EventFilter{All,Throws,Collects,Purchases,Stats}
+impl EventFilter{
+    pub fn matches(self,event:Event)->bool{
+        match self{
+            Self::All=>true,
+            Self::Throws=>matches!(event,Event::Hit|Event::Miss|Event::ThrowCooldown|Event::Empty),
+            Self::Collects=>matches!(event,Event::Collect(_)|Event::CollectCooldown),
+            Self::Purchases=>matches!(event,Event::Purchase{..}),
+            Self::Stats=>event==Event::Snapshot,
+        }
+    }
+}
 impl Event{
     pub fn from_response(r:&Response,command:&str)->Option<Self>{
         match (r,command){
@@ -347,6 +361,27 @@ mod tests{
         let event=Event::from_response(&r,command);
         let outcome=t.apply(id,id,r);
         event.and_then(|e|Entry::accepted(t,e,outcome,id,id*1000)).is_some_and(|e|j.push(e))
+    }
+    #[test]fn event_filters_partition_all_observations(){
+        let cases=[(Event::Snapshot,EventFilter::Stats),(Event::Collect(4),EventFilter::Collects),
+            (Event::Hit,EventFilter::Throws),(Event::Miss,EventFilter::Throws),
+            (Event::CollectCooldown,EventFilter::Collects),(Event::ThrowCooldown,EventFilter::Throws),
+            (Event::Empty,EventFilter::Throws),(Event::Purchase{index:2,cost:40},EventFilter::Purchases)];
+        for (event,expected) in cases{
+            assert!(EventFilter::All.matches(event));
+            for f in [EventFilter::Throws,EventFilter::Collects,EventFilter::Purchases,EventFilter::Stats]{
+                assert_eq!(f.matches(event),f==expected);
+            }
+        }
+        let mut j=Journal::new(42);
+        for id in 1..=35{assert!(j.push(entry(id,if id%2==0{Event::Hit}else{Event::Snapshot})));}
+        let before=j.encode();
+        let f=EventFilter::Throws;
+        let p=crate::ui_state::HistoryPage::new(j.entries.iter().filter(|r|f.matches(r.event)).count(),1);
+        let ids=p.newest_matching(&j.entries,|r|f.matches(r.event)).map(|r|r.message).collect::<Vec<_>>();
+        assert_eq!(ids,vec![14,12,10,8,6,4,2]);
+        assert_eq!(j.encode(),before);
+        assert_eq!(j.export_json().matches("\"receipt_ms\":").count(),35);
     }
     #[test]fn replay_observed_arithmetic(){
         let mut t=Tracker::default();let mut j=Journal::new(42);

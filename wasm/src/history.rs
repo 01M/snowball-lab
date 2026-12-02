@@ -18,6 +18,15 @@ impl Quote{
         && match self.index {2=>self.from<self.to&&self.to<=100,3=>self.to>0&&self.to<self.from,_=>self.from>0&&self.to>self.from}
     }
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct RankSummary{pub last:u32,pub best:u32,pub worst:u32,pub change:Option<i64>}
+/// Ordered by accepted observation/message order, not wall-clock time.
+/// Positive change means improved rank; no continuous rank inferred.
+pub fn rank_summary(rows:&[Rank])->Option<RankSummary>{
+    let last=rows.last()?.rank;
+    Some(RankSummary{last,best:rows.iter().map(|r|r.rank).min()?,worst:rows.iter().map(|r|r.rank).max()?,
+        change:rows.iter().rev().nth(1).map(|r|i64::from(r.rank)-i64::from(last))})
+}
 impl Rank{fn valid(&self)->bool{self.message>0&&self.time>0&&self.rank>0}}
 /// A saved record is never promoted to live evidence, even if its message
 /// happens to equal the latest restored public snapshot.
@@ -109,6 +118,16 @@ mod tests{
     use super::*;
     use crate::economy::Offer;
     fn shop()->Shop{Shop{coins:486,levels:[(5,10),(3,5),(1,10),(0,5)],current:[20,4,54,30],offers:vec![Offer{index:0,value:23,cost:152},Offer{index:1,value:5,cost:175},Offer{index:2,value:58,cost:40},Offer{index:3,value:26,cost:40}]}}
+    #[test]fn rank_summary_is_retained_and_ordered(){
+        let mut rows=vec![];
+        assert_eq!(rank_summary(&rows),None);
+        for (message,time,rank) in [(1,100,25),(2,200,60),(3,150,24),(4,160,25)]{
+            rows.push(Rank{message,time,rank,hits:100});
+            if message==1{assert_eq!(rank_summary(&rows).unwrap().change,None);}
+        }
+        assert_eq!(rank_summary(&rows),Some(RankSummary{last:25,best:24,worst:60,change:Some(-1)}));
+        assert_eq!(rank_summary(&rows[..3]).unwrap().change,Some(36));
+    }
     #[test]fn catalog_and_rank_roundtrip(){
         let mut h=History::new(42);assert!(h.observe_shop(&shop(),10,100));
         assert_eq!(h.quotes.len(),4);assert_eq!((h.quotes[0].level,h.quotes[0].cost),(6,152));
