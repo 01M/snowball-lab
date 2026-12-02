@@ -1,13 +1,14 @@
 // @description Local personal Snowball statistics observer with native panel; no command execution
-// @version 0.9.0
+// @version 1.0.0
 // @author Snowball Lab
 // @permissions gateway
 (() => {
   'use strict';
   const bot='1572007031743713323', channel='1575194420809048094';
-  const prefix='[Snowball Observer v0.9.0] ';
+  const prefix='[Snowball Observer v1.0.0] ';
   const names=['Bigger Pockets','Snow Shovel','Aim Training','Warm Mittens'];
-  const seen=new Map();
+  const seen=new Map(), SEEN_LIMIT=20000;
+  let checkpointId=null, limitWarned=false;
   let self=null, state=null, shop=null, latestId=null, stale=false;
   const storageKey='last-personal-snapshot-v1';
   let saved=null, storageAvailable=false, storageFailed=false;
@@ -21,10 +22,15 @@
     storageAvailable=typeof phoenix.storage?.get==='function'&&typeof phoenix.storage?.set==='function';
     if(storageAvailable){const record=phoenix.storage.get(storageKey);if(validSaved(record))saved=record;}
   }catch(_){storageFailed=true;}
+  function validReview(c,s){
+    return !!c&&['chance','hits','misses','coins'].every(k=>Number.isSafeInteger(c[k])&&c[k]>=0)
+      &&c.chance===s.chance&&c.hits<=s.hits&&c.misses<=s.misses
+      &&Number.isSafeInteger(10*c.hits+3*c.misses)&&c.coins===10*c.hits+3*c.misses;
+  }
   function persist(){
     if(!state||stale||!storageAvailable)return;
     try{
-      const record={schema:1,savedAt:new Date().toISOString(),state:JSON.parse(JSON.stringify(state))};
+      const record={schema:1,savedAt:new Date().toISOString(),state:JSON.parse(JSON.stringify(state)),review:validReview(cohort,state)?{...cohort}:null};
       phoenix.storage.set(storageKey,record);saved=record;storageFailed=false;
     }catch(_){storageFailed=true;}
   }
@@ -109,13 +115,23 @@
     if(typeof m.id!=='string'||!/^\d+$/.test(m.id))return;
     const key=typeof interaction==='string'?interaction:m.id;
     const body=JSON.stringify([command,m.content??'',m.embeds??[]]);
+    // Only an accepted authoritative snapshot may reset a full deduplication window.
+    // Older response IDs are then historical and must never mutate the new snapshot.
+    if(checkpointId!==null&&cmp(m.id,checkpointId)<0)return;
     if(seen.has(key)){if(seen.get(key)!==body)warn('changed response; refresh with /stats');return;}
-    seen.set(key,body); // No eviction in this session: repeated events cannot be counted again.
-    if(seen.size>20000){warn('session limit reached; reload observer and run /stats');return;}
-    if(latestId!==null&&cmp(m.id,latestId)<0){warn('out of order response');return;}
+    if(latestId!==null&&cmp(m.id,latestId)<=0){warn('out of order response');return;}
+    if(seen.size>=SEEN_LIMIT){
+      if(command!=='stats'||!stats(m)){
+        if(!limitWarned){warn('session limit reached; run /stats manually to recover');limitWarned=true;}
+        return;
+      }
+      seen.clear();checkpointId=m.id;limitWarned=false;
+      log('dedup_checkpoint',{reason:'fresh stats at capacity'});
+    }
+    seen.set(key,body);
     latestId=m.id;
     if(command==='stats'){
-      const s=stats(m);if(!s){warn('unrecognized stats');return;}acceptSnapshot(s);state=s;stale=false;if(shop&&names.some(n=>shop.items[n].level!==s.upgrades[n].level))shop=null;report('stats');return;
+      const s=stats(m);if(!s){warn('unrecognized stats');return;}acceptSnapshot(s);state=s;stale=false;if(shop&&!modelInputs(s,shop))shop=null;report('stats');return;
     }
     if(command==='upgrade'){
       const s=parseShop(m);
@@ -318,7 +334,9 @@
   let viewerOpen=false;
   function panelText(){
     if(!state){
-      if(saved){const s=saved.state;return ['SAVED HISTORY — not current, account not verified',`Saved at: ${saved.savedAt}`,`Coins: ${s.coins}`,`Snowballs: ${s.snowballs}/${s.capacity}`,`Hits: ${s.hits} | Misses: ${s.misses}`,'','Run /stats manually to start a fresh session.'].join('\n');}
+      if(saved){const s=saved.state, c=saved.review;const rows=['SAVED HISTORY — not current, account not verified',`Saved at: ${saved.savedAt}`,`Coins: ${s.coins}`,`Snowballs: ${s.snowballs}/${s.capacity}`,`Hits: ${s.hits} | Misses: ${s.misses}`];
+        if(validReview(c,s)&&c.hits+c.misses>0){const v=retrospective(c);if(v)rows.push('', 'Historical observation segment (not resumed)',`Throws: ${v.n} | Hits: ${c.hits} | Misses: ${c.misses}`,`Observed: ${(v.observed*100).toFixed(1)}% | Listed: ${c.chance}%`);}
+        return rows.concat(['','Run /stats manually to start a fresh session.']).join('\n');}
       return 'No personal snapshot yet. Run /stats manually in the Snowball channel.';
     }
     const total=state.hits+state.misses;
@@ -328,8 +346,9 @@
       `Times hit (last /stats): ${state.timesHit} | Collected: ${state.collected}`,
       `Hit chance: ${state.chance}% | Collect cooldown: ${state.cooldown}s`, '', 'UPGRADES'];
     for(const n of names){const u=state.upgrades[n];let line=`${n}: ${u.level}/${u.max}`;
-      if(!stale && shop && shop.items[n].level===u.level){const item=shop.items[n];if(item.cost!==null)line+=` | Next: ${item.next} — ${item.cost} coins`;} rows.push(line);}
+      if(!stale && shop && shop.items[n].level===u.level && shop.items[n].max===u.max){const item=shop.items[n];if(item.cost!==null)line+=` | Next: ${item.next} — ${item.cost} coins`;} rows.push(line);}
     rows.push(...retrospectiveText());
+    rows.push('', 'Deduplication window: '+seen.size+'/'+SEEN_LIMIT);
     if(!shop||stale)rows.push('', 'Shop snapshot unavailable or stale.');
     else {rows.push(...economyText(state,shop));rows.push(...offlineMultiText(state,shop));}
     rows.push('', storageFailed?'Local storage error — snapshot not saved.':storageAvailable?'Last valid statistics saved locally.':'Local storage unavailable; session only.','Local snapshot at opening. Reopen to see newer observations.');
