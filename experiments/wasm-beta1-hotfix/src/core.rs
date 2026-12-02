@@ -67,7 +67,7 @@ pub fn parse_stats(fields:&[(String,String)])->Result<Stats,&'static str> {
     // the field, then parse only the immediately following Lv N/M tokens.
     // Extra emoji, bullets, markup or line separators cannot become numbers.
     for (i,name) in NAMES.iter().enumerate(){
-        let mut matches=levels.match_indices(name);
+        let mut matches=levels.match_indices(*name);
         let (offset,_)=matches.next().ok_or(*name)?;
         if matches.next().is_some(){return Err(*name);}
         let tail=levels[offset+name.len()..].strip_prefix(':').ok_or(*name)?;
