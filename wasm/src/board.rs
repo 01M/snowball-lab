@@ -217,11 +217,15 @@ pub fn trend_coords(rows:&[Snapshot],rank:usize,lo:i64,hi:i64,size:PlotSize)->Ve
 pub fn tile_path(points:&[(u32,u32)],size:PlotSize,col:u32,row:u32)->String{
     use std::fmt::Write as _;
     if col>=size.columns()||row>=size.rows(){return String::new();}
-    let left=f64::from(col*24);let top=f64::from(row*24);
+    let left_i=col*24;let top_i=row*24;
+    let left=f64::from(left_i);let top=f64::from(top_i);
     let mut path=String::new();
     for w in points.windows(2){
         let ((x0,y0),(x1,y1))=(w[0],w[1]);
         if x1<x0||(x0==x1&&y0==y1){continue;}
+        // Strict outside rejection: keep seam-touching and vertical segments
+        // for the original floating-point clipper. Identical SVG geometry.
+        if x1<left_i||x0>left_i+24||y0.max(y1)<top_i||y0.min(y1)>top_i+24{continue;}
         let x=f64::from(x0);let y=f64::from(y0);
         let dx=f64::from(x1)-x;let dy=f64::from(y1)-y;
         let (mut t0,mut t1)=(0.0_f64,1.0_f64);
@@ -322,6 +326,15 @@ mod tests{
         assert!(tile_path(&p,size,1,0).is_empty());
         assert!(tile_path(&p,size,0,1).is_empty());
         assert!(tile_path(&p,size,0,2).is_empty());
+    }
+    #[test]fn tile_fast_rejection_keeps_boundary_lines_and_crossings(){
+        let size=PlotSize::Wide;
+        assert_eq!(tile_path(&[(0,24),(48,24)],size,1,0),"M0.00 24.00 L24.00 24.00 ");
+        assert_eq!(tile_path(&[(0,24),(48,24)],size,1,1),"M0.00 0.00 L24.00 0.00 ");
+        assert_eq!(tile_path(&[(24,3),(24,45)],size,1,0),"M0.00 3.00 L0.00 24.00 ");
+        assert!(tile_path(&[(0,3),(23,3)],size,1,0).is_empty());
+        assert!(tile_path(&[(0,25),(48,25)],size,1,0).is_empty());
+        assert_eq!(tile_path(&[(0,0),(48,48)],size,1,1),"M0.00 0.00 L24.00 24.00 ");
     }
     #[test]fn vertical_transitions_are_clipped_not_dropped(){
         let size=PlotSize::Wide;let p=[(12,45),(12,3)];

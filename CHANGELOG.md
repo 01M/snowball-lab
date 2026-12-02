@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.32 — Bounded model cache and performance harness (polish step 7)
+
+- Reuse unchanged deterministic Monte Carlo scenarios for the same complete validated model input; changing a single interval need not recompute the other two. Preserve seeds, sequence scoring, retention and storage write timing.
+- Skip strictly disjoint tile segments before floating-point clipping; keep boundary behavior. Fix Refresh button label on language changes.
+- Add a standalone optimized synthetic native benchmark and controlled Phoenix measurement protocol. Three added native tests (135 expected). Actual timings, build and host measurements pending.
+
 ## 2.1.0-dev.31 — English/Russian presentation (polish step 6b)
 
 - Add English/Russian selector in Diagnostics; translate navigation, screen labels, dynamic messages, durations, upgrade effects, event descriptions, known statuses and Quick Actions. Unknown canonical strings fall back to English. Parser, logs and canonical exports remain language-independent.

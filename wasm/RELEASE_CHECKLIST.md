@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.31: cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
+Status at dev.32: cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -55,7 +55,7 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [x] Display quote receipt time in Catalog; distinguish observed prices from unobserved ones. Implemented in dev.28 using existing saved time and unit labels.
 - [x] Add explicit user-triggered redacted Copy diagnostics; exclude account/message/target IDs, raw content, credentials and personal paths. Verify actual clipboard output. Implemented in dev.28 using typed aggregate counts, boolean flags and allowlisted status labels; actual clipboard verification pending.
 - [x] Session: display observation span rather than claimed active play time; add per-listed-chance uncertainty intervals for retained groups with stated assumptions, not a pooled common-chance interval for mixed throws. Implemented in dev.29; accepted state receipt span, sticky clock-reversal guard and separate Wilson intervals. Live verification pending.
-- [ ] Review remaining partial/invalid storage and empty screen messages, explicit refresh behavior, and whether redundant controls can be removed.
+- [x] Source review of partial/invalid storage, empty screen messages, Refresh behavior and redundant controls. Dev.25/31 clarify statuses, dev.26 removes Back to shop, dev.32 fixes Refresh label redraw on language change. Live checks remain pending.
 
 ### Verification before final build/release
 
@@ -71,10 +71,11 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [ ] Verify dev.26 nested scrolling in Phoenix: top-level tabs and Refresh remain reachable at normal window size; scroll to bottom, switch tabs, refresh, recover from redraw errors. Try a short/narrow window and confirm compact charts fit. Verify tile seams, same-time balance changes, flat series and segment breaks visually. Compare render latency with dev.23.
 
-- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 132 expected native tests (update count if further added).
+- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 135 expected native tests (update count if further added).
 
 - [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
-- [ ] Measure full-capacity serialization cost and repeated panel opening/closing in a controlled test; distinguish native timings from Phoenix measurements. Check graph behavior at multiple window sizes and document the host's limits.
+- [x] Static performance audit, bounded scenario cache, tile clipping fast rejection and synthetic native benchmark harness implemented in dev.32. See [PERFORMANCE.md](PERFORMANCE.md). No performance numbers asserted.
+- [ ] Execute the native harness and full tests; measure repeated panel opening/closing in a controlled Phoenix test. Distinguish native timings from host measurements; check graph layout and memory at multiple window sizes. Performance validation remains open.
 - [ ] Investigate the five pre-session v3 records if feasible; their presence alone does not demonstrate migration. Preserve v3, do not reset it merely to explain provenance.
 - [ ] Rebuild and revalidate the polished candidate; retain cleanup-removal check from section 3.
 

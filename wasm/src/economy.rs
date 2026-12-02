@@ -132,16 +132,43 @@ fn orders(offers:&[Offer])->Vec<Vec<Offer>>{
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Multi{pub sequence:Vec<Offer>,pub baseline:Sample,pub result:Sample}
+fn evaluate_scenario(i:&Input,sequences:&[Vec<Offer>],scenario:Scenario)->Multi{
+    let mut best=&sequences[0];let mut score=samples(i,best,scenario,16,0);
+    for seq in &sequences[1..]{
+        let s=samples(i,seq,scenario,16,0);
+        if (s.hits,s.coins,std::cmp::Reverse(seq.len()))>(score.hits,score.coins,std::cmp::Reverse(best.len())){best=seq;score=s;}
+    }
+    Multi{sequence:best.clone(),baseline:samples(i,&[],scenario,64,100000),result:samples(i,best,scenario,64,100000)}
+}
 pub fn multi(i:&Input,timing:Timing)->[Multi;3]{
     let sequences=orders(&i.offers);
-    timing.scenarios().map(|scenario|{
-        let mut best=&sequences[0];let mut score=samples(i,best,scenario,16,0);
-        for seq in &sequences[1..]{
-            let s=samples(i,seq,scenario,16,0);
-            if (s.hits,s.coins,std::cmp::Reverse(seq.len()))>(score.hits,score.coins,std::cmp::Reverse(best.len())){best=seq;score=s;}
+    timing.scenarios().map(|scenario|evaluate_scenario(i,&sequences,scenario))
+}
+/// Bounded cache: exactly one validated model input and the latest three
+/// scenarios. Reuse by complete Scenario equality, never by column alone.
+#[derive(Clone,Debug)]
+pub struct ModelCache{input:Input,scenarios:[Scenario;3],results:[Multi;3]}
+impl ModelCache{
+    pub fn evaluate(cache:&mut Option<Self>,i:&Input,timing:Timing)->[Multi;3]{
+        let scenarios=timing.scenarios();
+        if let Some(old)=cache.as_ref().filter(|old|old.input==*i){
+            if old.scenarios==scenarios{return old.results.clone();}
+            let mut sequences=None;
+            let results=std::array::from_fn(|j|{
+                if let Some(index)=old.scenarios.iter().position(|s|*s==scenarios[j]){
+                    old.results[index].clone()
+                }else{
+                    evaluate_scenario(i,sequences.get_or_insert_with(||orders(&i.offers)),scenarios[j])
+                }
+            });
+            *cache=Some(Self{input:i.clone(),scenarios,results:results.clone()});
+            results
+        }else{
+            let results=multi(i,timing);
+            *cache=Some(Self{input:i.clone(),scenarios,results:results.clone()});
+            results
         }
-        Multi{sequence:best.clone(),baseline:samples(i,&[],scenario,64,100000),result:samples(i,best,scenario,64,100000)}
-    })
+    }
 }
 #[cfg(test)]
 mod tests{
@@ -207,6 +234,28 @@ mod tests{
             assert_eq!(results[j].baseline,samples(&i,&[],scenario,64,100000));
             assert_eq!(results[j].baseline,results[j].result);
         }
+    }
+    #[test]fn cache_matches_uncached_after_interval_and_input_changes(){
+        let mut i=input();let mut cache=None;let mut timing=Timing::DEFAULT;
+        let first=ModelCache::evaluate(&mut cache,&i,timing);
+        assert_eq!(first,multi(&i,timing));
+        assert_eq!(ModelCache::evaluate(&mut cache,&i,timing),first);
+        timing.adjust(0,1);
+        let changed=ModelCache::evaluate(&mut cache,&i,timing);
+        assert_eq!(changed,multi(&i,timing));
+        assert_eq!((&changed[1],&changed[2]),(&first[1],&first[2]));
+        i.coins+=100;
+        assert_eq!(ModelCache::evaluate(&mut cache,&i,timing),multi(&i,timing));
+        i.balls-=1;
+        assert_eq!(ModelCache::evaluate(&mut cache,&i,timing),multi(&i,timing));
+    }
+    #[test]fn cache_reuses_complete_scenario_not_column_position(){
+        let i=input();let mut cache=None;
+        let first=ModelCache::evaluate(&mut cache,&i,Timing::DEFAULT);
+        let mut timing=Timing::DEFAULT;timing.adjust(0,5);timing.adjust(1,-5);
+        let changed=ModelCache::evaluate(&mut cache,&i,timing);
+        assert_eq!(changed,[first[1].clone(),first[0].clone(),first[2].clone()]);
+        assert_eq!(cache.as_ref().unwrap().scenarios,timing.scenarios());
     }
     #[test]fn empty_offers(){let mut i=input();i.offers.clear();for r in multi(&i,Timing::DEFAULT){assert!(r.sequence.is_empty());assert_eq!(r.baseline,r.result);}}
 }
