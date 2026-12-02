@@ -30,7 +30,16 @@ pub struct Tracker {
     pub reconciliation: &'static str, pub accepted:u32, pub duplicates:u32,
     pub segment:u64,
     pub rejected:u32, pub cooldowns:u32,
-    latest:u64, checkpoint:u64, seen:BTreeMap<u64,(u64,Response)>,
+    // Highest observed message, including rejected responses. A recovery
+    // snapshot must be strictly newer, not merely newer than the last success.
+    latest:u64,
+    // Fixed message boundary from valid persisted history at account load.
+    saved_boundary:u64,
+    // Message boundary and conservative interaction-key watermark from a
+    // retired deduplication window. Discord IDs are snowflakes, not a proof
+    // of execution order; delayed responses may require another snapshot.
+    checkpoint:u64, highest_key:u64, retired_key_max:u64,
+    seen:BTreeMap<u64,(u64,Response)>,
 }
 /// A small, owned presentation snapshot; never copies the deduplication map.
 #[derive(Clone, Debug)]
@@ -46,7 +55,7 @@ impl Default for Tracker {
     fn default() -> Self {
         Self { state:None, review:Review::default(), stale:None, last_rejection:None,
             reconciliation:"Waiting for /stats", accepted:0, duplicates:0, segment:0,
-            rejected:0, cooldowns:0, latest:0, checkpoint:0, seen:BTreeMap::new() }
+            rejected:0, cooldowns:0, latest:0, saved_boundary:0, checkpoint:0, highest_key:0, retired_key_max:0, seen:BTreeMap::new() }
     }
 }
 fn plain(s:&str)->String { s.replace("**","").replace(['\u{fe0e}','\u{fe0f}'],"") }
@@ -58,6 +67,34 @@ fn pair(s:&str)->Option<(u32,u32)> {
     let (a,b)=s.split_once('/')?;
     let (a,b)=(number(a)?,number(b)?);
     (b>0 && a<=b).then_some((a,b))
+}
+/// Caller identity is not proof of the subject of a stats response.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum StatsOwner { Verified, Foreign, Unverified }
+pub fn stats_title(title:&str)->bool{
+    let title=title.trim();
+    matches!(title,"Snowball Stats"|"❄ Snowball Stats"|"❄️ Snowball Stats")
+}
+fn mention_id(description:&str)->Option<u64>{
+    if description.len()>64{return None;}
+    let inner=description.trim().strip_prefix("<@")?.strip_suffix('>')?;
+    let digits=inner.strip_prefix('!').unwrap_or(inner);
+    if digits.is_empty()||!digits.bytes().all(|b|b.is_ascii_digit()){return None;}
+    digits.parse::<u64>().ok().filter(|n|*n!=0)
+}
+/// The stats embed must identify one subject by exact mention. Targets are
+/// additional constraints, not a substitute for subject evidence.
+/// None in targets means an explicitly present but malformed non-null target.
+pub fn stats_owner(me:u64,description:Option<&str>,targets:&[Option<u64>])->StatsOwner{
+    if me==0{return StatsOwner::Unverified;}
+    let subject=description.and_then(mention_id);
+    if subject.is_some_and(|id|id!=me)||targets.iter().any(|t|t.is_some_and(|id|id!=0&&id!=me)){
+        return StatsOwner::Foreign;
+    }
+    if targets.iter().any(|t|*t!=Some(me))||subject!=Some(me){
+        return StatsOwner::Unverified;
+    }
+    StatsOwner::Verified
 }
 pub fn parse_stats(fields:&[(String,String)])->Result<Stats,&'static str> {
     let field=|key:&'static str|->Result<String,&'static str>{
@@ -148,7 +185,35 @@ pub fn parse_content(command:&str,body:&str)->Response {
         _=>Response::Invalid("unsupported command"),
     }
 }
+/// MESSAGE_UPDATE is a patch, not necessarily a complete message. Do not
+/// reconstruct missing identity or result fields from unrelated observations.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum UpdateDecision { Ignore, Uncertain, Route }
+pub fn classify_update(known_personal:bool,body_touched:bool,complete_context:bool,complete_body:bool)->UpdateDecision{
+    if complete_context&&complete_body{return UpdateDecision::Route;}
+    if known_personal&&body_touched{return UpdateDecision::Uncertain;}
+    UpdateDecision::Ignore
+}
 impl Tracker {
+    /// Restore only an ordering boundary; persisted state is never live state.
+    pub fn with_saved_boundary(archive:Option<u64>,journal:Option<u64>)->Self{
+        Self{saved_boundary:archive.unwrap_or(0).max(journal.unwrap_or(0)),..Self::default()}
+    }
+    pub fn predates_saved(&self,message:u64)->bool{message!=0&&message<=self.saved_boundary}
+    pub fn knows_message(&self,id:u64)->bool{
+        id!=0&&id>=self.checkpoint&&self.seen.values().any(|(message,_)|*message==id)
+    }
+    /// Incomplete edits cannot be applied or counted as another result.
+    pub fn note_stats_owner_conflict(&mut self,id:u64)->bool{
+        if !self.knows_message(id){return false;}
+        self.reject("owner of known stats response no longer verified; refresh stats");
+        true
+    }
+    pub fn note_partial_update(&mut self,id:u64)->bool{
+        if !self.knows_message(id){return false;}
+        self.reject("incomplete update to known response; refresh stats");
+        true
+    }
     pub fn view(&self)->TrackerView {
         TrackerView { state:self.state.clone(),review:self.review.clone(),stale:self.stale,last_rejection:self.last_rejection,
             reconciliation:self.reconciliation,accepted:self.accepted,duplicates:self.duplicates,
@@ -162,19 +227,27 @@ impl Tracker {
     }
     /// Caller supplies an already validated observed quote. Duplicate detection precedes quote checking.
     pub fn apply_with_shop(&mut self,id:u64,key:u64,response:Response,shop:Option<&crate::economy::Shop>)->&'static str {
-        if id==0||key==0||id<self.checkpoint{return "ignored old response";}
+        if id==0||key==0||self.predates_saved(id)||id<self.checkpoint{return "ignored old response";}
+        let previous_latest=self.latest;
+        let previous_highest_key=self.highest_key;
+        self.latest=self.latest.max(id);
+        self.highest_key=self.highest_key.max(key);
         if let Some((old_id,old))=self.seen.get(&key){
             if *old_id==id && *old==response {
                 self.duplicates=self.duplicates.saturating_add(1);return "duplicate";
             }
             return self.reject("changed response; refresh stats");
         }
-        if id<=self.latest{return self.reject("out of order; refresh stats");}
+        if id<=previous_latest{return self.reject("out of order; refresh stats");}
+        if key<=self.retired_key_max{
+            return self.reject("interaction key predates retired window; refresh stats");
+        }
         if self.seen.len()>=MAX_SEEN {
             if !matches!(&response,Response::Stats(_)){return self.reject("window full; refresh stats");}
             self.seen.clear();self.checkpoint=id;
+            self.retired_key_max=self.retired_key_max.max(previous_highest_key);
         }
-        self.latest=id;self.seen.insert(key,(id,response.clone()));
+        self.seen.insert(key,(id,response.clone()));
         if let Response::Stats(fresh)=response {
             let matched=self.state.as_ref().is_some_and(|s| {
                 let mut old=s.clone();old.times_hit=fresh.times_hit;old==fresh
@@ -289,6 +362,179 @@ mod tests {
     #[test]fn mismatch_recovery(){let mut t=seeded();t.apply(2,2,Response::Throw{hit:true,reward:3,left:1});assert_eq!(t.state.as_ref().unwrap().coins,254);assert!(t.stale.is_some());t.apply(3,3,Response::Stats(parse_stats(&fields()).unwrap()));assert!(t.stale.is_none());assert_eq!(t.reconciliation,"recovered from stale");}
     #[test]fn malformed(){assert!(matches!(parse_content("throw","# 🎯 HIT!\n-# +10 🪙 coins / 4 snowballs left"),Response::Invalid(_)));assert!(matches!(parse_content("collect","unknown"),Response::Invalid(_)));}
     #[test]fn bounded(){let mut t=seeded();for i in 2..=4096{t.apply(i,i,Response::Shop);}assert_eq!(t.seen_len(),4096);t.apply(4097,4097,Response::Shop);assert!(t.stale.is_some());t.apply(4098,4098,Response::Stats(parse_stats(&fields()).unwrap()));assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());t.apply(2,2,Response::Shop);assert_eq!(t.seen_len(),1);}
+    fn full_window()->Tracker{
+        let mut t=seeded();
+        for id in 2..=MAX_SEEN as u64{assert_eq!(t.apply(id,id,Response::Shop),"shop observed; not imported");}
+        assert_eq!(t.seen_len(),MAX_SEEN);t
+    }
+    #[test]fn full_window_recovery_must_follow_rejected_observation(){
+        let mut t=full_window();let n=MAX_SEEN as u64;let before=t.state.clone().unwrap();
+        assert_eq!(t.apply(n+3,n+3,Response::Throw{hit:true,reward:10,left:1}),"window full; refresh stats");
+        assert_eq!(t.apply(n+2,n+2,Response::Stats(before.clone())),"out of order; refresh stats");
+        assert_eq!(t.state,Some(before.clone()));assert!(t.stale.is_some());
+        assert_eq!(t.seen_len(),MAX_SEEN);assert_eq!(t.review.coins,0);
+        let mut fresh=before;fresh.balls=1;fresh.hits+=1;fresh.coins+=10;
+        assert_eq!(t.apply(n+4,n+4,Response::Stats(fresh.clone())),"stats accepted");
+        assert_eq!(t.state,Some(fresh));assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());
+        assert_eq!(t.reconciliation,"recovered from stale");assert_eq!(t.review.coins,0);
+    }
+    #[test]fn retired_window_cannot_reapply_known_or_overflowed_keys(){
+        for old_key in [2,MAX_SEEN as u64+1]{
+            let mut t=full_window();let n=MAX_SEEN as u64;
+            let fresh=t.state.clone().unwrap();
+            assert_eq!(t.apply(n+1,n+1,Response::Shop),"window full; refresh stats");
+            assert_eq!(t.apply(n+2,n+2,Response::Stats(fresh.clone())),"stats accepted");
+            let r=Response::Throw{hit:true,reward:10,left:1};
+            assert_eq!(t.apply(2,2,r.clone()),"ignored old response");assert!(t.stale.is_none());
+            assert_eq!(t.apply(n+3,old_key,r),"interaction key predates retired window; refresh stats");
+            assert_eq!(t.state,Some(fresh.clone()));assert_eq!(t.review.coins,0);assert!(t.stale.is_some());
+            assert_eq!(t.apply(n+4,n+4,Response::Stats(fresh)),"stats accepted");
+            assert_eq!(t.apply(n+5,n+5,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
+            assert_eq!(t.review.coins,10);assert_eq!(t.state.as_ref().unwrap().coins,264);
+        }
+    }
+    #[test]fn changed_key_advances_recovery_boundary(){
+        let mut t=seeded();let r=Response::Throw{hit:true,reward:10,left:1};
+        assert_eq!(t.apply(3,2,r.clone()),"event accepted");
+        assert_eq!(t.apply(6,2,r.clone()),"changed response; refresh stats");
+        let s=t.state.clone().unwrap();
+        assert_eq!(t.apply(5,5,Response::Stats(s.clone())),"out of order; refresh stats");
+        assert_eq!(t.apply(3,2,r),"duplicate");assert!(t.stale.is_some());
+        assert_eq!(t.apply(7,7,Response::Stats(s)),"stats accepted");assert!(t.stale.is_none());
+        assert_eq!(t.review.coins,0);
+    }
+    #[test]fn normal_rotation_preserves_review_and_current_key(){
+        let mut t=seeded();
+        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
+        for id in 3..=MAX_SEEN as u64{t.apply(id,id,Response::Shop);}
+        let n=MAX_SEEN as u64;let s=t.state.clone().unwrap();
+        // A delayed but unseen stats key may be below the previous maximum
+        // at the moment of rotation. Its exact duplicate is still recognized.
+        let key=n-1;
+        // Use a gap in interaction keys by rebuilding with larger message IDs.
+        let mut delayed=seeded();
+        for id in 2..=n{delayed.apply(id*2,id*2,Response::Shop);}
+        let old=delayed.state.clone().unwrap();
+        assert_eq!(delayed.apply(n*2+1,n*2-1,Response::Stats(old.clone())),"stats accepted");
+        assert_eq!(delayed.apply(n*2+1,n*2-1,Response::Stats(old)),"duplicate");
+        assert_eq!(delayed.seen_len(),1);assert!(delayed.stale.is_none());
+        assert_eq!(t.apply(n+1,n+1,Response::Stats(s)),"stats accepted");
+        assert_eq!(t.reconciliation,"matched");assert_eq!(t.review.coins,10);
+        assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());
+        assert!(key<t.retired_key_max);
+    }
+    #[test]fn update_classification_requires_context_and_body(){
+        use UpdateDecision::*;
+        for known in [false,true]{
+            assert_eq!(classify_update(known,false,false,false),Ignore);
+            assert_eq!(classify_update(known,false,true,false),Ignore);
+            assert_eq!(classify_update(known,true,true,true),Route);
+            assert_eq!(classify_update(known,true,false,true),if known{Uncertain}else{Ignore});
+            assert_eq!(classify_update(known,true,true,false),if known{Uncertain}else{Ignore});
+            assert_eq!(classify_update(known,true,false,false),if known{Uncertain}else{Ignore});
+        }
+    }
+    #[test]fn partial_known_update_preserves_accounting(){
+        let mut t=seeded();
+        let r=Response::Throw{hit:true,reward:10,left:1};
+        assert_eq!(t.apply(3,2,r.clone()),"event accepted");
+        assert!(t.knows_message(3));assert!(!t.knows_message(2));
+        let s=t.state.clone().unwrap();
+        assert!(!t.note_partial_update(999));assert!(!t.note_partial_update(0));
+        assert!(t.stale.is_none());
+        assert!(t.note_partial_update(3));
+        assert_eq!(t.state,Some(s.clone()));assert_eq!(t.review.coins,10);
+        assert_eq!(t.accepted,2);assert_eq!(t.rejected,1);
+        assert_eq!(t.apply(3,2,r),"duplicate");assert!(t.stale.is_some());
+        assert_eq!(t.apply(4,4,Response::Stats(s)),"stats accepted");
+        assert!(t.stale.is_none());assert_eq!(t.review.coins,0);
+        assert_eq!(t.last_rejection,Some("incomplete update to known response; refresh stats"));
+    }
+    #[test]fn complete_update_is_deduplicated_and_changed_result_is_not_reapplied(){
+        let mut t=seeded();
+        let r=Response::Throw{hit:true,reward:10,left:1};
+        assert_eq!(t.apply(3,2,r.clone()),"event accepted");
+        assert_eq!(t.apply(3,2,r),"duplicate");
+        let s=t.state.clone();
+        assert_eq!(t.apply(3,2,Response::Throw{hit:false,reward:3,left:1}),"changed response; refresh stats");
+        assert_eq!(t.state,s);assert_eq!(t.review.coins,10);
+    }
+    #[test]fn retired_messages_are_not_treated_as_known_partial_updates(){
+        let mut t=full_window();let n=MAX_SEEN as u64;
+        let s=t.state.clone().unwrap();
+        assert_eq!(t.apply(n+1,n+1,Response::Stats(s)),"stats accepted");
+        assert!(!t.knows_message(2));assert!(!t.note_partial_update(2));
+        assert!(t.knows_message(n+1));assert!(t.stale.is_none());assert_eq!(t.rejected,0);
+    }
+    #[test]fn restored_boundary_uses_newer_journal(){
+        let mut t=Tracker::with_saved_boundary(Some(10),Some(12));
+        let s=parse_stats(&fields()).unwrap();
+        assert_eq!(t.apply(11,11,Response::Stats(s.clone())),"ignored old response");
+        assert_eq!(t.apply(12,12,Response::Stats(s.clone())),"ignored old response");
+        assert!(t.state.is_none());assert_eq!(t.seen_len(),0);assert!(t.stale.is_none());
+        assert_eq!(t.apply(13,13,Response::Stats(s)),"stats accepted");assert_eq!(t.segment,13);
+    }
+    #[test]fn restored_boundary_uses_newer_archive(){
+        let mut t=Tracker::with_saved_boundary(Some(20),Some(18));
+        assert!(t.predates_saved(19));assert!(t.predates_saved(20));assert!(!t.predates_saved(21));
+        assert_eq!(t.apply(20,20,Response::Invalid("old")),"ignored old response");
+        assert_eq!(t.rejected,0);assert!(t.stale.is_none());assert!(t.state.is_none());
+    }
+    #[test]fn restored_boundary_survives_fresh_stats(){
+        let mut t=Tracker::with_saved_boundary(Some(10),Some(12));
+        let s=parse_stats(&fields()).unwrap();
+        assert_eq!(t.apply(13,13,Response::Stats(s.clone())),"stats accepted");
+        assert_eq!(t.apply(12,12,Response::Throw{hit:true,reward:10,left:1}),"ignored old response");
+        assert_eq!(t.state,Some(s));assert_eq!(t.accepted,1);assert_eq!(t.rejected,0);assert!(t.stale.is_none());
+        assert_eq!(t.apply(14,14,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
+    }
+    #[test]fn restored_boundary_missing_store_and_account_reset(){
+        for (a,j) in [(Some(8),None),(None,Some(8)),(Some(8),Some(8))]{
+            let t=Tracker::with_saved_boundary(a,j);
+            assert!(t.predates_saved(8));assert!(!t.predates_saved(9));assert!(!t.predates_saved(0));
+        }
+        let t=Tracker::with_saved_boundary(None,None);assert!(!t.predates_saved(8));assert!(t.state.is_none());
+        let mut t=Tracker::with_saved_boundary(Some(u64::MAX),None);
+        assert_eq!(t.apply(u64::MAX,u64::MAX,Response::Invalid("old")),"ignored old response");assert_eq!(t.rejected,0);
+    }
+    #[test]fn stats_owner_requires_exact_subject(){
+        use StatsOwner::*;
+        let me=123;
+        for text in ["<@123>","<@!123>","  <@123>\n"]{
+            assert_eq!(stats_owner(me,Some(text),&[]),Verified);
+            assert_eq!(stats_owner(me,Some(text),&[Some(me)]),Verified);
+        }
+        for text in ["@123","<@&123>","<@123> <@456>","For <@123>","<@0>","<@>","<@+123>","<@18446744073709551616>","<@123> extra"]{
+            assert_eq!(stats_owner(me,Some(text),&[]),Unverified);
+        }
+        assert_eq!(stats_owner(me,None,&[Some(me)]),Unverified);
+        assert_eq!(stats_owner(0,Some("<@0>"),&[]),Unverified);
+    }
+    #[test]fn stats_owner_checks_foreign_and_conflicting_targets(){
+        use StatsOwner::*;
+        assert_eq!(stats_owner(123,Some("<@456>"),&[]),Foreign);
+        assert_eq!(stats_owner(123,Some("<@456>"),&[Some(123)]),Foreign);
+        assert_eq!(stats_owner(123,Some("<@123>"),&[Some(123),Some(456)]),Foreign);
+        assert_eq!(stats_owner(123,Some("<@123>"),&[None]),Unverified);
+        assert_eq!(stats_owner(123,Some("<@123>"),&[Some(0)]),Unverified);
+        assert_eq!(stats_owner(123,None,&[Some(456)]),Foreign);
+    }
+    #[test]fn stats_title_requires_known_format(){
+        for title in ["Snowball Stats","❄ Snowball Stats","❄️ Snowball Stats"]{assert!(stats_title(title));}
+        for title in ["Not Snowball Stats","Snowball Stats extras","Upgrade Shop",""]{assert!(!stats_title(title));}
+    }
+    #[test]fn conflicting_known_stats_owner_never_mutates_observation(){
+        let mut t=seeded();
+        let before=t.state.clone();let segment=t.segment;
+        assert!(!t.note_stats_owner_conflict(999));
+        assert!(t.stale.is_none());
+        assert!(t.note_stats_owner_conflict(1));
+        assert_eq!(t.state,before);assert_eq!(t.segment,segment);
+        assert_eq!(t.accepted,1);assert_eq!(t.rejected,1);
+        assert_eq!(t.last_rejection,Some("owner of known stats response no longer verified; refresh stats"));
+        let fresh=before.unwrap();
+        assert_eq!(t.apply(2,2,Response::Stats(fresh)),"stats accepted");assert!(t.stale.is_none());
+    }
     #[test]fn formatted_upgrades(){
         let mut f=fields();
         f[0].1="**2/20**".into();

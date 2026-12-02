@@ -57,6 +57,12 @@ impl History{
     pub fn observe_rank(&mut self,p:&Personal,message:u64,time:u64)->bool{
         self.rank(Rank{message,time,rank:p.rank,hits:p.hits})
     }
+    /// An edited response no longer supports this rank. Remove only its exact
+    /// record, including when a newer own observation has already been saved.
+    pub fn invalidate_rank(&mut self,message:u64)->bool{
+        let Ok(i)=self.ranks.binary_search_by_key(&message,|r|r.message) else{return false;};
+        self.ranks.remove(i);true
+    }
     pub fn encode(&self)->String{
         let mut v=vec![1,self.account,self.quotes.len() as u64,self.ranks.len() as u64];
         for q in &self.quotes{v.extend([q.index as u64,u64::from(q.level),u64::from(q.from),u64::from(q.to),u64::from(q.cost),q.message,q.time]);}
@@ -110,6 +116,13 @@ mod tests{
         assert!(h.observe_rank(&Personal{rank:48,hits:74},200,201));assert_eq!(h.ranks.last().unwrap().time,200);
         assert!(!h.observe_rank(&Personal{rank:45,hits:77},199,202));
         assert_eq!(History::decode(&h.encode(),42),Some(h));
+    }
+    #[test]fn invalidate_only_exact_rank_preserves_other_history(){
+        let mut h=History::new(42);assert!(h.observe_shop(&shop(),10,100));
+        for id in 11..=13{assert!(h.observe_rank(&Personal{rank:47,hits:74},id,id));}
+        assert!(!h.invalidate_rank(10));assert!(h.invalidate_rank(12));assert!(!h.invalidate_rank(12));
+        assert_eq!(h.ranks.iter().map(|r|r.message).collect::<Vec<_>>(),vec![11,13]);
+        assert_eq!(h.quotes.len(),4);assert_eq!(History::decode(&h.encode(),42),Some(h));
     }
     #[test]fn invalid_archive_and_scope(){
         let mut h=History::new(42);h.observe_shop(&shop(),10,100);let raw=h.encode();

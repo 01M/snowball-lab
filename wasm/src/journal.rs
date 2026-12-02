@@ -1,7 +1,8 @@
-//! Bounded journal of accepted incoming observations.
+//! Bounded journal and cumulative totals of accepted incoming observations.
 use crate::core::{Response,Tracker};
 pub const LIMIT:usize=128;
 const WIDTH:usize=9;
+const TOTAL_WIDTH:usize=6;
 const MAX_BYTES:usize=32_768;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -95,6 +96,51 @@ pub struct Summary{
 impl Summary{
     pub fn net(&self)->i128{i128::from(self.earned)-i128::from(self.spent)}
 }
+/// Cumulative journal observations, not the lifetime statistics of the game.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct Totals{
+    pub observations:u64,pub hits:u64,pub misses:u64,
+    pub purchases:u64,pub spent:u64,pub collected:u64,
+}
+impl Totals{
+    pub fn earned(&self)->u128{10*u128::from(self.hits)+3*u128::from(self.misses)}
+    pub fn net(&self)->i128{self.earned() as i128-i128::from(self.spent)}
+    fn with_event(mut self,event:Event)->Option<Self>{
+        self.observations=self.observations.checked_add(1)?;
+        match event{
+            Event::Hit=>self.hits=self.hits.checked_add(1)?,
+            Event::Miss=>self.misses=self.misses.checked_add(1)?,
+            Event::Purchase{cost,..}=>{
+                self.purchases=self.purchases.checked_add(1)?;
+                self.spent=self.spent.checked_add(u64::from(cost))?;
+            }
+            Event::Collect(n)=>self.collected=self.collected.checked_add(u64::from(n))?,
+            _=>{}
+        }
+        Some(self)
+    }
+    fn numbers(self)->[u64;TOTAL_WIDTH]{
+        [self.observations,self.hits,self.misses,self.purchases,self.spent,self.collected]
+    }
+    fn from_numbers(v:&[u64])->Option<Self>{
+        let &[observations,hits,misses,purchases,spent,collected]=v else{return None;};
+        let out=Self{observations,hits,misses,purchases,spent,collected};
+        out.valid().then_some(out)
+    }
+    fn valid(self)->bool{
+        let Some(other)=self.observations.checked_sub(self.hits)
+            .and_then(|n|n.checked_sub(self.misses)).and_then(|n|n.checked_sub(self.purchases)) else{return false;};
+        self.spent>=self.purchases
+            &&u128::from(self.spent)<=u128::from(self.purchases)*u128::from(u32::MAX)
+            &&u128::from(self.collected)<=u128::from(other)*u128::from(u32::MAX)
+    }
+    fn without(self,retained:Self)->Option<Self>{
+        let a=self.numbers();let b=retained.numbers();
+        let mut prefix=[0;TOTAL_WIDTH];
+        for i in 0..TOTAL_WIDTH{prefix[i]=a[i].checked_sub(b[i])?;}
+        Self::from_numbers(&prefix)
+    }
+}
 pub const BALANCE_TILES:u32=12;
 /// Receipt-time plot of the newest nondecreasing clock suffix. Never connect
 /// distinct observation segments; points and lines are display-only.
@@ -120,13 +166,14 @@ impl BalancePlot{
     }
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
-pub struct Journal{pub account:u64,pub entries:Vec<Entry>}
+pub struct Journal{pub account:u64,pub entries:Vec<Entry>,totals:Totals}
 fn checksum(ns:&[u64])->u64{
     let mut h=0xcbf29ce484222325_u64;
     for n in ns{for b in n.to_le_bytes(){h=(h^u64::from(b)).wrapping_mul(0x100000001b3);}}h
 }
 impl Journal{
-    pub fn new(account:u64)->Self{Self{account,entries:vec![]}}
+    pub fn new(account:u64)->Self{Self{account,entries:vec![],totals:Totals::default()}}
+    pub fn cumulative(&self)->Totals{self.totals}
     pub fn summary(&self)->Summary{
         let mut out=Summary::default();let mut segment=None;
         let mut groups=std::collections::BTreeMap::<u32,(u32,u32)>::new();
@@ -164,9 +211,11 @@ impl Journal{
         Some(BalancePlot{first,last,min,max,count:rows.len(),runs})
     }
     pub fn push(&mut self,e:Entry)->bool{
-        if !e.valid()||self.entries.last().is_some_and(|p|e.message<=p.message||e.segment<p.segment){return false;}
+        if self.account==0||!e.valid()||self.entries.last().is_some_and(|p|e.message<=p.message||e.segment<p.segment){return false;}
+        // Update counters only once, after validation; reject overflow before any mutation.
+        let Some(totals)=self.totals.with_event(e.event) else{return false;};
         if self.entries.len()>=LIMIT{self.entries.remove(0);}
-        self.entries.push(e);true
+        self.entries.push(e);self.totals=totals;true
     }
     // Segment numbers are ordinal within this export, not stable IDs.
     fn export_rows(&self)->impl Iterator<Item=(u32,&Entry)>+'_{
@@ -202,7 +251,8 @@ impl Journal{
         out
     }
     pub fn encode(&self)->String{
-        let mut v=vec![2,self.account,self.entries.len() as u64];
+        let mut v=vec![3,self.account,self.entries.len() as u64];
+        v.extend(self.totals.numbers());
         for e in &self.entries{
             let (kind,amount)=e.event.numbers();
             v.extend([e.message,e.time,e.segment,kind,amount,u64::from(e.balls),u64::from(e.capacity),u64::from(e.coins),u64::from(e.chance)]);
@@ -214,20 +264,26 @@ impl Journal{
         if raw.len()>MAX_BYTES||account==0{return None;}
         let mut v=vec![];
         for token in raw.trim().strip_prefix('[')?.strip_suffix(']')?.split(','){
-            if v.len()>=4+WIDTH*LIMIT{return None;}
+            if v.len()>=4+TOTAL_WIDTH+WIDTH*LIMIT{return None;}
             let t=token.trim();if t.is_empty()||!t.bytes().all(|b|b.is_ascii_digit()){return None;}
             v.push(t.parse::<u64>().ok()?);
         }
-        let h=v.pop()?;if v.len()<3||!matches!(v[0],1|2)||v[1]!=account||checksum(&v)!=h{return None;}
+        let h=v.pop()?;if v.len()<3||v[0]!=3||v[1]!=account||checksum(&v)!=h{return None;}
         let n=usize::try_from(v[2]).ok()?;
-        if n>LIMIT||v.len()!=3+WIDTH*n{return None;}
+        let header=3+TOTAL_WIDTH;
+        if n>LIMIT||v.len()!=header+WIDTH*n{return None;}
         let mut j=Self::new(account);
-        for x in v[3..].chunks_exact(WIDTH){
-            if v[0]==1&&x[3]>6{return None;}
+        // Rebuild retained contributions to validate the stored cumulative totals.
+        for x in v[header..].chunks_exact(WIDTH){
             let e=Entry{message:x[0],time:x[1],segment:x[2],event:Event::from_numbers(x[3],x[4])?,
                 balls:u32::try_from(x[5]).ok()?,capacity:u32::try_from(x[6]).ok()?,coins:u32::try_from(x[7]).ok()?,chance:u32::try_from(x[8]).ok()?};
             if !j.push(e){return None;}
         }
+        let totals=Totals::from_numbers(&v[3..header])?;
+        let prefix=totals.without(j.totals)?;
+        // Eviction is possible only once the retained window has filled.
+        if prefix.observations>0&&n!=LIMIT{return None;}
+        j.totals=totals;
         Some(j)
     }
 }
@@ -272,12 +328,9 @@ mod tests{
         assert!(!j.push(j.entries[0].clone()));
         assert_eq!(Journal::decode(&j.encode(),42),Some(j));
     }
-    #[test]fn purchase_archive_and_legacy(){
+    #[test]fn purchase_archive_roundtrip(){
         let mut j=Journal::new(42);
         assert!(j.push(Entry{message:1,time:1000,segment:1,event:Event::Snapshot,balls:18,capacity:20,coins:506,chance:54}));
-        let legacy=[1,42,1,1,1000,1,0,0,18,20,506,54];
-        let raw=format!("[{},{}]",legacy.iter().map(u64::to_string).collect::<Vec<_>>().join(","),checksum(&legacy));
-        assert_eq!(Journal::decode(&raw,42),Some(j.clone()));
         assert!(j.push(Entry{message:2,time:2000,segment:1,event:Event::Purchase{index:3,cost:40},balls:18,capacity:20,coins:466,chance:54}));
         assert_eq!(Journal::decode(&j.encode(),42),Some(j.clone()));
         assert_eq!(j.entries[1].event.label(),"Warm Mittens −40 coins");
@@ -365,10 +418,87 @@ mod tests{
         assert!(j.export_csv().lines().all(|l|l.split(',').count()==12));
         assert!(j.export_json().len()<MAX_BYTES);
     }
+    fn entry(message:u64,event:Event)->Entry{
+        Entry{message,time:message,segment:1,event,balls:20,capacity:20,coins:100,chance:54}
+    }
+    fn rechecksum(mut v:Vec<u64>)->String{
+        let h=checksum(&v);v.push(h);
+        format!("[{}]",v.iter().map(u64::to_string).collect::<Vec<_>>().join(","))
+    }
+    fn encoded_numbers(j:&Journal)->Vec<u64>{
+        let raw=j.encode();
+        let mut v:Vec<u64>=raw.trim_matches(['[',']']).split(',').map(|s|s.parse().unwrap()).collect();
+        v.pop();v
+    }
+    #[test]fn cumulative_survives_eviction_and_reload(){
+        let mut j=Journal::new(42);
+        for id in 1..=200{
+            let event=match id%5{
+                0=>Event::Hit,1=>Event::Miss,2=>Event::Collect(4),
+                3=>Event::Purchase{index:2,cost:164},_=>Event::Snapshot,
+            };
+            assert!(j.push(entry(id,event)));
+        }
+        let t=j.cumulative();
+        assert_eq!((t.observations,t.hits,t.misses,t.purchases,t.earned(),t.spent,t.collected,t.net()),
+            (200,40,40,40,520,6560,160,-6040));
+        assert_eq!(j.summary().observations,128);
+        let mut restored=Journal::decode(&j.encode(),42).unwrap();
+        assert_eq!(restored,j);
+        assert!(restored.push(entry(201,Event::Hit)));
+        assert_eq!(restored.cumulative().earned(),530);
+        assert_eq!(restored.cumulative().observations,201);
+        assert_eq!(restored.entries.len(),LIMIT);
+    }
+    #[test]fn fresh_journal_rejects_legacy_and_starts_empty(){
+        let a=[1,42,1,1,1000,1,2,0,18,20,506,54];
+        let b=[2,42,2,1,1000,1,2,0,18,20,506,54,2,2000,1,9,164,18,20,342,54];
+        assert!(Journal::decode(&rechecksum(a.to_vec()),42).is_none());
+        assert!(Journal::decode(&rechecksum(b.to_vec()),42).is_none());
+        let mut j=Journal::new(42);
+        assert_eq!(j.cumulative(),Totals::default());assert!(j.entries.is_empty());
+        assert_eq!(Journal::decode(&j.encode(),42),Some(j.clone()));
+        assert!(j.push(entry(1,Event::Hit)));
+        assert_eq!((j.cumulative().observations,j.cumulative().earned()),(1,10));
+        assert_eq!(Journal::decode(&j.encode(),42),Some(j));
+    }
+    #[test]fn cumulative_ignores_duplicate_invalid_and_snapshot_deltas(){
+        let mut j=Journal::new(42);
+        assert!(j.push(entry(1,Event::Hit)));
+        let before=j.clone();
+        assert!(!j.push(entry(1,Event::Hit)));
+        assert!(!j.push(entry(2,Event::Collect(21))));
+        assert_eq!(j,before);
+        let mut e=entry(3,Event::Snapshot);e.segment=3;e.coins=9999;
+        assert!(j.push(e));assert!(j.push(Entry{segment:3,..entry(4,Event::CollectCooldown)}));
+        assert_eq!((j.cumulative().observations,j.cumulative().earned(),j.cumulative().spent),(3,10,0));
+    }
+    #[test]fn cumulative_rejects_inconsistent_checksummed_totals(){
+        let mut j=Journal::new(42);assert!(j.push(entry(1,Event::Hit)));
+        let original=encoded_numbers(&j);
+        for (index,value) in [(3,0),(3,2),(4,0),(5,1),(6,1),(7,1),(8,1)]{
+            let mut v=original.clone();v[index]=value;
+            assert!(Journal::decode(&rechecksum(v),42).is_none());
+        }
+        // A full window allows a prefix, but it must itself be arithmetically possible.
+        for id in 2..=128{assert!(j.push(entry(id,Event::Snapshot)));}
+        let mut v=encoded_numbers(&j);v[3]=129;v[4]=3;
+        assert!(Journal::decode(&rechecksum(v),42).is_none());
+    }
+    #[test]fn cumulative_overflow_rejects_without_mutation(){
+        let mut j=Journal::new(42);
+        for id in 1..=128{assert!(j.push(entry(id,Event::Snapshot)));}
+        let mut v=encoded_numbers(&j);v[3]=u64::MAX;
+        let mut restored=Journal::decode(&rechecksum(v),42).unwrap();
+        let before=restored.clone();
+        assert!(!restored.push(entry(129,Event::Hit)));assert_eq!(restored,before);
+        let huge=Totals{observations:u64::MAX,hits:u64::MAX,..Totals::default()};
+        assert!(huge.valid());assert_eq!(huge.earned(),10*u128::from(u64::MAX));
+    }
     #[test]fn invalid_storage_and_account(){
         let j=Journal::new(42);let raw=j.encode();
         assert!(Journal::decode(&raw,43).is_none());
-        assert!(Journal::decode(&raw.replacen("[2,","[3,",1),42).is_none());
+        assert!(Journal::decode(&raw.replacen("[3,","[4,",1),42).is_none());
         assert!(Journal::decode(&" ".repeat(MAX_BYTES+1),42).is_none());
         assert!(Event::from_numbers(2,1).is_none());
         assert!(Event::from_numbers(1,0).is_none());

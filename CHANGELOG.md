@@ -1,5 +1,61 @@
 # Changelog
 
+## 2.1.0-dev.19 — Leaderboard evidence and time labels (audit step 6)
+
+- Reject duplicate numeric player IDs within all three top-ten categories. Validate own footer rank against exact transient player membership, including ties and outside-top-ten claims. Never persist or log player identifiers.
+- For processed latest snapshots, clear invalidated same-message rank records and live rank when footer evidence is no longer sufficient; use the original snapshot receipt time for accepted corrections. Old/partial or malformed responses are not reconstructed; existing historical records are not retroactively certified.
+- Label baseline spans exceeding the selected interval and snapshot age relative to local clock; windows end at the last observed snapshot, not now. No storage schema or grant changes.
+- Four additional host-independent tests (91 expected). Native/WASM compilation and real-client verification pending. README contains a blocking checklist item to remove temporary journal deletion after verifying it in Phoenix.
+
+## 2.1.0-dev.18 — Temporary obsolete journal cleanup (audit step 5 revision)
+
+- On account load, request deletion of exactly the active account's journal v1 and v2 keys using the pinned SDK storage.delete API. The v3 journal, archive and other storage remain untouched; no migration or additional grants.
+- Cleanup is idempotent and temporary; remove after live verification. The host queues disk writes and delete returns no status. A log records the request, not confirmed deletion.
+- 87 expected native tests, unchanged; WASM compilation and live storage verification pending.
+
+## 2.1.0-dev.17 — Fresh journal generation (audit step 5 revision)
+
+- Start the cumulative journal at a separate account-scoped v3 key. No legacy fallback, migration or deletion; schema 3 only. Existing v1/v2 keys, archive, other history and permissions are untouched.
+- New journal counters start at zero when no v3 value is returned; subsequent reloads restore v3 totals and retained rows. Invalid v3 data blocks journal writes rather than falling back.
+- Replace legacy migration coverage with explicit legacy rejection and fresh-start/roundtrip coverage (87 expected tests). Compilation and live validation pending.
+
+## 2.1.0-dev.16 — Cumulative journal analytics (audit step 5)
+
+- Preserve cumulative accepted observation counts, hits, misses, purchases, spending and collected snowballs as retained rows are evicted. Derive earned coins from hit/miss counts and distinguish net observed flow from account balance. Display cumulative and retained analytics separately.
+- Store totals and retained rows together in journal schema 3 under the existing v2 key. Read v1/v2 and seed totals exactly once from retained entries. Validate cumulative totals against retained contributions and feasible evicted-prefix counts; reject overflow before mutation. Historical omissions and earlier identity assumptions cannot be repaired by migration.
+- Keep the 128-row window, retained plots, JSON/CSV export schema and grants unchanged. Older builds cannot read schema 3 after it is written; preserve the data on rollback. Host write durability is not confirmed.
+- Five additional host-independent tests (87 expected); native compilation and live migration validation pending.
+
+## 2.1.0-dev.15 — Archive and journal restart boundary (audit step 4)
+
+- At account load, use the newer message ID from the independently decoded archive and journal as a fixed personal-response boundary. Do not restore live stats, merge records, or rewrite old history. Ignore old responses before owner parsing and in the host-independent tracker, including after a fresh snapshot.
+- Diagnostics counts skipped old personal responses and reports journal push rejection explicitly. Different archive/journal tails can be legitimate (e.g. cooldown observations). Host writes are still independent and asynchronous; this is not a transaction or a guarantee against unseen or unsaved observations.
+- Four additional host-independent tests (82 expected); no schema, key, or grant changes. Native tests and live client validation pending.
+
+## 2.1.0-dev.14 — Stats subject verification (audit step 3)
+
+- An own interaction caller is not sufficient to prove stats ownership. Require exactly one recognized stats embed and an exact numeric user mention in its description matching the current account; any non-null explicit target in either metadata object must agree. Malformed or missing subject evidence is not silently treated as self. The same embed is used for parsing numeric fields.
+- Foreign/unverified snapshots never update live or saved statistics. A conflicting already-known message marks the tracker stale; unrelated foreign responses do not. Diagnostics shows identity-check counts separately from accepted observations; no raw subject IDs or descriptions are logged. Existing archives are preserved, not retroactively certified.
+- Four additional host-independent tests (78 expected). The actual stats description was redacted in the earlier probe; mention grammar remains an assumption to verify on a real client. A different description format will fail closed until supported. No new grants or storage changes.
+
+## 2.1.0-dev.13 — Partial message update handling (audit step 2)
+
+- Distinguish MESSAGE_CREATE from MESSAGE_UPDATE. Pinned SDK forwards the dispatch JSON, not a fully merged cached message. Route only updates with independently present bot identity, relevant flags, command, required result field and (for personal responses) own caller and interaction key. Normal response validation still applies. Never merge partial data or invent missing fields.
+- Ignore incomplete updates to unknown messages and metadata-only patches; a body-bearing incomplete update to a known personal response marks the tracker stale without applying it, invalidates the live shop, and requires fresh stats. Full updates still use normal deduplication and reconciliation. Retired messages are not retained for patch lookup.
+- Diagnostics counts routed, ignored and uncertain in-scope updates (not acceptance counts); resets on account change. No raw payload logging, new grants or storage changes. Four new host-independent regression tests (74 expected); SDK integration and real update fixtures still need validation.
+
+## 2.1.0-dev.12 — Deduplication recovery hardening (audit step 1)
+
+- Track the highest observed response message ID even if the response is rejected. Recovery requires a newer stats snapshot. An exact known duplicate still does not apply twice or clear a stale state.
+- When the bounded 4,096-key map is retired on a fresh stats snapshot, retain its conservative interaction-key watermark (including rejected overflow observations). Ignore pre-checkpoint messages; reject new messages carrying retired-range keys without applying them. A delayed interaction can fall below that watermark; fail closed and require another fresh snapshot, not inferred ordering.
+- Preserve the existing storage formats, observation scope, accepted event accounting and matched-segment review on ordinary rotation. Four additional core regression tests (70 expected). Compilation and live validation pending.
+
+## 2.1.0-dev.11 — Navigation and optional panel shortcut
+
+- Separate leaderboard Scores, Trends and personal rank history; separate current segment, saved analytics and event journal. Wider twelve-tile elapsed-time trend plots include position #2, common scale and explicit span. No additional outgoing activity or grants.
+- Diagnostics shows the actual host version, and an opt-in Ctrl+Alt+9 local panel shortcut, off after reload. Retain the mounted handle until disabled, guard repeated opens and count received callbacks. Registration is not proof of callback delivery.
+- One extra host-independent trend test (66 expected). Native dialog sizing and sticky tabs remain host-controlled; no claim of runtime layout verification. Dev.9–11 await combined build and smoke test.
+
 ## 2.1.0-dev.10 — Journal export
 
 - Add explicit Copy JSON / Copy CSV actions to Session → Event journal. Export all retained accepted entries, not only the ten displayed rows. Stable export schema 1, fixed event/upgrade tokens, receipt milliseconds and ordinal segment numbers; preserve original receipt order including clock rollback. No account IDs, message IDs, raw payloads or internal segment IDs.

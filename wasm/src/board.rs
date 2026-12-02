@@ -45,18 +45,33 @@ impl Window{
 fn valid_scores(s:&[u32;10])->bool{s.windows(2).all(|w|w[0]>=w[1])}
 #[cfg(test)]
 fn parse_personal(s:&str,scores:&[u32;10])->Option<Personal>{parse_personal_for(Metric::Hits,s,scores)}
-pub fn parse_personal_for(metric:Metric,s:&str,scores:&[u32;10])->Option<Personal>{
+fn parse_personal_for(metric:Metric,s:&str,scores:&[u32;10])->Option<Personal>{
     let s=clean(s);let (rank,hits)=s.trim().strip_prefix("Your rank:")?.trim().strip_prefix('#')?.split_once('(')?;
     let rank=num(rank)?;let hits=hits.trim().strip_suffix(')')?;
     let hits=metric.value(hits)?;
     if rank==0||(rank<=10&&scores[(rank-1) as usize]!=hits)||(rank>10&&hits>scores[9]){return None;}
     Some(Personal{rank,hits})
 }
+/// Player identifiers are transient parser evidence, never persisted or logged.
+pub struct ParsedBoard{pub scores:[u32;10],players:[u64;10]}
+impl ParsedBoard{
+    pub fn personal(&self,metric:Metric,footer:&str,me:u64)->Option<Personal>{
+        if me==0{return None;}
+        let p=parse_personal_for(metric,footer,&self.scores)?;
+        let position=self.players.iter().position(|&id|id==me);
+        if p.rank<=10{
+            if position!=Some((p.rank-1) as usize){return None;}
+        }else if position.is_some(){return None;}
+        Some(p)
+    }
+}
 #[cfg(test)]
 fn parse_scores(desc:&str)->Option<[u32;10]>{parse_scores_for(Metric::Hits,desc)}
-pub fn parse_scores_for(metric:Metric,desc:&str)->Option<[u32;10]>{
+#[cfg(test)]
+fn parse_scores_for(metric:Metric,desc:&str)->Option<[u32;10]>{Some(parse_board(metric,desc)?.scores)}
+pub fn parse_board(metric:Metric,desc:&str)->Option<ParsedBoard>{
     if desc.len()>8192{return None;}
-    let s=clean(desc);let mut scores=[0;10];let mut count=0;
+    let s=clean(desc);let mut scores=[0;10];let mut players=[0;10];let mut count=0;
     for line in s.lines().map(str::trim).filter(|l|!l.is_empty()){
         if count==10{return None;}
         let (rank,tail)=if let Some(t)=line.strip_prefix('🥇'){(1,t)}
@@ -69,10 +84,12 @@ pub fn parse_scores_for(metric:Metric,desc:&str)->Option<[u32;10]>{
         // Only accept the known mention-shaped row; do not retain its identifier.
         let who=tail.rsplit_once('·')?.0.trim().strip_prefix("<@")?.strip_suffix('>')?;
         let who=who.strip_prefix('!').unwrap_or(who);
-        if who.parse::<u64>().ok().filter(|n|*n>0).is_none()||!who.bytes().all(|b|b.is_ascii_digit()){return None;}
-        scores[count]=n;count+=1;
+        if !who.bytes().all(|b|b.is_ascii_digit()){return None;}
+        let player=who.parse::<u64>().ok().filter(|n|*n>0)?;
+        if players[..count].contains(&player){return None;}
+        players[count]=player;scores[count]=n;count+=1;
     }
-    (count==10&&valid_scores(&scores)).then_some(scores)
+    (count==10&&valid_scores(&scores)).then_some(ParsedBoard{scores,players})
 }
 fn checksum(ns:&[u64])->u64{let mut h=0xcbf29ce484222325_u64;for n in ns{for b in n.to_le_bytes(){h=(h^u64::from(b)).wrapping_mul(0x100000001b3);}}h}
 impl Board{
@@ -161,7 +178,8 @@ pub fn trend_range(rows:&[Snapshot],ranks:&[usize])->(i64,i64){
     if lo==hi{hi=1;}
     (lo,hi)
 }
-/// Six 24-unit tiles, real time along X. Pixel-level thinning bounds SVG size.
+pub const TREND_TILES:u32=12;
+/// Twelve 24-unit tiles, real time along X. Pixel-level thinning bounds SVG size.
 pub fn trend_coords(rows:&[Snapshot],rank:usize,lo:i64,hi:i64)->Vec<(u32,u32)>{
     let (Some(first),Some(last))=(rows.first(),rows.last()) else{return vec![];};
     let duration=last.time.saturating_sub(first.time);
@@ -169,7 +187,7 @@ pub fn trend_coords(rows:&[Snapshot],rank:usize,lo:i64,hi:i64)->Vec<(u32,u32)>{
     let span=(hi-lo).max(1);
     let mut points:Vec<(u32,u32)>=Vec::new();
     for r in rows{
-        let x=((u128::from(r.time.saturating_sub(first.time))*144)/u128::from(duration)).min(144) as u32;
+        let x=((u128::from(r.time.saturating_sub(first.time))*u128::from(TREND_TILES*24))/u128::from(duration)).min(u128::from(TREND_TILES*24)) as u32;
         let d=(i64::from(r.scores[rank])-i64::from(first.scores[rank])).clamp(lo,hi);
         let y=(21-((d-lo)*18+span/2)/span) as u32;
         if points.last().is_some_and(|p|p.0==x) && x!=0{
@@ -199,6 +217,31 @@ mod tests{
     fn snap(id:u64)->Snapshot{Snapshot{id,time:1796184404584,scores:parse_scores(RAW).unwrap()}}
     #[test]fn known_format(){let s=parse_scores(RAW).unwrap();assert_eq!(s,[4395,2829,2670,2635,2055,1618,1611,1436,799,770]);assert_eq!(parse_personal("Your rank: #63 (38 hits)",&s),Some(Personal{rank:63,hits:38}));}
     #[test]fn invalid_rows(){for s in [RAW.replace("**4.**","**5.**"),RAW.replace("**770**","**900**"),RAW.replace("<@10>","unknown"),RAW.replace(" · "," "),format!("{RAW}\nextra")]{assert!(parse_scores(&s).is_none());}assert!(parse_scores(RAW.lines().next().unwrap()).is_none());}
+    #[test]fn duplicate_player_rejected_in_all_categories(){
+        for metric in Metric::ALL{
+            let raw=RAW.replace(" hits",&format!(" {}",metric.unit()));
+            assert!(parse_board(metric,&raw).is_some());
+            assert!(parse_board(metric,&raw.replace("<@10>","<@!1>")).is_none());
+        }
+    }
+    #[test]fn personal_rank_must_match_exact_player_even_with_ties(){
+        let raw=RAW.replace("2829","4395");
+        let p=parse_board(Metric::Hits,&raw).unwrap();
+        assert_eq!(p.personal(Metric::Hits,"Your rank: #2 (4395 hits)",2),Some(Personal{rank:2,hits:4395}));
+        assert!(p.personal(Metric::Hits,"Your rank: #2 (4395 hits)",1).is_none());
+        assert!(p.personal(Metric::Hits,"Your rank: #2 (4395 hits)",99).is_none());
+        assert!(p.personal(Metric::Hits,"Your rank: #2 (4395 hits)",0).is_none());
+    }
+    #[test]fn outside_top_ten_requires_absent_player(){
+        for metric in Metric::ALL{
+            let raw=RAW.replace(" hits",&format!(" {}",metric.unit()));
+            let p=parse_board(metric,&raw).unwrap();
+            let footer=format!("Your rank: #63 (38 {})",metric.unit());
+            assert!(p.personal(metric,&footer,99).is_some());
+            assert!(p.personal(metric,&footer,1).is_none());
+            assert!(p.personal(metric,&format!("Your rank: #63 (800 {})",metric.unit()),99).is_none());
+        }
+    }
     #[test]fn invalid_personal(){let s=parse_scores(RAW).unwrap();for v in ["Your rank: #0 (1 hits)","Your rank: #1 (1 hits)","Your rank: #63 (800 hits)","unknown"]{assert!(parse_personal(v,&s).is_none());}}
     #[test]fn dedup_update_old(){let mut b=Board::default();assert_eq!(b.push(snap(1)),Change::Added);assert_eq!(b.push(snap(1)),Change::Duplicate);let mut s=snap(1);s.scores[0]+=1;s.time+=100;assert_eq!(b.push(s),Change::Replaced);assert_eq!(b.rows[0].time,snap(1).time);assert_eq!(b.push(snap(2)),Change::Added);assert_eq!(b.push(snap(1)),Change::Old);assert_eq!(b.rows.len(),2);}
     #[test]fn bounded_roundtrip(){let mut b=Board::default();for id in 1..=(LIMIT as u64+44){assert_eq!(b.push(snap(id)),Change::Added);}assert_eq!(b.rows.len(),LIMIT);assert_eq!(b.rows[0].id,1);assert_eq!(b.rows.last().unwrap().id,LIMIT as u64+44);assert_eq!(Board::decode(&b.encode()),Some(b));}
@@ -209,9 +252,18 @@ mod tests{
         let mut a=snap(1);let mut b=snap(2);let mut c=snap(3);
         a.time=100;b.time=200;c.time=500;a.scores[0]=100;b.scores[0]=110;c.scores[0]=90;
         let p=trend_coords(&[a,b,c],0,-10,10);
-        assert_eq!(p.iter().map(|p|p.0).collect::<Vec<_>>(),vec![0,36,144]);
+        assert_eq!(p.iter().map(|p|p.0).collect::<Vec<_>>(),vec![0,72,288]);
         assert!(p[1].1<p[0].1&&p[2].1>p[0].1);
-        assert!(!tile_path(&p,0).is_empty());assert!(!tile_path(&p,5).is_empty());
+        assert!(!tile_path(&p,0).is_empty());assert!(!tile_path(&p,TREND_TILES-1).is_empty());
+    }
+    #[test]fn widened_trend_dense_and_flat(){
+        let mut rows=Vec::new();
+        for i in 0..=1000u64{let mut s=snap(i+1);s.time=i+1;s.scores[0]=100;rows.push(s);}
+        let p=trend_coords(&rows,0,0,1);
+        assert_eq!(p.len(),(TREND_TILES*24+1) as usize);
+        assert_eq!(p.first(),Some(&(0,21)));assert_eq!(p.last(),Some(&(TREND_TILES*24,21)));
+        for i in 0..TREND_TILES{assert!(!tile_path(&p,i).is_empty());}
+        assert!(tile_path(&p,TREND_TILES).is_empty());
     }
     #[test]fn presentation_labels_and_windows(){
         for (i,m) in Metric::ALL.into_iter().enumerate(){
