@@ -1,11 +1,11 @@
 // @description Local personal Snowball statistics observer with native panel; no command execution
-// @version 1.1.0
+// @version 1.1.1
 // @author Snowball Lab
 // @permissions gateway
 (() => {
   'use strict';
   const bot='1572007031743713323', channel='1575194420809048094';
-  const prefix='[Snowball Observer v1.1.0] ';
+  const prefix='[Snowball Observer v1.1.1] ';
   const names=['Bigger Pockets','Snow Shovel','Aim Training','Warm Mittens'];
   const seen=new Map(), SEEN_LIMIT=20000;
   let checkpointId=null, limitWarned=false;
@@ -116,6 +116,7 @@
   // Persist aggregate position scores only; no player identities, targeting, or commands.
   const boardKey='leaderboard-aggregate-v1', BOARD_LIMIT=256;
   let boardHistory=[], boardStorageFailed=false, boardPersonal=null, boardDiagnostic=null;
+  let boardEnabled=true;
   const boardInt=x=>Number.isSafeInteger(x)&&x>=0;
   function validBoard(row){
     return !!row&&typeof row.id==='string'&&/^[1-9]\d{0,24}$/.test(row.id)&&
@@ -161,6 +162,7 @@
     return {scores,personal};
   }
   function boardObserve(m,user,event){
+    if(!boardEnabled)return;
     if(typeof m.id!=='string'||!/^[1-9]\d{0,24}$/.test(m.id))return;
     if(typeof m.flags==='number'&&(m.flags&64)!==0)return;
     const prev=boardHistory[boardHistory.length-1];
@@ -190,9 +192,9 @@
     log('leaderboard_snapshot',{at,scores:row.scores,count:boardHistory.length,replaced:!!same});
   }
   function boardText(){
-    const lines=['','LEADERBOARD — historical public snapshots'];
+    const lines=['','LEADERBOARD — historical public snapshots', 'Passive capture: '+(boardEnabled?'ON':'OFF')+' (no outgoing requests).'];
     const last=boardHistory[boardHistory.length-1],prev=boardHistory[boardHistory.length-2];
-    if(!last){lines.push('No parsed leaderboard yet. Open /leaderboard manually.');}
+    if(!last){lines.push('No parsed leaderboard yet. Waiting for a public leaderboard response.');}
     else{
       lines.push('Last observed (UTC): '+last.at,'Saved snapshots: '+boardHistory.length+'/'+BOARD_LIMIT);
       for(const rank of [1,3,5,10]){
@@ -478,6 +480,14 @@
     if(typeof phoenix.ui?.addHeaderButton==='function'&&typeof phoenix.ui?.showSheet==='function'){
       phoenix.ui.addHeaderButton({icon:'res://ic_mana_panel_open',label:'Snowball Lab — local statistics',onPress:()=>{void showPanel();}});
       phoenix.log.info(prefix+'UI registered');
+      try{
+        phoenix.ui.addHeaderButton({icon:'res://ic_mana_panel_open',label:'Leaderboard — Start/Stop passive capture',onPress:()=>{
+          boardEnabled=!boardEnabled;
+          log('leaderboard_capture',{enabled:boardEnabled});
+          void showPanel();
+        }});
+        phoenix.log.info(prefix+'Leaderboard toggle registered');
+      }catch(_){phoenix.log.warn(prefix+'Leaderboard toggle unavailable; passive capture remains enabled');}
     }
   }catch(_){phoenix.log.warn(prefix+'native header registration failed; logs still available');}
   let count=0;
