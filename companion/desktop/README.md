@@ -170,3 +170,11 @@ wait expires. The test does not assume a particular kernel termination
 exit code. CI captures diagnostic stdout/stderr. A failure to terminate
 still fails the build; production job ownership and session logic are
 unchanged.
+
+Template readiness now reports separate target, slash suggestion,
+argument list and empty-composer blockers with counts only. Unverified
+list ownership remains a reason to stop, not permission to submit.
+The five-second readiness timeout also covers an empty pasted draft.
+The existing read-only worker mode (--inspect-arguments --show-draft)
+can inspect a manually prepared, unsent draft and its accessible list
+labels before any rebuild; do not include input/submit flags.

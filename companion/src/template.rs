@@ -31,6 +31,35 @@ impl Template {
             || crate::plan::target_matches(draft,own,self.text.strip_prefix("/throw target:@").unwrap_or(""))
     }
 }
+// Distinguish the three independent guards. An unknown list is not
+// automatically harmless; keep the existing conservative submit policy.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum DraftReadiness {
+    Empty,
+    TargetMismatch,
+    SlashSuggestions,
+    ArgumentLists,
+    Ready,
+}
+impl DraftReadiness {
+    pub fn reason(self)->&'static str{
+        match self{
+            Self::Empty=>"restored composer still empty",
+            Self::TargetMismatch=>"restored draft does not match approved target or copied label",
+            Self::SlashSuggestions=>"slash suggestions still reported by UIA",
+            Self::ArgumentLists=>"argument selection lists still reported by UIA",
+            Self::Ready=>"restored draft verified",
+        }
+    }
+}
+pub fn draft_readiness(template:&Template,s:&crate::model::Snapshot,own:&str,target:&str)->DraftReadiness{
+    if s.value.is_empty(){DraftReadiness::Empty}
+    else if !template.matches_display(&s.value,own,target){DraftReadiness::TargetMismatch}
+    else if !s.suggestions.is_empty(){DraftReadiness::SlashSuggestions}
+    else if !s.argument_lists.is_empty(){DraftReadiness::ArgumentLists}
+    else{DraftReadiness::Ready}
+}
+
 #[cfg(test)]
 mod tests{
     use super::*;
@@ -42,6 +71,27 @@ mod tests{
         assert!(t.matches_display("/throw target:@Nickname","Self","Nickname"));
         assert!(!t.matches_display("/throw target:@Self","Self","Self"));
         assert!(!t.matches_display("/throw target:@Other","Self","Nickname"));
+    }
+    #[test]fn draft_readiness_distinguishes_blockers(){
+        use crate::model::{Snapshot,Suggestion,ArgumentList};
+        let t=Template::parse("/throw target:@peer".into(),"0123456789abcdef",META.into()).unwrap();
+        let mut s=Snapshot{composer_name:"test".into(),focused:true,read_only:false,
+            value:String::new(),document:None,suggestions:vec![],argument_lists:vec![]};
+        let check=|s:&Snapshot|draft_readiness(&t,s,"Self","Nickname");
+        assert_eq!(check(&s),DraftReadiness::Empty);
+        s.value="/throw target:@Other".into();
+        assert_eq!(check(&s),DraftReadiness::TargetMismatch);
+        s.value="/throw target:@Nickname".into();
+        assert_eq!(check(&s),DraftReadiness::Ready);
+        s.suggestions.push(Suggestion{name:"/throw Snowball Bot".into(),selected:true,container:None});
+        assert_eq!(check(&s),DraftReadiness::SlashSuggestions);
+        s.suggestions.clear();
+        s.argument_lists.push(ArgumentList{container:"unknown".into(),visible_items:1,selected_items:0});
+        assert_eq!(check(&s),DraftReadiness::ArgumentLists);
+        s.argument_lists.clear();
+        assert_eq!(check(&s),DraftReadiness::Ready);
+        s.value="/throw target:@Self".into();
+        assert_eq!(check(&s),DraftReadiness::TargetMismatch);
     }
     #[test]fn rejects_malformed_templates(){
         for text in ["/collect ","/throw target:@","/throw target:@a\n/collect","/throw target:@<@id>","/throw target:@a@b"]{

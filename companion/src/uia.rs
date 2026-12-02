@@ -485,6 +485,8 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
     let clipboard_sequence=crate::clipboard::sequence();
     if !paste_template(automation,hwnd,label,template)?{return Err("template paste refused; no submission".into());}
     let started=Instant::now();
+    use crate::template::{draft_readiness,DraftReadiness};
+    let mut previous_readiness=None;
     let mut verified=None;
     let mut submitted_at=None;
     let mut cleared=false;
@@ -509,6 +511,23 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             if let Some(sent)=submitted_at{println!("Observed response latency: {} ms",received.saturating_duration_since(sent).as_millis());}
             result=Some(frame);
         }
+        // Log only structural counts/booleans on readiness transitions.
+        // Never print participant names, raw drafts, metadata or pairing keys.
+        if verified.is_none(){
+            let readiness=draft_readiness(template,&s,own,target);
+            let detail=(readiness,s.suggestions.len(),s.argument_lists.len(),
+                s.argument_lists.iter().map(|g|g.selected_items).sum::<usize>(),
+                s.argument_lists.iter().filter(|g|matches!(g.container.as_str(),"Members"|"Участники")).count(),
+                template.matches_display(&s.value,own,target));
+            if previous_readiness!=Some(detail){
+                println!("Template readiness: {}; target match {}; slash suggestions {}; argument lists {}; selected argument items {}; member-labelled lists {}",
+                    readiness.reason(),detail.5,detail.1,detail.2,detail.3,detail.4);
+                previous_readiness=Some(detail);
+            }
+            if readiness!=DraftReadiness::Ready&&started.elapsed()>Duration::from_secs(5){
+                return Err(format!("template readiness: {}; leave unsent and clear manually",readiness.reason()).into());
+            }
+        }
         if s.value.is_empty(){
             if verified.is_some(){
                 if automatic&&submitted_at.is_none(){return Err("draft cleared before authorized submission".into());}
@@ -518,12 +537,10 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
                 if let Some(frame)=result{return Ok(frame);}
             }
         }else if verified.is_none(){
-            if s.suggestions.is_empty()&&s.argument_lists.is_empty()&&template.matches_display(&s.value,own,target){
+            if draft_readiness(template,&s,own,target)==DraftReadiness::Ready{
                 if automatic{println!("Restored draft verified; awaiting independent pre-submit read.");}
                 else{println!("Restored draft verified: {:?}. Check the visible participant and press Enter yourself.",s.value);}
                 verified=Some((s.value.clone(),Instant::now()));
-            }else if started.elapsed()>Duration::from_secs(5){
-                return Err("pasted draft did not match expected target; leave unsent and clear manually".into());
             }
         }else if cleared||verified.as_ref().is_some_and(|(draft,_)|draft!=&s.value)
             ||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
