@@ -54,9 +54,106 @@ impl HistoryPage{
         rows.iter().rev().skip(self.start).take(self.end-self.start)
     }
 }
+/// Remember only a successfully opened/rendered top-level screen in memory.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct NavigationMemory<T>{default:T,last:T}
+impl<T:Copy> NavigationMemory<T>{
+    pub const fn new(default:T)->Self{Self{default,last:default}}
+    pub fn resolve(&self,explicit:Option<T>)->T{explicit.unwrap_or(self.last)}
+    pub fn commit(&mut self,screen:T){self.last=screen;}
+    pub fn reset(&mut self){self.last=self.default;}
+}
+/// Fixed output labels, never pass raw host/storage errors into an export.
+pub fn storage_label(status:&str)->&'static str{
+    match status{
+        "Waiting for account"|"Not loaded"=>"not_loaded",
+        "Historical archive loaded"|"Saved journal loaded"|"Saved observations loaded"|"Saved rank history loaded"|"Historical leaderboard loaded"=>"loaded",
+        "Legacy hits loaded; original retained"=>"legacy_loaded",
+        "Archive not returned (absent or read error)"|"Journal v3 not returned (absent or read error)"|"Catalog/rank archive not returned (absent or read error)"|"Rank archive not returned (absent or read error)"|"Board archive not returned (absent or read error)"=>"absent_or_read_error",
+        "Invalid or unsupported archive; writes blocked"|"Invalid journal; writes blocked"|"Invalid observations archive; writes blocked"|"Invalid rank archive; writes blocked"|"Invalid board archive; writes blocked"=>"invalid_writes_blocked",
+        "Write queued by host"|"Journal write queued by host"|"Observations write queued by host"|"Rank write queued by host"|"Rank correction queued by host"=>"write_queued_not_confirmed",
+        "Host storage error; disk not confirmed"|"Journal storage error; disk not confirmed"|"Observations storage error; disk not confirmed"|"Rank storage error; disk not confirmed"|"Board storage error; disk not confirmed"=>"storage_error",
+        "Archive rejected non-increasing record"|"Journal rejected entry (order, validity or counter overflow)"=>"record_rejected",
+        _=>"unknown",
+    }
+}
+/// The known host version format is a date/build plus short hex revision.
+/// Unrecognized formats are omitted, not echoed.
+pub fn host_version_label(value:&str)->&str{
+    let Some((date,hash))=value.split_once('-')else{return "unrecognized";};
+    let mut parts=date.split('.');
+    for len in [4,2,2,4]{
+        if !parts.next().is_some_and(|p|p.len()==len&&p.bytes().all(|b|b.is_ascii_digit())){return "unrecognized";}
+    }
+    if parts.next().is_some()||hash.len()!=7||!hash.bytes().all(|b|b.is_ascii_hexdigit()){return "unrecognized";}
+    value
+}
+/// Only aggregate diagnostics. No gameplay values, IDs, timestamps, raw
+/// messages, rejection strings, arbitrary errors, credentials or paths.
+#[derive(Clone,Debug,Default)]
+pub struct DiagnosticReport{
+    pub account_available:bool,pub live_state:bool,pub stale:bool,pub rejection_present:bool,
+    pub parser:[u64;5],pub updates:[u32;3],pub owners:[u32;3],pub restored_skipped:u32,
+    pub board_rejected:u32,pub board_counts:[usize;3],pub rank_counts:[usize;3],
+    pub archive_count:usize,pub journal_count:usize,pub journal_total:u64,pub quote_count:usize,
+    pub ui_errors:u32,pub composer_registered:bool,pub shortcut_registered:bool,pub shortcut_callbacks:u32,
+}
+impl DiagnosticReport{
+    pub fn render(&self,version:&'static str,host:&str,statuses:[&str;8])->String{
+        use std::fmt::Write as _;
+        let mut out=format!("Snowball Lab diagnostics v1\nplugin: {version}\nhost: {}\nruntime: WASM; gateway: incoming only\n",host_version_label(host));
+        let _=writeln!(out,"account_available: {}; live_state: {}; stale: {}; rejection_present: {}",self.account_available,self.live_state,self.stale,self.rejection_present);
+        let [a,d,r,w,c]=self.parser;
+        let _=writeln!(out,"parser: accepted={a}; duplicates={d}; rejected={r}; window={w}; cooldowns={c}");
+        let [r,i,u]=self.updates;let [v,f,n]=self.owners;
+        let _=writeln!(out,"updates: routed={r}; ignored={i}; uncertain={u}\nowners: verified={v}; foreign={f}; unverified={n}\nrestored_skipped: {}",self.restored_skipped);
+        let _=writeln!(out,"archive: {} segments\njournal: {} retained; {} cumulative\ncatalog: {} quotes\nleaderboard_rejected: {}",self.archive_count,self.journal_count,self.journal_total,self.quote_count,self.board_rejected);
+        for (i,label) in ["hits","coins","pelted"].into_iter().enumerate(){
+            let _=writeln!(out,"{label}: {} snapshots; {} personal rank records",self.board_counts[i],self.rank_counts[i]);
+        }
+        for (name,status) in ["archive","journal","catalog_hits_rank","board_hits","board_coins","board_pelted","rank_coins","rank_pelted"].into_iter().zip(statuses){
+            let _=writeln!(out,"storage_{name}: {}",storage_label(status));
+        }
+        let _=writeln!(out,"ui_errors: {}\ncomposer_registered: {}\nshortcut_registered: {}; callbacks={}",self.ui_errors,self.composer_registered,self.shortcut_registered,self.shortcut_callbacks);
+        out.push_str("Storage results are not disk confirmation. Counts describe local observations; report excludes raw messages and identifiers.\n");
+        out
+    }
+}
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn navigation_remembers_success_and_explicit_open(){
+        let mut n=NavigationMemory::new(0);
+        assert_eq!(n.resolve(None),0);n.commit(3);
+        assert_eq!(n.resolve(None),3);assert_eq!(n.resolve(Some(0)),0);
+        // Resolving a requested screen is not a successful commit.
+        assert_eq!(n.resolve(None),3);n.commit(0);assert_eq!(n.resolve(None),0);
+    }
+    #[test]fn navigation_reset_clears_previous_account_selection(){
+        let mut n=NavigationMemory::new(0);n.commit(4);n.reset();
+        assert_eq!(n.resolve(None),0);
+    }
+    #[test]fn diagnostic_storage_status_is_allowlisted(){
+        assert_eq!(storage_label("Write queued by host"),"write_queued_not_confirmed");
+        assert_eq!(storage_label("Invalid journal; writes blocked"),"invalid_writes_blocked");
+        assert_eq!(storage_label("Journal v3 not returned (absent or read error)"),"absent_or_read_error");
+        assert_eq!(storage_label("secret_token C:/private/123456789012345678"),"unknown");
+    }
+    #[test]fn diagnostic_host_version_is_strict(){
+        assert_eq!(host_version_label("2026.12.01.1955-39ea140"),"2026.12.01.1955-39ea140");
+        for bad in ["","host/user","2026.12.01.1955-39ea140 extra","2026.12.01.1955-123456789012345678","2026.12.01.1955-xyz1234","2026.12.01.1955.01-abcdef0"]{
+            assert_eq!(host_version_label(bad),"unrecognized");
+        }
+    }
+    #[test]fn diagnostic_export_has_fixed_fields_and_no_raw_status(){
+        let d=DiagnosticReport{parser:[15,0,2,18,1],journal_count:20,journal_total:140,..DiagnosticReport::default()};
+        let raw=d.render("test-build","private/path",["secret_token 123456789012345678";8]);
+        assert!(raw.contains("accepted=15; duplicates=0; rejected=2; window=18; cooldowns=1"));
+        assert!(raw.contains("journal: 20 retained; 140 cumulative"));
+        assert_eq!(raw.matches(": unknown").count(),8);
+        for secret in ["secret_token","123456789012345678","private/path"]{assert!(!raw.contains(secret));}
+        assert!(raw.ends_with('\n'));
+    }
     #[test]fn freshness_only_moves_on_accepted_state(){
         let mut f=Freshness::default();
         for outcome in ["duplicate","shop observed; not imported","cooldown; unchanged","empty; unchanged","ignored old response","waiting for fresh stats","invalid"]{f.observe(outcome,10);}

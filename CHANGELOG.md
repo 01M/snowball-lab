@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.28 — Navigation memory, catalog timestamps and diagnostics (polish step 4)
+
+- Remember successful top-level screen, subviews and historical page positions while the same account session remains active; reset on account change or plugin reload. Quick Actions Open statistics explicitly opens Overview. Detect previous-account body actions and redraw Overview instead of applying them.
+- Display existing validated offer receipt UTC and effect units in Catalog; distinguish upgrades without observed offers. No inferred prices.
+- Add explicit Copy diagnostics (clipboard only): typed aggregate counts, boolean flags, allowlisted storage statuses and strictly recognized host version. Excludes IDs, raw messages, gameplay values, paths and arbitrary errors; actual clipboard delivery pending.
+- Five added host-independent tests (121 expected). No storage schema/key, grant or game logic changes. Native/WASM compilation and real-client verification pending.
+
 ## 2.1.0-dev.27 — Retained history pagination (polish step 3)
 
 - Show all retained journal entries, personal rank records in each category and saved observation segments in ten-row newest-first pages. Add Newest/Newer/Older/Oldest controls, range labels and disabled boundary buttons.
