@@ -1,11 +1,11 @@
 // @description Local personal Snowball statistics observer with native panel; no command execution
-// @version 1.0.1
+// @version 1.1.0
 // @author Snowball Lab
 // @permissions gateway
 (() => {
   'use strict';
   const bot='1572007031743713323', channel='1575194420809048094';
-  const prefix='[Snowball Observer v1.0.1] ';
+  const prefix='[Snowball Observer v1.1.0] ';
   const names=['Bigger Pockets','Snow Shovel','Aim Training','Warm Mittens'];
   const seen=new Map(), SEEN_LIMIT=20000;
   let checkpointId=null, limitWarned=false;
@@ -112,12 +112,111 @@
       contentLength:content.length,embedCount:Array.isArray(m.embeds)?m.embeds.length:0,
       header:redact(header),rewardLine:redact(footer),hitMarker:hit,missMarker:miss,rewardMatched:!!reward});
   }
+  // Public leaderboard snapshots, independent from personal gameplay state.
+  // Persist aggregate position scores only; no player identities, targeting, or commands.
+  const boardKey='leaderboard-aggregate-v1', BOARD_LIMIT=256;
+  let boardHistory=[], boardStorageFailed=false, boardPersonal=null, boardDiagnostic=null;
+  const boardInt=x=>Number.isSafeInteger(x)&&x>=0;
+  function validBoard(row){
+    return !!row&&typeof row.id==='string'&&/^[1-9]\d{0,24}$/.test(row.id)&&
+      typeof row.at==='string'&&Number.isFinite(Date.parse(row.at))&&
+      Array.isArray(row.scores)&&row.scores.length===10&&row.scores.every((n,i)=>boardInt(n)&&(i===0||n<=row.scores[i-1]));
+  }
+  try{
+    if(storageAvailable){
+      const record=phoenix.storage.get(boardKey);
+      if(record?.schema===1&&Array.isArray(record.rows)&&record.rows.length<=BOARD_LIMIT&&
+        record.rows.every((x,i)=>validBoard(x)&&(i===0||cmp(record.rows[i-1].id,x.id)<0))){
+        boardHistory=record.rows.map(x=>({id:x.id,at:x.at,scores:x.scores.slice()}));
+      }
+    }
+  }catch(_){boardStorageFailed=true;}
+  function parseBoard(m){
+    const embeds=Array.isArray(m?.embeds)?m.embeds:[];
+    const e=embeds.find(x=>str(x?.title).includes('Top Snipers'));
+    if(!e||typeof e.description!=='string')return null;
+    const clean=x=>plain(x).replace(/[\uFE0E\uFE0F]/g,'').trim();
+    const lines=e.description.split(/\r?\n/).map(clean).filter(Boolean);
+    const scores=[];
+    let personal=null;
+    for(const line of lines.concat(typeof e.footer?.text==='string'?[clean(e.footer.text)]:[])){
+      const p=line.match(/^(?:-#\s*)?Your rank:\s*#(\d+)\s*\((\d+)\s+hits?\)$/i);
+      if(p){
+        const rank=Number(p[1]),hits=Number(p[2]);
+        if(personal||!boardInt(rank)||rank<1||!boardInt(hits))return null;
+        personal={rank,hits};continue;
+      }
+      const a=line.match(/^(🥇|🥈|🥉|\d+\.)\s+(.+?)\s*(?:[—–·:]\s*)?(\d+)\s+hits?$/u);
+      if(!a)continue;
+      // Require a separator or whitespace before the score; never infer a player's identity.
+      const tail=line.match(/(?:\s|[—–·:])(\d+)\s+hits?$/i);
+      if(!tail||tail[1]!==a[3])return null;
+      const rank=a[1]==='🥇'?1:a[1]==='🥈'?2:a[1]==='🥉'?3:Number(a[1].slice(0,-1));
+      const hits=Number(a[3]);
+      if(rank!==scores.length+1||rank>10||!boardInt(hits))return null;
+      scores.push(hits);
+    }
+    if(scores.length!==10||scores.some((n,i)=>i>0&&n>scores[i-1]))return null;
+    if(personal&&personal.rank<=10&&scores[personal.rank-1]!==personal.hits)return null;
+    return {scores,personal};
+  }
+  function boardObserve(m,user,event){
+    if(typeof m.id!=='string'||!/^[1-9]\d{0,24}$/.test(m.id))return;
+    if(typeof m.flags==='number'&&(m.flags&64)!==0)return;
+    const prev=boardHistory[boardHistory.length-1];
+    if(prev&&cmp(m.id,prev.id)<0)return;
+    const parsed=parseBoard(m);
+    if(!parsed){
+      const e=(Array.isArray(m.embeds)?m.embeds:[]).find(x=>str(x?.title).includes('Top Snipers'));
+      const lines=str(e?.description).split(/\r?\n/).filter(x=>x.trim());
+      boardDiagnostic={event,embedCount:Array.isArray(m.embeds)?m.embeds.length:0,hasTitle:!!e,
+        descriptionLines:lines.length,footerPresent:!!e?.footer?.text,
+        rowShapes:lines.slice(0,14).map(x=>({medal:/[🥇🥈🥉]/u.test(x),numericRank:/^\s*(?:\*\*)?\d+\./.test(x),hasMention:/<@!?\d+>/.test(x),hasHits:/\bhits?\b/i.test(x),hasPersonal:/Your rank/i.test(x)}))};
+      log('leaderboard_parse_diagnostic',boardDiagnostic);return;
+    }
+    boardDiagnostic=null;
+    const own=self!==null&&user===self?parsed.personal:null;
+    if(own)boardPersonal={...own,id:m.id};
+    const same=prev&&prev.id===m.id;
+    if(same&&prev.scores.every((n,i)=>n===parsed.scores[i]))return;
+    const at=new Date().toISOString();
+    const row={id:m.id,at,scores:parsed.scores};
+    if(same)boardHistory=boardHistory.slice(0,-1).concat(row);
+    else boardHistory=boardHistory.concat(row).slice(-BOARD_LIMIT);
+    if(storageAvailable){
+      try{phoenix.storage.set(boardKey,{schema:1,rows:boardHistory});boardStorageFailed=false;}
+      catch(_){boardStorageFailed=true;}
+    }
+    log('leaderboard_snapshot',{at,scores:row.scores,count:boardHistory.length,replaced:!!same});
+  }
+  function boardText(){
+    const lines=['','LEADERBOARD — historical public snapshots'];
+    const last=boardHistory[boardHistory.length-1],prev=boardHistory[boardHistory.length-2];
+    if(!last){lines.push('No parsed leaderboard yet. Open /leaderboard manually.');}
+    else{
+      lines.push('Last observed (UTC): '+last.at,'Saved snapshots: '+boardHistory.length+'/'+BOARD_LIMIT);
+      for(const rank of [1,3,5,10]){
+        const n=last.scores[rank-1],d=prev?n-prev.scores[rank-1]:null;
+        lines.push('#'+rank+': '+n+' hits'+(d===null?'':' | change '+(d>=0?'+':'')+d));
+      }
+      if(prev){
+        const seconds=(Date.parse(last.at)-Date.parse(prev.at))/1000;
+        lines.push('Between latest two snapshots: '+Math.max(0,seconds).toFixed(1)+'s.');
+      }
+      lines.push('Position scores, not individual player trajectories.');
+      if(boardPersonal&&boardPersonal.id===last.id)lines.push('Your rank in this snapshot: #'+boardPersonal.rank+' ('+boardPersonal.hits+' hits)');
+      lines.push(boardStorageFailed?'Leaderboard storage error; latest data is session-only.':storageAvailable?'Aggregate history saved locally.':'Aggregate history is session-only.');
+    }
+    if(boardDiagnostic)lines.push('Unrecognized leaderboard format; see leaderboard_parse_diagnostic in logs.');
+    return lines;
+  }
   function observe(event,m){
     if(!m||m.channel_id!==channel||m.author?.id!==bot)return;
     const command=m.interaction_metadata?.name??m.interaction?.name;
     const user=m.interaction_metadata?.user?.id??m.interaction?.user?.id;
     const interaction=m.interaction_metadata?.id??m.interaction?.id;
     const ephemeral=typeof m.flags==='number'&&(m.flags&64)!==0;
+    if(command==='leaderboard'){try{boardObserve(m,user,event);}catch(_){log('leaderboard_parse_diagnostic',{event,reason:'invalid payload'});}return;}
     if(!['stats','upgrade','collect','throw'].includes(command)||typeof user!=='string')return;
     if(self===null){if(command!=='stats'||!ephemeral||!stats(m))return;self=user;}
     if(user!==self)return;
@@ -344,7 +443,7 @@
 
   // Native, local snapshot viewer. Never invokes a Discord command.
   let viewerOpen=false;
-  function panelText(){
+  function personalPanelText(){
     if(!state){
       if(saved){const s=saved.state, c=saved.review;const rows=['SAVED HISTORY — not current, account not verified',`Saved at: ${saved.savedAt}`,`Coins: ${s.coins}`,`Snowballs: ${s.snowballs}/${s.capacity}`,`Hits: ${s.hits} | Misses: ${s.misses}`];
         if(validReview(c,s)&&c.hits+c.misses>0){const v=retrospective(c);if(v)rows.push('', 'Historical observation segment (not resumed)',`Throws: ${v.n} | Hits: ${c.hits} | Misses: ${c.misses}`,`Observed: ${(v.observed*100).toFixed(1)}% | Listed: ${c.chance}%`);}
@@ -367,6 +466,7 @@
     rows.push('', storageFailed?'Local storage error — snapshot not saved.':storageAvailable?'Last valid statistics saved locally.':'Local storage unavailable; session only.','Local snapshot at opening. Reopen to see newer observations.');
     return rows.join('\n');
   }
+  function panelText(){return personalPanelText()+ '\n'+boardText().join('\n');}
   async function showPanel(){
     if(viewerOpen)return;
     viewerOpen=true;
