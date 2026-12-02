@@ -722,7 +722,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             println!("Validated shop quote received.");
         }
     }
-    let deadline=Instant::now()+Duration::from_secs(180);
+    let deadline=Instant::now()+if cycle_steps.is_some(){crate::cycle::MAX_DURATION}else{Duration::from_secs(180)};
     let total=cycle_steps.unwrap_or(commands.len());
     let mut scheduler=if cycle_steps.is_some(){
         let (cooldown,batch)=baseline.snapshot.timing.ok_or("cycle requires timing from the v3 plugin and fresh /stats")?;
@@ -892,7 +892,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             "--clipboard-template" => use_template=true,
             "--cycle-steps" => {
                 let n:usize=args.next().ok_or("missing cycle step limit")?.parse()?;
-                if !(1..=crate::cycle::MAX_STEPS).contains(&n)||cycle_steps.is_some(){return Err("cycle steps must be 1..=16".into());}
+                if !(1..=crate::cycle::MAX_STEPS).contains(&n)||cycle_steps.is_some(){return Err(format!("cycle steps must be 1..={}",crate::cycle::MAX_STEPS).into());}
                 cycle_steps=Some(n);
             },
             "--self-display" => own=args.next().ok_or("missing own display label")?,
@@ -917,7 +917,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
             "--help" | "-h" => {
                 println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--inspect-member-metadata] [--focus-test|--prepare throw|collect --test-composer LABEL] [--send-once]");
-                println!("Explicit test plan: --run-plan collect,throw --allow-submit (--capture-composer | --test-composer LABEL) --self-display OWN --target-display TARGET [--confirm-target | --clipboard-template] [--gap-seconds 1..60] [--cycle-steps 1..16] [--auto-setup (requires exact test composer label)]");
+                println!("Explicit test plan: --run-plan collect,throw --allow-submit (--capture-composer | --test-composer LABEL) --self-display OWN --target-display TARGET [--confirm-target | --clipboard-template] [--gap-seconds 1..60] [--cycle-steps 1..64] [--auto-setup (requires exact test composer label)]");
                 return Ok(());
             }
             _ => return Err(format!("unknown argument: {arg}").into()),

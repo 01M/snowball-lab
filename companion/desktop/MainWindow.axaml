@@ -78,7 +78,7 @@
         <TextBlock Classes="section" Text="Session configuration"/>
         <TextBlock Classes="muted" Text="Mode"/><ComboBox ItemsSource="{Binding Modes}" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
         <StackPanel IsVisible="{Binding IsTest}" Spacing="10">
-         <StackPanel IsVisible="{Binding IsCycle}" Spacing="5"><TextBlock Classes="muted" Text="Step limit (1–16)"/><TextBox Text="{Binding Steps}" MaxLength="3"/></StackPanel>
+         <StackPanel IsVisible="{Binding IsCycle}" Spacing="5"><TextBlock Classes="muted" Text="Step limit (1–64; max 10 min)"/><TextBox Text="{Binding Steps}" MaxLength="3"/></StackPanel>
          <StackPanel IsVisible="{Binding IsPlan}" Spacing="5"><TextBlock Classes="muted" Text="Actions (1–8)"/><TextBox Text="{Binding Actions}" MaxLength="128"/><TextBlock Classes="muted" Text="Gap in seconds"/><TextBox Text="{Binding Gap}" MaxLength="3"/></StackPanel>
          <TextBlock Classes="muted" Text="Exact test composer label"/><TextBox Text="{Binding Composer}" MaxLength="256" PlaceholderText="Написать #test-channel"/>
          <TextBlock Classes="caption" Text="Use the exact accessible label of your authorized test channel. A label is not a channel ID." TextWrapping="Wrap"/>
@@ -87,7 +87,7 @@
          <TextBlock Classes="muted" Text="Throw template"/><ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding SelectedTemplate, Mode=TwoWay}" PlaceholderText="Choose imported template" HorizontalAlignment="Stretch"/>
          <TextBlock Classes="caption" Text="{Binding TemplateStatus}" TextWrapping="Wrap"/>
          <CheckBox IsChecked="{Binding Consent, Mode=TwoWay}"><TextBlock Text="Authorized test; participant approved." TextWrapping="Wrap"/></CheckBox>
-         <TextBlock Classes="caption" Text="Consent is cleared when parameters change or the session ends." TextWrapping="Wrap"/>
+         <TextBlock Classes="caption" Text="Starting a template test may replace unsupported clipboard contents without a backup. Consent is cleared when parameters change or the session ends." TextWrapping="Wrap"/>
         </StackPanel>
         <Button Content="Save settings" Click="SaveSettings" HorizontalAlignment="Left"/>
        </StackPanel>

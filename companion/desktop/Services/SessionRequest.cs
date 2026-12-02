@@ -6,6 +6,7 @@ namespace Snowball.Desktop.Services;
 // network command, or unattended/repeating launch is accepted here.
 internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Template, int ExpectedSteps = 0)
 {
+    internal const int MaxCycleSteps = 64;
     internal static SessionRequest Diagnostic => new(["--bridge"], null);
     internal static SessionRequest Create(int mode, string actions, string steps, string own, string target,
         string gap, ThrowTemplate? template, bool consent, string composer = "")
@@ -18,8 +19,8 @@ internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Templat
         int count = 0, seconds = 5;
         if (cycle)
         {
-            if (!int.TryParse(steps, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count is < 1 or > 16 || template is null)
-                throw new InvalidDataException("Cycle requires a selected template and a 1–16 step limit.");
+            if (!int.TryParse(steps, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count is < 1 or > MaxCycleSteps || template is null)
+                throw new InvalidDataException($"Cycle requires a selected template and a 1–{MaxCycleSteps} step limit.");
             actions = "throw";
         }
         else if (!int.TryParse(gap, NumberStyles.None, CultureInfo.InvariantCulture, out seconds) || seconds is < 1 or > 60)

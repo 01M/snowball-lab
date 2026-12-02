@@ -308,6 +308,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (request.Template is { } template)
             {
                 lease = TemplateClipboard.Lease.Stage(template);
+                if (lease.OriginalCannotBeRestored)
+                    Report("Unsupported original clipboard contents replaced by saved template; no backup available.");
                 Report("Template staged. Do not copy other content during the session.");
             }
             Report(IsTest ? "Start plugin stream, close its panel, then focus the authorized empty composer. Setup queries run once."

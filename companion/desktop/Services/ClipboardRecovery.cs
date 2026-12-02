@@ -1,6 +1,6 @@
 namespace Snowball.Desktop.Services;
 
-internal enum RestoreResult { Restored, Changed, Busy, Failed }
+internal enum RestoreResult { Restored, Changed, Busy, Failed, NotBackedUp }
 
 internal static class ClipboardRecovery
 {
@@ -23,6 +23,7 @@ internal static class ClipboardRecovery
         RestoreResult.Restored => "Previous clipboard restored.",
         RestoreResult.Changed => "Clipboard changed; current contents preserved.",
         RestoreResult.Busy => "Clipboard was busy; previous contents could not be restored.",
+        RestoreResult.NotBackedUp => "Original clipboard format was not backed up; no restoration write attempted.",
         _ => "Clipboard could not be restored safely; no further writes attempted."
     };
 }

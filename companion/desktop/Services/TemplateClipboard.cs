@@ -39,26 +39,44 @@ internal static class TemplateClipboard
         return ThrowTemplate.Parse(text, Bytes(data.GetData(HashFormat, false)), Bytes(data.GetData(MetaFormat, false)));
     }
     internal static void CopyKey(string key) => Forms.Clipboard.SetText(key);
-    private sealed record Backup(string? Text, ThrowTemplate? Template, bool Empty, uint Sequence);
-    private static Backup Capture()
+    internal sealed record Backup(string? Text, ThrowTemplate? Template, bool Empty, uint Sequence,
+        bool CannotRestore = false);
+    // Inspect an in-memory data object without writing the system clipboard.
+    internal static Backup DescribeBackup(Forms.IDataObject? data, uint seq)
     {
-        var seq = Sequence;
-        var data = Forms.Clipboard.GetDataObject();
         var formats = data?.GetFormats(false) ?? Array.Empty<string>();
-        if (seq == 0 || Sequence != seq) throw new InvalidDataException("Clipboard changed.");
         if (formats.Length == 0) return new(null, null, true, seq);
         if (formats.Any(f => !Supported.Contains(f)))
-            throw new InvalidDataException("Clipboard contains unsupported data. Copy plain text before starting.");
-        if (formats.Contains(HashFormat) || formats.Contains(MetaFormat))
+            return new(null, null, false, seq, true);
+        try
         {
-            var template = Read(data!);
-            if (Sequence != seq) throw new InvalidDataException("Clipboard changed.");
-            return new(null, template, false, seq);
+            if (formats.Contains(HashFormat) || formats.Contains(MetaFormat))
+                return new(null, Read(data!), false, seq);
+            var text = data!.GetData("UnicodeText", true) as string;
+            return text is null ? new(null, null, false, seq, true) : new(text, null, false, seq);
         }
-        var text = data!.GetData("UnicodeText", true) as string ??
-            throw new InvalidDataException("Clipboard is not plain text.");
-        if (Sequence != seq) throw new InvalidDataException("Clipboard changed.");
-        return new(text, null, false, seq);
+        catch (InvalidDataException) { return new(null, null, false, seq, true); }
+        catch (FormatException) { return new(null, null, false, seq, true); }
+        catch (System.Text.DecoderFallbackException) { return new(null, null, false, seq, true); }
+    }
+    private static Backup Capture()
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                var seq = Sequence;
+                if (seq == 0) throw new InvalidDataException("Clipboard sequence unavailable.");
+                var backup = DescribeBackup(Forms.Clipboard.GetDataObject(), seq);
+                if (Sequence != seq) throw new InvalidDataException("Clipboard changed during capture; retry Start.");
+                return backup;
+            }
+            catch (ExternalException) when (attempt < 2)
+            {
+                // Retry reading only; no clipboard write has occurred.
+                Thread.Sleep(100);
+            }
+        }
     }
     private static uint Write(ThrowTemplate template)
     {
@@ -77,6 +95,7 @@ internal static class TemplateClipboard
         private readonly ThrowTemplate staged;
         private readonly uint sequence;
         private bool restored;
+        internal bool OriginalCannotBeRestored => backup.CannotRestore;
         private Lease(Backup backup, ThrowTemplate staged, uint sequence)
             => (this.backup, this.staged, this.sequence) = (backup, staged, sequence);
 
@@ -84,6 +103,7 @@ internal static class TemplateClipboard
         // retried. Once a write has been attempted, its outcome can be unknown.
         private RestoreResult TryRestore()
         {
+            if (backup.CannotRestore) return RestoreResult.NotBackedUp;
             try
             {
                 if (sequence == 0 || Sequence != sequence ||

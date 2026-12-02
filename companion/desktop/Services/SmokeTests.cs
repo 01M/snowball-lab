@@ -38,7 +38,7 @@ internal static class SmokeTests
             if (Encoding.UTF8.GetString(File.ReadAllBytes(settingsPath)).Contains(template.Text)) return 7;
             var diagnostic = SessionRequest.Create(0, "", "", "", "", "", null, false);
             if (!diagnostic.Arguments.SequenceEqual(new[] { "--bridge" })) return 8;
-            try { SessionRequest.Create(2, "", "17", "Self", "Example", "", template, true, "Write to #fixture"); return 9; }
+            try { SessionRequest.Create(2, "", "65", "Self", "Example", "", template, true, "Write to #fixture"); return 9; }
             catch (InvalidDataException) { }
             try { SessionRequest.Create(2, "", "8", "Self", "Example", "", template, false, "Write to #fixture"); return 10; }
             catch (InvalidDataException) { }
@@ -238,6 +238,21 @@ internal static class SmokeTests
             if (!File.Exists(Path.Combine(dir, "reports", "last-error.json"))) return 57;
             reports.Write(summary);
             if (!File.ReadAllText(Path.Combine(dir, "reports", "last-error.json")).Contains("worker_exit")) return 58;
+            var extended = SessionRequest.Create(2, "", "64", "Self", "Example", "", template, true, "Write to #fixture");
+            if (extended.ExpectedSteps != SessionRequest.MaxCycleSteps || extended.ExpectedSteps != 64) return 62;
+            var unsupported = new System.Windows.Forms.DataObject();
+            unsupported.SetData("SnowballLab.Test.Unsupported", false, new byte[] { 1, 2, 3 });
+            if (!TemplateClipboard.DescribeBackup(unsupported, 1).CannotRestore) return 63;
+            var plain = new System.Windows.Forms.DataObject();
+            plain.SetData("UnicodeText", false, "plain fixture");
+            var plainBackup = TemplateClipboard.DescribeBackup(plain, 1);
+            if (plainBackup.CannotRestore || plainBackup.Text != "plain fixture") return 64;
+            if (!TemplateClipboard.DescribeBackup(null, 1).Empty) return 65;
+            var broken = new System.Windows.Forms.DataObject();
+            broken.SetData("UnicodeText", false, "invalid draft");
+            broken.SetData("GPUI internal text hash", false, new byte[8]);
+            if (!TemplateClipboard.DescribeBackup(broken, 1).CannotRestore) return 66;
+            if (ClipboardRecovery.Message(RestoreResult.NotBackedUp).Contains("restored.")) return 67;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

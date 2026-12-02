@@ -178,3 +178,19 @@ The five-second readiness timeout also covers an empty pasted draft.
 The existing read-only worker mode (--inspect-arguments --show-draft)
 can inspect a manually prepared, unsent draft and its accessible list
 labels before any rebuild; do not include input/submit flags.
+
+### Saved clipboard template and extended bounded tests
+Starting an explicitly authorized template test stages the selected
+saved template even if the existing clipboard contains an unsupported
+format. The original unsupported payload is replaced without backup;
+the UI warns of this before consent and logs that restoration is
+unavailable. Plain text, empty clipboard and valid copied templates
+retain existing recovery behavior. Clipboard reads retry at most twice
+on a transient access error; changed sequence or write failure still
+stops startup. No clipboard write is attempted at cleanup when backup
+was unavailable. Import validation is unchanged.
+The Avalonia cycle accepts 1–64 confirmed actions, with a ten-minute
+gameplay deadline; explicit plans and the thirty-minute bridge
+deadline are unchanged. Existing cooldown, focus, observation,
+authorization and Stop guards still apply. Legacy launcher limits
+remain unchanged. No unattended restart.

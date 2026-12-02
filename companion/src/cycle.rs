@@ -2,7 +2,8 @@
 //! No jitter, no network requests, no retries.
 use crate::model::Command;
 use std::time::{Duration,Instant};
-pub const MAX_STEPS:usize=16;
+pub const MAX_STEPS:usize=64;
+pub const MAX_DURATION:Duration=Duration::from_secs(600);
 pub const THROW_INTERVAL:Duration=Duration::from_secs(4);
 pub struct Scheduler{
     cooldown:Duration, batch:u32, next_collect:Instant,next_throw:Instant,
