@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.5 — Leaderboard categories and time windows
+
+- Separate Hits, Coins and Pelted by embed title and score unit; separate public and account-scoped personal histories. Existing Hits archive is read as fallback and kept untouched; new public keys are independent.
+- Replace adjacent snapshot change and three-snapshot trend with 15m/1h/6h/24h/All windows (default 1h), actual elapsed time, coverage labels and signed position deltas. Retain up to 2048 samples per category, thinning dense interior observations at capacity while preserving endpoints.
+- Four additional host-independent tests for categories, time windows, clock rollback and retention. Live raw Coins/Pelted embeds and rendering remain to be verified. No new permissions or outgoing requests.
+
 ## 2.1.0-dev.4 — Event journal
 
 - Save up to 128 validated incoming observations per account, including stats, collection, hit/miss, cooldown responses and empty inventory responses.

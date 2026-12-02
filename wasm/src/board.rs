@@ -1,7 +1,7 @@
 //! Public position totals; no player identifiers persisted.
-pub const LIMIT:usize=256;
+pub const LIMIT:usize=2048;
 const WIDTH:usize=12;
-const MAX_BYTES:usize=100_000;
+const MAX_BYTES:usize=400_000;
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Snapshot{pub id:u64,pub time:u64,pub scores:[u32;10]}
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -12,15 +12,49 @@ pub struct Board{pub rows:Vec<Snapshot>}
 pub enum Change{Added,Replaced,Duplicate,Old,Invalid}
 fn num(s:&str)->Option<u32>{let s=s.trim();if s.is_empty()||!s.bytes().all(|b|b.is_ascii_digit()){return None;}s.parse().ok()}
 fn clean(s:&str)->String{s.replace("**","").replace(['\u{fe0e}','\u{fe0f}'],"")}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Metric{Hits,Coins,Pelted}
+impl Metric{
+    pub const ALL:[Self;3]=[Self::Hits,Self::Coins,Self::Pelted];
+    pub fn index(self)->usize{match self{Self::Hits=>0,Self::Coins=>1,Self::Pelted=>2}}
+    pub fn label(self)->&'static str{match self{Self::Hits=>"Hits",Self::Coins=>"Coins",Self::Pelted=>"Pelted"}}
+    pub fn title(self)->&'static str{match self{Self::Hits=>"Top Snipers",Self::Coins=>"Richest Snowballers",Self::Pelted=>"Most Pelted"}}
+    pub fn unit(self)->&'static str{match self{Self::Hits=>"hits",Self::Coins=>"coins",Self::Pelted=>"times hit"}}
+    pub fn key(self)->&'static str{match self{Self::Hits=>"snowball-board-hits-v2",Self::Coins=>"snowball-board-coins-v2",Self::Pelted=>"snowball-board-pelted-v2"}}
+    pub fn from_title(title:&str)->Option<Self>{
+        let s=clean(title);let s=s.trim();
+        Self::ALL.into_iter().find(|m|s==m.title()||match m{
+            Self::Hits=>s.strip_prefix('🎯').is_some_and(|t|t.trim()==m.title()),
+            Self::Coins=>s.strip_prefix('🪙').is_some_and(|t|t.trim()==m.title()),
+            Self::Pelted=>s.strip_prefix('☃').is_some_and(|t|t.trim()==m.title()),
+        })
+    }
+    fn value(self,s:&str)->Option<u32>{
+        let suffix=match self{Self::Hits=>[" hits"," hit"],Self::Coins=>[" coins"," coin"],Self::Pelted=>[" times hit"," time hit"]};
+        num(s.strip_suffix(suffix[0]).or_else(||s.strip_suffix(suffix[1]))?)
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Window{M15,H1,H6,H24,All}
+impl Window{
+    pub const ALL:[Self;5]=[Self::M15,Self::H1,Self::H6,Self::H24,Self::All];
+    pub fn label(self)->&'static str{match self{Self::M15=>"15m",Self::H1=>"1h",Self::H6=>"6h",Self::H24=>"24h",Self::All=>"All"}}
+    pub fn millis(self)->Option<u64>{match self{Self::M15=>Some(900_000),Self::H1=>Some(3_600_000),Self::H6=>Some(21_600_000),Self::H24=>Some(86_400_000),Self::All=>None}}
+}
+// Legacy Personal.hits is a numeric score; new categories use separate archives.
 fn valid_scores(s:&[u32;10])->bool{s.windows(2).all(|w|w[0]>=w[1])}
-pub fn parse_personal(s:&str,scores:&[u32;10])->Option<Personal>{
+#[cfg(test)]
+fn parse_personal(s:&str,scores:&[u32;10])->Option<Personal>{parse_personal_for(Metric::Hits,s,scores)}
+pub fn parse_personal_for(metric:Metric,s:&str,scores:&[u32;10])->Option<Personal>{
     let s=clean(s);let (rank,hits)=s.trim().strip_prefix("Your rank:")?.trim().strip_prefix('#')?.split_once('(')?;
     let rank=num(rank)?;let hits=hits.trim().strip_suffix(')')?;
-    let hits=num(hits.strip_suffix(" hits").or_else(||hits.strip_suffix(" hit"))?)?;
+    let hits=metric.value(hits)?;
     if rank==0||(rank<=10&&scores[(rank-1) as usize]!=hits)||(rank>10&&hits>scores[9]){return None;}
     Some(Personal{rank,hits})
 }
-pub fn parse_scores(desc:&str)->Option<[u32;10]>{
+#[cfg(test)]
+fn parse_scores(desc:&str)->Option<[u32;10]>{parse_scores_for(Metric::Hits,desc)}
+pub fn parse_scores_for(metric:Metric,desc:&str)->Option<[u32;10]>{
     if desc.len()>8192{return None;}
     let s=clean(desc);let mut scores=[0;10];let mut count=0;
     for line in s.lines().map(str::trim).filter(|l|!l.is_empty()){
@@ -31,7 +65,7 @@ pub fn parse_scores(desc:&str)->Option<[u32;10]>{
         else {let (r,t)=line.split_once('.')?;(num(r)?,t)};
         if rank!=count as u32+1{return None;}
         let (_,v)=tail.rsplit_once('·')?;
-        let v=v.trim();let n=num(v.strip_suffix(" hits").or_else(||v.strip_suffix(" hit"))?)?;
+        let v=v.trim();let n=metric.value(v)?;
         // Only accept the known mention-shaped row; do not retain its identifier.
         let who=tail.rsplit_once('·')?.0.trim().strip_prefix("<@")?.strip_suffix('>')?;
         let who=who.strip_prefix('!').unwrap_or(who);
@@ -51,7 +85,13 @@ impl Board{
                 s.time=last.time;*last=s;return Change::Replaced;
             }
         }
-        if self.rows.len()==LIMIT{self.rows.remove(0);}
+        if self.rows.len()==LIMIT{
+            // Preserve the first and latest observations; thin the densest interior area.
+            // No synthetic samples, and no loss due merely to a burst of recent requests.
+            let i=(1..self.rows.len()-1).min_by_key(|&i|
+                self.rows[i+1].time.saturating_sub(self.rows[i-1].time)).unwrap_or(1);
+            self.rows.remove(i);
+        }
         self.rows.push(s);Change::Added
     }
     pub fn encode(&self)->String{
@@ -98,18 +138,59 @@ pub fn inventory_fill(value:u32,max:u32,slots:u32,i:u32)->u32{
     let base=u64::from(i)*u64::from(max)*1000;
     (total.saturating_sub(base)/u64::from(max)).min(1000) as u32
 }
+/// Use actual receipt times. Ignore earlier segments after a backward clock jump.
+pub fn window_rows(rows:&[Snapshot],window:Window)->&[Snapshot]{
+    let Some(last)=rows.last() else{return rows;};
+    let start=rows.windows(2).rposition(|w|w[1].time<w[0].time).map_or(0,|i|i+1);
+    let rows=&rows[start..];
+    let Some(ms)=window.millis() else{return rows;};
+    let cutoff=last.time.saturating_sub(ms);
+    // Last observed baseline at or before cutoff, or earliest available observation.
+    let first=rows.iter().rposition(|s|s.time<=cutoff).unwrap_or(0);
+    &rows[first..]
+}
+pub fn span_text(ms:u64)->String{
+    let sec=ms/1000;
+    if sec>=3600{format!("{}h {}m",sec/3600,(sec%3600)/60)}
+    else if sec>=60{format!("{}m {}s",sec/60,sec%60)}
+    else{format!("{sec}s")}
+}
 pub fn trend_range(rows:&[Snapshot],ranks:&[usize])->(i64,i64){
     let (mut lo,mut hi)=(0,0);
     if let Some(first)=rows.first(){for r in rows{for &i in ranks{let d=i64::from(r.scores[i])-i64::from(first.scores[i]);lo=lo.min(d);hi=hi.max(d);}}}
     if lo==hi{hi=1;}
     (lo,hi)
 }
-pub fn trend_points(values:[u32;3],lo:i64,hi:i64)->[u32;7]{
+/// Six 24-unit tiles, real time along X. Pixel-level thinning bounds SVG size.
+pub fn trend_coords(rows:&[Snapshot],rank:usize,lo:i64,hi:i64)->Vec<(u32,u32)>{
+    let (Some(first),Some(last))=(rows.first(),rows.last()) else{return vec![];};
+    let duration=last.time.saturating_sub(first.time);
+    if duration==0{return vec![];}
     let span=(hi-lo).max(1);
-    let y=values.map(|v|{let d=(i64::from(v)-i64::from(values[0])).clamp(lo,hi);(21-((d-lo)*18+span/2)/span) as u32});
-    let mut p=[0;7];
-    for i in 0..=6{let j=(i/3).min(1);let k=(i-j*3) as u32;p[i]=(y[j]*(3-k)+y[j+1]*k+1)/3;}
-    p
+    let mut points:Vec<(u32,u32)>=Vec::new();
+    for r in rows{
+        let x=((u128::from(r.time.saturating_sub(first.time))*144)/u128::from(duration)).min(144) as u32;
+        let d=(i64::from(r.scores[rank])-i64::from(first.scores[rank])).clamp(lo,hi);
+        let y=(21-((d-lo)*18+span/2)/span) as u32;
+        if points.last().is_some_and(|p|p.0==x) && x!=0{
+            *points.last_mut().unwrap()=(x,y);
+        }else if points.last().is_none_or(|p|p.0!=x){points.push((x,y));}
+    }
+    points
+}
+/// Clip connecting lines to one tile. Interpolation is drawing only, never a stored score.
+pub fn tile_path(points:&[(u32,u32)],tile:u32)->String{
+    let left=tile*24;let right=left+24;
+    let mut path=String::new();
+    for w in points.windows(2){
+        let ((x0,y0),(x1,y1))=(w[0],w[1]);
+        if x1<=x0||x1<left||x0>right{continue;}
+        let a=x0.max(left);let b=x1.min(right);
+        if a>=b{continue;}
+        let y=|x:u32|f64::from(y0)+(f64::from(y1)-f64::from(y0))*f64::from(x-x0)/f64::from(x1-x0);
+        path.push_str(&format!("M{} {:.2} L{} {:.2} ",a-left,y(a),b-left,y(b)));
+    }
+    path
 }
 #[cfg(test)]
 mod tests{
@@ -120,10 +201,55 @@ mod tests{
     #[test]fn invalid_rows(){for s in [RAW.replace("**4.**","**5.**"),RAW.replace("**770**","**900**"),RAW.replace("<@10>","unknown"),RAW.replace(" · "," "),format!("{RAW}\nextra")]{assert!(parse_scores(&s).is_none());}assert!(parse_scores(RAW.lines().next().unwrap()).is_none());}
     #[test]fn invalid_personal(){let s=parse_scores(RAW).unwrap();for v in ["Your rank: #0 (1 hits)","Your rank: #1 (1 hits)","Your rank: #63 (800 hits)","unknown"]{assert!(parse_personal(v,&s).is_none());}}
     #[test]fn dedup_update_old(){let mut b=Board::default();assert_eq!(b.push(snap(1)),Change::Added);assert_eq!(b.push(snap(1)),Change::Duplicate);let mut s=snap(1);s.scores[0]+=1;s.time+=100;assert_eq!(b.push(s),Change::Replaced);assert_eq!(b.rows[0].time,snap(1).time);assert_eq!(b.push(snap(2)),Change::Added);assert_eq!(b.push(snap(1)),Change::Old);assert_eq!(b.rows.len(),2);}
-    #[test]fn bounded_roundtrip(){let mut b=Board::default();for id in 1..=300{assert_eq!(b.push(snap(id)),Change::Added);}assert_eq!(b.rows.len(),256);assert_eq!(b.rows[0].id,45);assert_eq!(Board::decode(&b.encode()),Some(b));}
+    #[test]fn bounded_roundtrip(){let mut b=Board::default();for id in 1..=(LIMIT as u64+44){assert_eq!(b.push(snap(id)),Change::Added);}assert_eq!(b.rows.len(),LIMIT);assert_eq!(b.rows[0].id,1);assert_eq!(b.rows.last().unwrap().id,LIMIT as u64+44);assert_eq!(Board::decode(&b.encode()),Some(b));}
     #[test]fn bad_archive(){let mut b=Board::default();b.push(snap(1));assert!(Board::decode(&b.encode().replace(",4395,",",4396,")).is_none());assert!(Board::decode(&b.encode().replacen("[1,","[2,",1)).is_none());assert!(Board::decode(&" ".repeat(MAX_BYTES+1)).is_none());}
     #[test]fn time(){assert_eq!(utc(0),"1970-01-01 00:00:00 UTC");assert_eq!(utc(951782400000),"2000-02-29 00:00:00 UTC");assert_eq!(utc(1796184404584),"2026-12-02 04:06:44 UTC");}
     #[test]fn inventory(){assert_eq!(inventory_fill(19,20,10,9),500);assert_eq!(inventory_fill(20,20,10,9),1000);assert_eq!(inventory_fill(0,20,10,0),0);assert_eq!(inventory_fill(1,8,8,0),1000);assert_eq!(inventory_fill(1,8,8,1),0);}
-    #[test]fn trend_negative(){let p=trend_points([100,110,90],-10,10);assert!(p[3]<p[0]&&p[6]>p[0]);assert_eq!(trend_points([100,100,100],0,1),[21;7]);}
+    #[test]fn trend_negative(){
+        let mut a=snap(1);let mut b=snap(2);let mut c=snap(3);
+        a.time=100;b.time=200;c.time=500;a.scores[0]=100;b.scores[0]=110;c.scores[0]=90;
+        let p=trend_coords(&[a,b,c],0,-10,10);
+        assert_eq!(p.iter().map(|p|p.0).collect::<Vec<_>>(),vec![0,36,144]);
+        assert!(p[1].1<p[0].1&&p[2].1>p[0].1);
+        assert!(!tile_path(&p,0).is_empty());assert!(!tile_path(&p,5).is_empty());
+    }
+    #[test]fn categories_and_units(){
+        let coins=RAW.replace(" hits"," coins");
+        let pelted=RAW.replace(" hits"," times hit");
+        assert_eq!(Metric::from_title("🪙 Richest Snowballers"),Some(Metric::Coins));
+        assert_eq!(Metric::from_title("☃️ Most Pelted"),Some(Metric::Pelted));
+        assert_eq!(Metric::from_title("🎯 Top Snipers"),Some(Metric::Hits));
+        assert_eq!(Metric::from_title("Unknown Top Snipers"),None);
+        assert!(parse_scores_for(Metric::Hits,&coins).is_none());
+        let c=parse_scores_for(Metric::Coins,&coins).unwrap();
+        let p=parse_scores_for(Metric::Pelted,&pelted).unwrap();
+        assert_eq!(c,p);
+        assert_eq!(parse_personal_for(Metric::Coins,"Your rank: #29 (351 coins)",&c),Some(Personal{rank:29,hits:351}));
+        assert_eq!(parse_personal_for(Metric::Pelted,"Your rank: #1316 (2 times hit)",&p),Some(Personal{rank:1316,hits:2}));
+        assert!(parse_personal_for(Metric::Hits,"Your rank: #29 (351 coins)",&c).is_none());
+    }
+    #[test]fn windows_ignore_dense_recent_burst(){
+        let mut rows:Vec<_>=(0..100).map(|i|{let mut s=snap(i+1);s.time=1_000+60_000*i;s}).collect();
+        let last=rows.last().unwrap().time;
+        for i in 1..=40{let mut s=snap(100+i);s.time=last+i*100;rows.push(s);}
+        let w=window_rows(&rows,Window::H1);
+        assert!(w.last().unwrap().time-w[0].time>=3_600_000);
+        assert!(w.last().unwrap().time-w[0].time<3_660_000);
+        assert_eq!(window_rows(&rows,Window::H24).len(),rows.len());
+        assert_eq!(window_rows(&rows,Window::All).len(),rows.len());
+    }
+    #[test]fn backward_clock_starts_new_segment(){
+        let mut a=snap(1);let mut b=snap(2);let mut c=snap(3);
+        a.time=500;b.time=100;c.time=200;
+        let rows=[a,b,c];assert_eq!(window_rows(&rows,Window::All),&rows[1..]);
+        assert!(trend_coords(&rows[1..2],0,0,1).is_empty());
+    }
+    #[test]fn retention_keeps_old_baseline(){
+        let mut b=Board::default();for id in 1..=LIMIT as u64+100{
+            let mut s=snap(id);s.time=if id<100{1+id*600_000}else{60_000_000+id};b.push(s);
+        }
+        assert_eq!(b.rows.len(),LIMIT);assert_eq!(b.rows[0].id,1);
+        assert!(b.rows.iter().any(|s|s.id==50));assert_eq!(Board::decode(&b.encode()),Some(b));
+    }
     #[test]fn trend_common_scale(){let mut a=snap(1);let mut b=snap(2);a.scores[0]=4500;b.scores[0]=4400;b.scores[2]+=50;assert_eq!(trend_range(&[a,b],&[0,2]),(-100,50));}
 }

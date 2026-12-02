@@ -50,3 +50,7 @@ Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40
 Throw intervals of 5/10/15 seconds in v2.0.0 are hypothetical scenarios, not measured cooldowns. The 2.1 development version retains these defaults but allows each hypothetical interval to be adjusted from 3 to 60 seconds. Both offline tables share the same timing settings. The observed three-second throw cooldown and observed separation of collect/throw cooldowns are distinct from the assumed two-second interaction gap. Channel slow mode interaction and network delay remain unknown. The simulation assumes independent hit outcomes, uses a one-hour horizon, and evaluates each currently observed offer at most once. It does not establish future prices or guaranteed outcomes.
 
 Small samples cannot establish whether the listed hit chance is accurate; session review uses a Wilson interval to show uncertainty.
+
+### Additional leaderboard categories (observed rendered output, 2026-12-02)
+
+`/leaderboard by:Most hits` → Top Snipers (hits); `by:Most coins` → Richest Snowballers (coins); `by:Most pelted` → Most Pelted (times hit). Observed personal outputs: #44 (102 hits), #29 (351 coins), #1316 (2 times hit). Raw JSON for the latter two categories has not been supplied; the parser assumes the existing mention-shaped embed rows with the observed title and unit. No timestamp inferred for these pasted snapshots; they are not imported as archived observations.
