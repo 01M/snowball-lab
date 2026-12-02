@@ -114,6 +114,8 @@ jobs:
           $errors = $null
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './companion/tests/local-uia-fixture.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './companion/tests/phoenix-draft-probe.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 
       - name: Run Companion regression and loopback tests
         shell: pwsh

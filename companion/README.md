@@ -334,3 +334,18 @@ the current local text, regardless of the previous SetValue result. No action
 is retried after a call; a changed state before a call leaves it untested.
 A passed fixture test only establishes behavior of standard WPF controls.
 CI parses the script; interactive execution must be verified locally.
+
+### Phoenix single unsent draft probe
+
+```powershell
+pwsh -NoProfile -STA -File .\companion\tests\phoenix-draft-probe.ps1 -ComposerLabel "EXACT TEST COMPOSER LABEL" -State background
+```
+
+This combines a composer pattern inventory with a single real ValuePattern
+write of a harmless plain-text marker. It binds the initially selected window,
+requires a unique matching empty composer and a stable requested window state,
+and independently reads ValuePattern and TextPattern. It reports the call
+result, exact readback and sampled foreground state. It never submits a
+message, uses SendInput, changes the clipboard, or invokes other controls.
+Clear the test draft manually if present. Foreground and minimized states can
+be tested separately. The existing active executor remains unchanged.
