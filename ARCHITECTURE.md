@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.33); dev.23 passed native tests, packing and principal live integration checks. Dev.24–33 validation is pending. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
+The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.34, experimental branch only; main remains dev.33); dev.23 passed native tests, packing and principal live integration checks. Dev.24–33 validation is pending. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -66,4 +66,8 @@ The UI rebuilds active content with lightweight tracker snapshots and shared imm
 
 The canonical build is [wasm/build.ps1](wasm/build.ps1), pinned to Sunbird 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20. It copies and verifies the entire src tree and refuses conflicting reused sources. Native tests compile from src/tests.rs. See [build instructions](wasm/README.md) and [release checklist](wasm/RELEASE_CHECKLIST.md).
 
-Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. The polished candidate has 138 expected tests and requires a new build and test run. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
+Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. The experimental candidate has 141 expected tests and requires a new build and test run. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
+
+## Experimental animation probe (not merged)
+
+`animation.rs` contains a finite synthetic interpolation and cancellation model. The isolated preview screen uses deferred host calls, sleeps once per step, then updates only changed retained nodes. Six steps at 35ms requested delay each, no idle loop; actual timing depends on host scheduling. Every node update redraws a page snapshot in the pinned host, so count updates and assess real latency before extending this to Overview. No gameplay, exports, preferences schema or permissions change. See wasm/ANIMATION.md.

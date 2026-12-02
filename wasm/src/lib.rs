@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.33.
+//! Snowball Bot observation; local archive 2.1.0-dev.34.
 mod core;
 mod archive;
 mod board;
@@ -8,6 +8,7 @@ mod journal;
 mod storage_codec;
 mod ui_state;
 mod locale;
+mod animation;
 use locale::Language;
 use crate::journal::Journal;
 use crate::history::{History,Rank,display_rank,clear_exact_live};
@@ -33,7 +34,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, AnimationPreview, AnimationStart, AnimationStop, AnimationFrame }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -71,6 +72,13 @@ struct Page {
     account_epoch: u64,
     view: ui_state::ViewState,
 }
+struct PreviewNodes{
+    counters:Node,
+    tiles:Vec<Node>,
+    shown:animation::Frame,
+    run:animation::Run,
+    account_epoch:u64,
+}
 thread_local! {
     static HEADER: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
     static QUICK_ENTRY: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
@@ -88,6 +96,8 @@ thread_local! {
     static SHORTCUT_STATUS: RefCell<&'static str> = const { RefCell::new("Off (not registered)") };
     static SHORTCUT_PRESSES: Cell<u32> = const { Cell::new(0) };
     static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
+    static ANIMATION_PREVIEW: RefCell<Option<PreviewNodes>> = const { RefCell::new(None) };
+    static ANIMATION_TICKET: Cell<u64> = const { Cell::new(0) };
     static LAST_SCREEN: Cell<ui_state::NavigationMemory<Hook>> = const { Cell::new(ui_state::NavigationMemory::new(Hook::Overview)) };
     static TRACKER: RefCell<Tracker> = RefCell::new(Tracker::default());
     static FRESHNESS: Cell<ui_state::Freshness> = Cell::new(ui_state::Freshness::default());
@@ -221,6 +231,7 @@ fn sync_account()->Option<u64>{
     ACCOUNT.with_borrow_mut(|old|{
         if *old==user{return;}
         let mut epoch=ACTION_EPOCH.get();epoch.account_changed();ACTION_EPOCH.set(epoch);
+        ANIMATION_PREVIEW.set(None);
         UPDATE_IGNORED.set(0);UPDATE_UNCERTAIN.set(0);UPDATE_ROUTED.set(0);
         OWNER_VERIFIED.set(0);OWNER_FOREIGN.set(0);OWNER_UNVERIFIED.set(0);RESTORED_SKIPPED.set(0);
         FRESHNESS.set(ui_state::Freshness::default());
@@ -236,7 +247,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.33: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.34: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -297,7 +308,7 @@ fn persist(me:u64,message:u64,time:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.33: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.34: storage error: {e:?}"));}
         }
     });
 }
@@ -459,7 +470,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.33: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.34: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -592,20 +603,23 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.33: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.34: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
+}
+fn inventory_component(value:u32,max:u32,slots:u32,i:u32)->Component{
+    let fill=inventory_fill(value,max,slots,i);
+    let svg=if fill==0{SEGMENT_EMPTY.to_owned()}else if fill==1000{SEGMENT_FULL.to_owned()}else{
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="8" width="{:.3}" height="8" fill="currentColor"/></svg>"#,18.0*f64::from(fill)/1000.0)
+    };
+    Component::Icon(Icon::Svg(svg))
 }
 fn inventory_bar(parent:&Node,value:u32,max:u32)->Result<(),String>{
     let slots=max.min(10);
     let r=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
     for i in 0..slots{
-        let fill=inventory_fill(value,max,slots,i);
-        let svg=if fill==0{SEGMENT_EMPTY.to_owned()}else if fill==1000{SEGMENT_FULL.to_owned()}else{
-            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="8" width="{:.3}" height="8" fill="currentColor"/></svg>"#,18.0*f64::from(fill)/1000.0)
-        };
-        r.insert(&node(Hook::Static,Component::Icon(Icon::Svg(svg)))?,None);
+        r.insert(&node(Hook::Static,inventory_component(value,max,slots,i))?,None);
     }
     parent.insert(&r,None);Ok(())
 }
@@ -1031,18 +1045,99 @@ fn copy_diagnostics()->Result<(),String>{
     let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
     let statuses=[SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
         boards[0],boards[1],boards[2],ranks[0],ranks[1]];
-    let data=report.render("2.1.0-dev.33",&sunbird_version(),statuses);
+    let data=report.render("2.1.0-dev.34",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
+const PREVIEW_SLOTS:u32=10;
+fn preview_counters(f:animation::Frame)->Component{
+    let value=lf!("Balance {} · Hits {} · Inventory {} / {}","Баланс {} · Попадания {} · Инвентарь {} / {}",f.coins,f.hits,f.balls,animation::CAPACITY);
+    Component::Text(Text{value,style:TextStyle::Heading,color:Some(ICE)})
+}
+fn animation_preview(root:&Node)->Result<(),String>{
+    text(root,"Animation preview (experimental)",TextStyle::Heading,Some(ICE))?;
+    text(root,"Synthetic demo only. No game data, commands or storage writes. Six steps; target 210 ms, actual host timing may differ.",TextStyle::Muted,None)?;
+    let counters=node(Hook::Static,preview_counters(animation::START))?;
+    root.insert(&counters,None);
+    let bar=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
+    let mut tiles=Vec::with_capacity(PREVIEW_SLOTS as usize);
+    for i in 0..PREVIEW_SLOTS{
+        let tile=node(Hook::Static,inventory_component(animation::START.balls,animation::CAPACITY,PREVIEW_SLOTS,i))?;
+        bar.insert(&tile,None);tiles.push(tile);
+    }
+    root.insert(&bar,None);
+    let controls=row()?;
+    controls.insert(&node(Hook::AnimationStart,button("Play / replay animation",false))?,None);
+    controls.insert(&node(Hook::AnimationStop,button("Stop / reset animation",false))?,None);
+    root.insert(&controls,None);
+    text(root,"Refresh, leaving this screen, closing the panel or an observed account change cancels the demo. No idle timer.",TextStyle::Muted,None)?;
+    ANIMATION_PREVIEW.set(Some(PreviewNodes{counters,tiles,shown:animation::START,run:animation::Run::default(),account_epoch:ACTION_EPOCH.get().account}));
+    Ok(())
+}
+fn preview_active()->bool{
+    PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::AnimationPreview&&p.view.body_valid()&&p.account_epoch==ACTION_EPOCH.get().account))
+}
+fn start_preview()->Result<(),String>{
+    if !preview_active(){return Ok(());}
+    // Reset the small synthetic screen; invalidates all previous callbacks.
+    update(Hook::AnimationPreview)?;
+    let ticket=ANIMATION_TICKET.get().wrapping_add(1);ANIMATION_TICKET.set(ticket);
+    let started=ANIMATION_PREVIEW.with_borrow_mut(|p|{
+        if let Some(p)=p.as_mut(){p.run.start(ticket);true}else{false}
+    });
+    if started{sunbird::plugin::host::defer(Hook::AnimationFrame.into(),ticket);}
+    Ok(())
+}
+fn preview_pending(ticket:u64)->bool{
+    preview_active()&&ANIMATION_PREVIEW.with_borrow(|p|p.as_ref().is_some_and(|p|p.account_epoch==ACTION_EPOCH.get().account&&p.run.accepts(ticket)))
+}
+async fn animation_frame(ticket:u64){
+    sync_account();
+    if !preview_pending(ticket){return;}
+    sunbird::plugin::host::sleep(animation::FRAME_MS).await;
+    // Do not hold a RefCell borrow or a node reference across await.
+    sync_account();
+    if !preview_pending(ticket){return;}
+    let result=ANIMATION_PREVIEW.with_borrow_mut(|slot|->Result<bool,String>{
+        let Some(p)=slot.as_mut()else{return Ok(false);};
+        let Some((next,done))=p.run.advance(ticket)else{return Ok(false);};
+        if next!=p.shown{
+            p.counters.update(&preview_counters(next)).map_err(|e|e.name().to_owned())?;
+        }
+        for (i,tile) in p.tiles.iter().enumerate(){
+            let i=i as u32;
+            let old=inventory_fill(p.shown.balls,animation::CAPACITY,PREVIEW_SLOTS,i);
+            let new=inventory_fill(next.balls,animation::CAPACITY,PREVIEW_SLOTS,i);
+            if old!=new{
+                tile.update(&inventory_component(next.balls,animation::CAPACITY,PREVIEW_SLOTS,i)).map_err(|e|e.name().to_owned())?;
+            }
+        }
+        p.shown=next;
+        Ok(!done)
+    });
+    match result{
+        Ok(true)=>sunbird::plugin::host::defer(Hook::AnimationFrame.into(),ticket),
+        Ok(false)=>{},
+        Err(e)=>{
+            ANIMATION_PREVIEW.with_borrow_mut(|p|{if let Some(p)=p.as_mut(){p.run.cancel();}});
+            UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
+            write(Level::Warn,&format!("Snowball Lab animation preview: {e}"));
+            notify("Animation preview failed; reset or leave the screen");
+        }
+    }
+}
 fn content(screen: Hook) -> Result<Node,String>{
     sync_account();
+    // Any redraw or screen switch invalidates old preview node handles.
+    ANIMATION_PREVIEW.set(None);
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,if russian(){"2.1.0-dev.33 · Наблюдение · Локальный архив"}else{"2.1.0-dev.33 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
+    text(&root,if russian(){"2.1.0-dev.34 · Наблюдение · Локальный архив"}else{"2.1.0-dev.34 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
     divider(&root)?;
+    if screen==Hook::AnimationPreview{animation_preview(&root)?;return Ok(root);}
     if screen==Hook::Diagnostics {
+        root.insert(&node(Hook::AnimationPreview,button("Animation preview (experimental)",false))?,None);
         root.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
         text(&root,"Clipboard only · aggregate counts and status labels; no account or message IDs, raw content or paths.",TextStyle::Muted,None)?;
         text(&root,"Runtime and archive",TextStyle::Heading,Some(ICE))?;
@@ -1249,6 +1344,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     Ok(root)
 }
 fn remember_screen(screen:Hook){
+    if screen==Hook::AnimationPreview{return;}
     let mut n=LAST_SCREEN.get();n.commit(screen);LAST_SCREEN.set(n);
 }
 fn show() -> Result<(), String> {show_at(None)}
@@ -1274,7 +1370,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let body = content(screen)?;
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.33", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.34", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1470,15 +1566,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.33",
-    version: "2.1.0-dev.33",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.34",
+    version: "2.1.0-dev.34",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.33".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.34".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1492,8 +1588,11 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.0-dev.33: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.34: gateway subscriptions active; run self /stats");
         Ok(())
+    }
+    async fn deferred(tag:Hook,id:u64){
+        if tag==Hook::AnimationFrame{animation_frame(id).await;}
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
         if matches!(tag,Hook::MessageCreate|Hook::MessageUpdate){observe(tag,payload);}
@@ -1520,7 +1619,10 @@ impl Plugin for Preview {
             (Hook::PreferencesReset,Event::Press)=>preferences_reset(),
             (Hook::LanguageEnglish,Event::Press)=>select_language(Language::English),
             (Hook::LanguageRussian,Event::Press)=>select_language(Language::Russian),
-            (Hook::Root, Event::Dismissed) => { PAGE.set(None); Ok(()) }
+            (Hook::Root, Event::Dismissed) => { ANIMATION_PREVIEW.set(None);PAGE.set(None); Ok(()) }
+            (Hook::AnimationPreview,Event::Press)=>if diagnostics_active(){update(Hook::AnimationPreview)}else{Ok(())},
+            (Hook::AnimationStart,Event::Press)=>start_preview(),
+            (Hook::AnimationStop,Event::Press)=>if preview_active(){update(Hook::AnimationPreview)}else{Ok(())},
             (Hook::Header, Event::Press) => refresh_or_open(true),
             (Hook::Overview | Hook::Leaderboard | Hook::Session | Hook::Economy | Hook::Diagnostics,
              Event::Press) => update(tag),
@@ -1591,7 +1693,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.33: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.34: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

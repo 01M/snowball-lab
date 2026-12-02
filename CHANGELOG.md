@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.34 — Experimental animation probe (branch only)
+
+- Add explicit synthetic animation preview under Diagnostics, with six bounded smoothstep frames and Stop / reset. No real gameplay counters are animated yet. Only changed text/icon nodes updated; host still reconstructs a page snapshot on node update.
+- Defer one frame at a time, validate ticket and account epoch before and after the requested sleep; cancel on redraw, panel dismissal, or observed account change. No idle timer, new grants, or persistent data changes.
+- Three native tests added (141 expected). Native build and real Phoenix timing/visual behavior are unverified. Main stays at dev.33.
+
 ## 2.1.0-dev.33 — Regression hardening (polish step 8)
 
 - Guard pending Quick Actions dialog across detected account transitions and Composer unmount/remount, including language changes. Track account epochs on rendered pages to catch observed A→B→A before redraw. Same-tag host events after redraw cannot be uniquely attributed.

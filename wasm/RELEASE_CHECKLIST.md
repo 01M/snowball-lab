@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.33: cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
+Status at dev.34 (experiment/ui-animation only; main remains dev.33): cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -89,3 +89,10 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [x] Russian localization source implemented in dev.31 (English/Russian selector; static/dynamic presentation, event labels, preferences schema 2 backward reads schema 1). Canonical parser/export/log tokens unchanged. Unknown strings fall back to English; real-client translation and layout coverage pending.
 - Large lib.rs module split was explicitly deferred to after stabilization to avoid unnecessary regressions. No broad refactor or automation-branch changes as part of this polish.
 
+
+## 6. Experimental animation gate (not merged)
+
+- [x] Source prototype with synthetic counters, finite six-step interpolation and ticket cancellation.
+- [ ] First build and validate main dev.33 independently. Do not mix its regression results with this branch.
+- [ ] Build dev.34 in a separate worktree and run 141 expected native tests. Verify preview displays actual intermediate frames in Phoenix, not just endpoint; record short screen capture, repeated play/reset and cancellation when leaving/closing the screen. Check UI responsiveness and errors, CPU/memory, and normal history restoration. No idle timer after completion/cancellation.
+- [ ] Decide whether to integrate into Overview only after real frame behavior and overhead are measured. No merge or release without explicit approval.

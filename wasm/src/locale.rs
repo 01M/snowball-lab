@@ -8,6 +8,12 @@ impl Language{
 pub fn text(language:Language,value:&str)->&str{
     if language==Language::English{return value;}
     match value{
+        "Animation preview (experimental)"=>"Предпросмотр анимаций (эксперимент)",
+        "Synthetic demo only. No game data, commands or storage writes. Six steps; target 210 ms, actual host timing may differ."=>"Только демонстрация. Без игровых данных, команд и записи в хранилище. Шесть шагов; цель 210 мс, фактическое время зависит от хоста.",
+        "Play / replay animation"=>"Запустить / повторить анимацию",
+        "Stop / reset animation"=>"Остановить / сбросить анимацию",
+        "Refresh, leaving this screen, closing the panel or an observed account change cancels the demo. No idle timer."=>"Обновление, выход с экрана, закрытие панели или обнаруженная смена аккаунта отменяют демонстрацию. В простое таймеров нет.",
+        "Animation preview failed; reset or leave the screen"=>"Ошибка анимации; сбросьте демонстрацию или покиньте экран",
         "Overview"=>"Обзор",
         "Leaderboard"=>"Рейтинг",
         "Session"=>"Сеанс",

@@ -7,3 +7,4 @@ mod journal;
 mod storage_codec;
 mod ui_state;
 mod locale;
+mod animation;

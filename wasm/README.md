@@ -1,10 +1,12 @@
+> Experimental branch only. Main remains dev.33. Build and validate dev.33 first; do not merge or publish this probe until actual Phoenix frame behavior and cost are verified. See [ANIMATION.md](ANIMATION.md).
+
 # Building Snowball Lab
 
 The recommended installation is the ready-made [stable WASM release](https://github.com/01M/snowball-lab/releases/tag/v2.0.0). This guide is for development and building from source.
 
 ## Development status
 
-**main: 2.1.0-dev.33** — pre-release polish, not a published release. Dev.25 adds separate accepted-state and stats receipt ages, account/segment accuracy labels, historical own-rank fallback and explicit missing-storage ambiguity. Dev.26 places top-level tabs outside a bounded scroll body, removes redundant Back to shop, and adds wide/compact tiled charts. Dev.27 paginates all retained journal, rank and segment history, newest first, ten rows per page. Export remains full-retained. Dev.28 remembers navigation within an account session, shows offer receipt timestamps, and adds a clipboard-only aggregate diagnostics report. Dev.29 shows the current segment's accepted-receipt span (not active play time) and separate marginal Wilson intervals for retained listed-chance groups. Dev.30 adds installation-wide Composer opt-out and selectable Ctrl+Alt+7/8/9 presets with separate persistent UI preferences; shortcut interception remains off after reload. Dev.31 adds selectable English/Russian presentation, saves language in the UI preference record (reads dev.30 schema 1, writes schema 2 on explicit change), and clarifies empty history/storage states. Canonical parsing, journal exports and diagnostics remain English. Translation/layout coverage in Phoenix is pending. Dev.32 reuses unchanged simulation scenarios, rejects out-of-tile line segments before floating-point clipping, fixes Refresh translation on language switch and adds a synthetic native performance harness. Dev.33 guards asynchronous Quick Actions and old-account UI state with in-memory epochs and invalidates exact personal rank evidence on routed malformed leaderboard rows. Native/WASM and live verification of these changes remain pending. Dev.23 (commit 2a18042) passed 103 native tests, clean WASM packing and the principal Windows/Phoenix integration and normal-restart checks. Dev.24 removes temporary journal cleanup after physical storage verification; its own build and smoke checks remain pending. See the release checklist for remaining negative scenarios and limitations. Stable v2.0.0 remains the recommended release.
+**experiment/ui-animation: 2.1.0-dev.34** — pre-release polish, not a published release. Dev.25 adds separate accepted-state and stats receipt ages, account/segment accuracy labels, historical own-rank fallback and explicit missing-storage ambiguity. Dev.26 places top-level tabs outside a bounded scroll body, removes redundant Back to shop, and adds wide/compact tiled charts. Dev.27 paginates all retained journal, rank and segment history, newest first, ten rows per page. Export remains full-retained. Dev.28 remembers navigation within an account session, shows offer receipt timestamps, and adds a clipboard-only aggregate diagnostics report. Dev.29 shows the current segment's accepted-receipt span (not active play time) and separate marginal Wilson intervals for retained listed-chance groups. Dev.30 adds installation-wide Composer opt-out and selectable Ctrl+Alt+7/8/9 presets with separate persistent UI preferences; shortcut interception remains off after reload. Dev.31 adds selectable English/Russian presentation, saves language in the UI preference record (reads dev.30 schema 1, writes schema 2 on explicit change), and clarifies empty history/storage states. Canonical parsing, journal exports and diagnostics remain English. Translation/layout coverage in Phoenix is pending. Dev.32 reuses unchanged simulation scenarios, rejects out-of-tile line segments before floating-point clipping, fixes Refresh translation on language switch and adds a synthetic native performance harness. Dev.33 guards asynchronous Quick Actions and old-account UI state with in-memory epochs and invalidates exact personal rank evidence on routed malformed leaderboard rows. Native/WASM and live verification of these changes remain pending. Dev.23 (commit 2a18042) passed 103 native tests, clean WASM packing and the principal Windows/Phoenix integration and normal-restart checks. Dev.24 removes temporary journal cleanup after physical storage verification; its own build and smoke checks remain pending. See the release checklist for remaining negative scenarios and limitations. Stable v2.0.0 remains the recommended release.
 
 The current observer includes account-scoped validation, bounded deduplication, separate MESSAGE_UPDATE handling, cumulative journal v3, three leaderboard categories, session review, offline economy, local JSON/CSV export and optional Quick Actions / Ctrl+Alt+9. See [architecture](../ARCHITECTURE.md) for current behavior and [changelog](../CHANGELOG.md) for version-by-version history.
 
@@ -34,18 +36,18 @@ cd snowball-lab
 For an existing checkout, use `git pull --ff-only`.
 
 ```powershell
-$test = Join-Path $env:TEMP "snowball-dev33-tests.exe"
+$test = Join-Path $env:TEMP "snowball-dev34-tests.exe"
 rustc --edition=2024 --test .\wasm\src\tests.rs -o $test
 if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
 & $test
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
-pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev33
+pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev34
 if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
-explorer .\wasm\out\dev33
+explorer .\wasm\out\dev34
 ```
 
-The development suite contains 138 expected tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The revised build script passed a clean dev.23 build with all ten source files verified. The polished candidate must be rebuilt.
+The development suite contains 141 expected tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The revised build script passed a clean dev.23 build with all ten source files verified. The polished candidate must be rebuilt.
 
 To build the released 2.0.0 source rather than development main, check out tag `v2.0.0` in a separate checkout and follow its build instructions.
 
@@ -81,7 +83,7 @@ The [experiments directory](../experiments) preserves earlier development stages
 Run from the repository root with an optimized standalone Rust build (no host or network):
 
 ```powershell
-$bench = Join-Path $env:TEMP "snowball-dev33-bench.exe"
+$bench = Join-Path $env:TEMP "snowball-dev34-bench.exe"
 rustc --edition=2024 -O .\wasm\bench.rs -o $bench
 if ($LASTEXITCODE -ne 0) { throw "Benchmark build failed" }
 & $bench
