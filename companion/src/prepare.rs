@@ -7,6 +7,8 @@ pub enum Phase {
     AwaitSelection,
     AwaitDraft,
     AwaitManualTarget,
+    ReadyToSubmit,
+    AwaitClear,
     Finished,
     Stopped,
 }
@@ -16,6 +18,7 @@ pub enum Action {
     Type,
     Select,
     Accept,
+    Submit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +28,9 @@ pub enum Outcome {
     TargetRequired,
     CollectDraftObserved,
     TargetDraftObserved,
+    SubmissionReady,
+    SubmitRequested,
+    DraftClearedAfterSubmit,
     Stop(&'static str),
     Inactive,
 }
@@ -32,11 +38,29 @@ pub enum Outcome {
 pub struct Preparation {
     pub command: Command,
     pub phase: Phase,
+    send_once: bool,
+    ready_draft: Option<String>,
+    picker_seen: bool,
 }
 
 impl Preparation {
     pub fn new(command: Command) -> Self {
-        Self { command, phase: Phase::Initial }
+        Self { command, phase: Phase::Initial, send_once: false, ready_draft: None, picker_seen: false }
+    }
+
+    pub fn with_send_once(command: Command, send_once: bool) -> Self {
+        Self { send_once, ..Self::new(command) }
+    }
+
+    fn ready(&mut self, s: &Snapshot, dry_run: Outcome) -> Outcome {
+        if self.send_once {
+            self.ready_draft = Some(s.value.clone());
+            self.phase = Phase::ReadyToSubmit;
+            Outcome::SubmissionReady
+        } else {
+            self.phase = Phase::Finished;
+            dry_run
+        }
     }
 
     pub fn active(&self) -> bool {
@@ -52,14 +76,17 @@ impl Preparation {
     // Every subsequent transition is driven by an independently read snapshot.
     pub fn action_result(&mut self, action: Action, success: bool) -> Outcome {
         if !self.active() { return Outcome::Inactive; }
-        if !success { return self.stop("control request failed or was refused"); }
+        if !success {
+            return self.stop(if action == Action::Submit { "submission input refused or incomplete; delivery unknown; no retry" } else { "control request failed or was refused" });
+        }
         self.phase = match (self.phase, action) {
             (Phase::Initial, Action::Type) => Phase::AwaitMenu,
             (Phase::AwaitMenu, Action::Select) => Phase::AwaitSelection,
             (Phase::AwaitMenu | Phase::AwaitSelection, Action::Accept) => Phase::AwaitDraft,
+            (Phase::ReadyToSubmit, Action::Submit) if self.send_once => Phase::AwaitClear,
             _ => return self.stop("invalid control transition"),
         };
-        Outcome::Wait
+        if action == Action::Submit { Outcome::SubmitRequested } else { Outcome::Wait }
     }
 
     pub fn observe(&mut self, s: &Snapshot, expected_name: &str) -> Outcome {
@@ -104,10 +131,10 @@ impl Preparation {
                     match self.command {
                         Command::Collect => {
                             if !s.focused { return Outcome::Wait; }
-                            self.phase = Phase::Finished;
-                            Outcome::CollectDraftObserved
+                            self.ready(s, Outcome::CollectDraftObserved)
                         }
                         Command::Throw => {
+                            self.picker_seen = s.argument_lists.iter().any(|g| g.visible_items > 0 && g.selected_items == 1);
                             self.phase = Phase::AwaitManualTarget;
                             Outcome::TargetRequired
                         }
@@ -119,16 +146,36 @@ impl Preparation {
                 }
             }
             Phase::AwaitManualTarget => {
-                // Read-only from this point. Never select a user or accept the target.
+                // Never select a user or accept the target automatically.
                 let Some(target) = s.value.strip_prefix("/throw target:") else {
                     return self.stop("target draft cleared or replaced");
                 };
+                self.picker_seen |= s.argument_lists.iter().any(|g| g.visible_items > 0 && g.selected_items == 1);
                 if no_slash_menu && s.argument_lists.is_empty() && s.focused
                     && target.strip_prefix('@').is_some_and(|t| !t.trim().is_empty()) {
-                    self.phase = Phase::Finished;
-                    Outcome::TargetDraftObserved
+                    if self.send_once && !self.picker_seen {
+                        return self.stop("target picker was not observed; send refused");
+                    }
+                    self.ready(s, Outcome::TargetDraftObserved)
                 } else {
                     Outcome::Wait
+                }
+            }
+            Phase::ReadyToSubmit => {
+                if !self.send_once || !s.focused || !no_slash_menu || !s.argument_lists.is_empty()
+                    || self.ready_draft.as_ref() != Some(&s.value) {
+                    return self.stop("draft or focus changed before submission");
+                }
+                Outcome::Act(Action::Submit)
+            }
+            Phase::AwaitClear => {
+                if s.value.is_empty() && no_slash_menu {
+                    self.phase = Phase::Finished;
+                    Outcome::DraftClearedAfterSubmit
+                } else if self.ready_draft.as_ref() == Some(&s.value) {
+                    Outcome::Wait
+                } else {
+                    self.stop("draft changed after submission request; delivery unknown")
                 }
             }
             Phase::Finished | Phase::Stopped => Outcome::Inactive,
@@ -296,5 +343,78 @@ mod tests {
         p.observe(&sample("/throw target:"), "test");
         assert_eq!(p.observe(&sample("/throw target:Example"), "test"), Outcome::Wait);
         assert_eq!(p.observe(&sample("/throw target:@"), "test"), Outcome::Wait);
+    }
+    fn accepted_send(command: Command) -> Preparation {
+        let mut p = accepted(command);
+        p.send_once = true;
+        p
+    }
+
+    #[test]
+    fn collect_submits_only_once_after_second_snapshot() {
+        let mut p = accepted_send(Command::Collect);
+        let s = sample("/collect ");
+        assert_eq!(p.observe(&s, "test"), Outcome::SubmissionReady);
+        assert_eq!(p.observe(&s, "test"), Outcome::Act(Action::Submit));
+        assert_eq!(p.action_result(Action::Submit, true), Outcome::SubmitRequested);
+        assert_eq!(p.observe(&s, "test"), Outcome::Wait);
+        assert_eq!(p.observe(&sample(""), "test"), Outcome::DraftClearedAfterSubmit);
+        assert_eq!(p.observe(&s, "test"), Outcome::Inactive);
+    }
+
+    #[test]
+    fn throw_send_requires_observed_picker_and_manual_target() {
+        let mut p = accepted_send(Command::Throw);
+        let mut s = sample("/throw target:");
+        s.focused = false;
+        s.argument_lists.push(ArgumentList { container: "members".into(), visible_items: 10, selected_items: 1 });
+        assert_eq!(p.observe(&s, "test"), Outcome::TargetRequired);
+        assert_eq!(p.observe(&s, "test"), Outcome::Wait);
+        let target = sample("/throw target:@Example");
+        assert_eq!(p.observe(&target, "test"), Outcome::SubmissionReady);
+        assert_eq!(p.observe(&target, "test"), Outcome::Act(Action::Submit));
+        p.action_result(Action::Submit, true);
+        assert_eq!(p.observe(&sample(""), "test"), Outcome::DraftClearedAfterSubmit);
+    }
+
+    #[test]
+    fn throw_without_observed_picker_refuses_send() {
+        let mut p = accepted_send(Command::Throw);
+        p.observe(&sample("/throw target:"), "test");
+        assert!(matches!(p.observe(&sample("/throw target:@Example"), "test"), Outcome::Stop(_)));
+    }
+
+    #[test]
+    fn changed_draft_before_submit_disarms() {
+        let mut p = accepted_send(Command::Collect);
+        p.observe(&sample("/collect "), "test");
+        assert!(matches!(p.observe(&sample("/collect extra"), "test"), Outcome::Stop(_)));
+        assert_eq!(p.observe(&sample("/collect "), "test"), Outcome::Inactive);
+    }
+
+    #[test]
+    fn lost_focus_before_submit_disarms() {
+        let mut p = accepted_send(Command::Collect);
+        let mut s = sample("/collect ");
+        p.observe(&s, "test");
+        s.focused = false;
+        assert!(matches!(p.observe(&s, "test"), Outcome::Stop(_)));
+    }
+
+    #[test]
+    fn partial_submission_is_never_retried() {
+        let mut p = accepted_send(Command::Collect);
+        let s = sample("/collect ");
+        p.observe(&s, "test");
+        assert_eq!(p.observe(&s, "test"), Outcome::Act(Action::Submit));
+        assert!(matches!(p.action_result(Action::Submit, false), Outcome::Stop(_)));
+        assert_eq!(p.observe(&s, "test"), Outcome::Inactive);
+    }
+
+    #[test]
+    fn default_preparation_cannot_submit() {
+        let mut p = accepted(Command::Collect);
+        assert_eq!(p.observe(&sample("/collect "), "test"), Outcome::CollectDraftObserved);
+        assert_eq!(p.action_result(Action::Submit, true), Outcome::Inactive);
     }
 }

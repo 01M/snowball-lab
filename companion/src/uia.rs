@@ -9,7 +9,7 @@ use windows::{
         UI::{
             Accessibility::*,
             Input::KeyboardAndMouse::{SendInput, GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD,
-                KEYBDINPUT, KEYEVENTF_UNICODE, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB, KEYBD_EVENT_FLAGS},
+                KEYBDINPUT, KEYEVENTF_UNICODE, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB, VK_RETURN, KEYBD_EVENT_FLAGS},
             WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW},
         },
     },
@@ -127,7 +127,7 @@ fn report(s: &Snapshot, show_draft: bool, elapsed: Duration) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Probe { Focus, Type(Command), Select(Command), Accept(Command) }
+enum Probe { Focus, Type(Command), Select(Command), Accept(Command), Submit(Command) }
 
 fn guarded_composer(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
     expected_name: &str) -> Result<Option<IUIAutomationElement>> {
@@ -154,7 +154,7 @@ fn guarded_composer(automation: &IUIAutomation, hwnd: windows::Win32::Foundation
     }
 }
 
-// One explicit, non-submitting control test. No key chords, Return, or retries.
+// One-shot guarded control request. Return is reachable only from explicit send mode.
 // The channel label is a guard, not proof of channel identity or authorization.
 fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
     expected_name: &str, probe: Probe, expected_draft: &str) -> Result<bool> {
@@ -206,6 +206,37 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                 let inserted = SendInput(&events, std::mem::size_of::<INPUT>() as i32);
                 println!("SendInput accepted {inserted}/{} events", events.len());
                 Ok(inserted as usize == events.len())
+            }
+            Probe::Submit(command) => {
+                let shape_ok = match command {
+                    Command::Collect => expected_draft == "/collect ",
+                    Command::Throw => expected_draft.strip_prefix("/throw target:@")
+                        .is_some_and(|t| !t.trim().is_empty() && !t.contains(['\r', '\n'])),
+                };
+                if !shape_ok || !item.CurrentHasKeyboardFocus()?.as_bool() { return Ok(false); }
+                // Independent re-read immediately before the final key event.
+                let root = automation.ElementFromHandle(hwnd)?;
+                let Some(fresh) = snapshot(automation, &root, true)? else { return Ok(false); };
+                if fresh.composer_name != expected_name || fresh.value != expected_draft
+                    || fresh.document.as_ref() != Some(&fresh.value) || fresh.read_only
+                    || !fresh.focused || !fresh.suggestions.is_empty() || !fresh.argument_lists.is_empty() {
+                    return Ok(false);
+                }
+                for modifier in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB, VK_RETURN] {
+                    if GetAsyncKeyState(i32::from(modifier.0)) < 0 { return Ok(false); }
+                }
+                if value.CurrentValue()?.to_string() != expected_draft
+                    || document.DocumentRange()?.GetText(-1)?.to_string() != expected_draft
+                    || !item.CurrentHasKeyboardFocus()?.as_bool()
+                    || GetForegroundWindow() != hwnd { return Ok(false); }
+                let events = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
+                    r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
+                        wVk: VK_RETURN, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0
+                    }}
+                });
+                let inserted = SendInput(&events, std::mem::size_of::<INPUT>() as i32);
+                println!("Enter accepted {inserted}/2 input events; server delivery unknown");
+                Ok(inserted == 2)
             }
             Probe::Select(command) | Probe::Accept(command) => {
                 if expected_draft != command.text() {
@@ -266,6 +297,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut seconds = 30u64;
     let mut show_draft = false;
     let mut focus_test = false;
+    let mut send_once = false;
     let mut prepare: Option<Command> = None;
     let mut test_composer: Option<String> = None;
     let mut inspect_arguments = false;
@@ -279,6 +311,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "--show-draft" => show_draft = true,
+            "--send-once" => send_once = true,
             "--inspect-arguments" => inspect_arguments = true,
             "--test-composer" => test_composer = Some(args.next().ok_or("missing composer label")?),
             "--focus-test" => focus_test = true,
@@ -294,12 +327,13 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "--help" | "-h" => {
-                println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--focus-test|--prepare throw|collect --test-composer LABEL]");
+                println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--focus-test|--prepare throw|collect --test-composer LABEL] [--send-once]");
                 return Ok(());
             }
             _ => return Err(format!("unknown argument: {arg}").into()),
         }
     }
+    if send_once && prepare.is_none() { return Err("--send-once requires --prepare throw or collect".into()); }
     if focus_test && prepare.is_some() { return Err("choose one control test".into()); }
     if (focus_test || prepare.is_some()) && test_composer.as_ref().map_or(true, |s| s.trim().is_empty()) {
         return Err("control tests require exact --test-composer label".into());
@@ -308,7 +342,11 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let automation: IUIAutomation = unsafe {
         CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?
     };
-    println!("UIA diagnostic. Open Discord in 5 seconds. Never submits commands.");
+    if send_once {
+        println!("ONE-SHOT SEND ENABLED. Open the permitted test channel in 5 seconds. One Enter maximum.");
+    } else {
+        println!("UIA diagnostic. Open Discord in 5 seconds. Never submits commands.");
+    }
     thread::sleep(Duration::from_secs(5));
     let hwnd = unsafe { GetForegroundWindow() };
     let mut title = [0u16; 512];
@@ -325,7 +363,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut total_us = 0u128;
     let mut max_us = 0u128;
     let mut attempted = false;
-    let mut preparation = prepare.map(Preparation::new);
+    let mut preparation = prepare.map(|command| Preparation::with_send_once(command, send_once));
     let mut phase_start = Instant::now();
     while Instant::now() < deadline {
         if unsafe { GetForegroundWindow() } != hwnd {
@@ -360,10 +398,10 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     if let Some(p) = preparation.as_mut() {
                         if p.active() {
                             let old_phase = p.phase;
-                            let timed_out = matches!(p.phase, Phase::AwaitMenu | Phase::AwaitSelection | Phase::AwaitDraft)
+                            let timed_out = matches!(p.phase, Phase::AwaitMenu | Phase::AwaitSelection | Phase::AwaitDraft | Phase::ReadyToSubmit | Phase::AwaitClear)
                                 && phase_start.elapsed() > Duration::from_secs(8);
                             let mut outcome = if timed_out {
-                                p.stop("phase timeout (no retry)")
+                                p.stop(if p.phase == Phase::AwaitClear { "submission confirmation timeout; delivery unknown; no retry" } else { "phase timeout (no retry)" })
                             } else {
                                 p.observe(&s, label)
                             };
@@ -373,6 +411,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                                     Action::Type => Probe::Type(p.command),
                                     Action::Select => Probe::Select(p.command),
                                     Action::Accept => Probe::Accept(p.command),
+                                    Action::Submit => Probe::Submit(p.command),
                                 };
                                 let result = control_probe(&automation, hwnd, label, kind, &s.value);
                                 if !matches!(&result, Ok(true)) {
@@ -385,9 +424,12 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                                 phase_start = Instant::now();
                             }
                             match outcome {
-                                Outcome::TargetRequired => println!("prepare: /throw draft observed; select target manually. No further automated input."),
+                                Outcome::TargetRequired => println!("prepare: /throw draft observed; select target manually with Tab{}", if send_once { "; Enter will be requested once after verification." } else { ". No further automated input." }),
                                 Outcome::CollectDraftObserved => println!("prepare: /collect draft text observed; no command sent"),
                                 Outcome::TargetDraftObserved => println!("prepare: mention-like target draft observed; identity/interaction unverified; no command sent"),
+                                Outcome::SubmissionReady => println!("prepare: draft observed; rechecking before one-shot Enter"),
+                                Outcome::SubmitRequested => println!("submit: input requested; awaiting composer clearance (not server acknowledgement)"),
+                                Outcome::DraftClearedAfterSubmit => println!("submit: composer cleared after Enter; bot result not verified; no retry"),
                                 Outcome::Stop(reason) => println!("prepare stopped: {reason}"),
                                 _ => {}
                             }
