@@ -15,6 +15,9 @@ public sealed class ObservationChart : Control
     private static readonly IBrush GridBrush = new SolidColorBrush(Color.Parse("#2A3548"));
     private static readonly IBrush Blue = new SolidColorBrush(Color.Parse("#82D6FA"));
     private static readonly IBrush Gold = new SolidColorBrush(Color.Parse("#EDBD79"));
+    private static readonly Pen GridPen = new(GridBrush, 1);
+    private static readonly Pen InventoryPen = new(Blue, 2);
+    private static readonly Pen CoinPen = new(Gold, 2);
     static ObservationChart() => AffectsRender<ObservationChart>(SamplesProperty, PercentProperty);
     public override void Render(DrawingContext context)
     {
@@ -23,18 +26,19 @@ public sealed class ObservationChart : Control
         if (width < 16 || height < 16) return;
         const double pad = 6;
         var w = width - 2 * pad; var h = height - 2 * pad;
-        var grid = new Pen(GridBrush, 1);
+        var grid = GridPen;
         for (int i = 0; i <= 4; i++)
             context.DrawLine(grid, new Point(pad, pad + i * h / 4), new Point(pad + w, pad + i * h / 4));
         var samples = Samples;
         if (samples is null || samples.Length == 0) return;
-        var valid = samples.Where(v => v.HasValue && double.IsFinite(v.Value)).Select(v => v!.Value).ToArray();
-        if (valid.Length == 0) return;
-        var low = Percent ? 0 : valid.Min();
-        var high = Percent ? 100 : valid.Max();
+        double low = double.PositiveInfinity, high = double.NegativeInfinity;
+        foreach (var sample in samples)
+            if (sample is double v && double.IsFinite(v)) { low = Math.Min(low, v); high = Math.Max(high, v); }
+        if (!double.IsFinite(low)) return;
+        if (Percent) { low = 0; high = 100; }
         if (high == low) { low = Math.Max(0, low - 1); high += 1; }
         var brush = Percent ? Blue : Gold;
-        var pen = new Pen(brush, 2);
+        var pen = Percent ? InventoryPen : CoinPen;
         Point? previous = null;
         for (var i = 0; i < samples.Length; i++)
         {

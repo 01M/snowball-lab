@@ -45,3 +45,21 @@ confirmation. Copy log is disabled while the receiver runs to avoid
 changing a staged clipboard. Charts still display only observations.
 The Rust worker, WASM and protocol are unchanged. Minimum layout is
 820x560 DIPs; verify at 100%, 125%, 150% and resized windows.
+
+## 0.11.4
+UI polish from 125% screenshots: consistent popup state colors, rounded
+navigation, left-aligned pages, compact overview, empty activity states,
+disabled actions when the log is empty. The native Windows caption is
+retained to preserve snap, accessibility and system behavior.
+Performance review: receiver drain timer runs only during a session;
+activity rows use a virtualizing stack panel, summary notifications are
+batched, chart data is cached per observation update, and render pens
+are reused without a LINQ allocation per paint. These are source-level
+changes, not measured FPS or CPU improvements.
+Windows acceptance: resize at 100%, 125%, 150%; open popup and keyboard
+navigate; verify empty/no-match logs and filter transitions; measure
+idle CPU and memory in Task Manager after startup; start diagnostic
+receiver, request /stats manually, check displayed data and stop;
+compare idle CPU before and after the session. No Rust/WASM changes.
+
+The footer retains contextual feedback outside Overview so validation and import errors remain visible. No duplicate activity label on Overview.

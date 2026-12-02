@@ -44,6 +44,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     {
         VisibleLog.Clear();
         foreach (var entry in logEntries.Where(Matches)) VisibleLog.Add(entry);
+        LogChanged();
     }
     private void AddLog(string line)
     {
@@ -54,10 +55,19 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         }
         var entry = LogEntry.Create(line); logEntries.Add(entry);
         if (Matches(entry)) VisibleLog.Add(entry);
-        Changed(nameof(CanCopyLog));
     }
     internal string FullLog => string.Join(Environment.NewLine, logEntries);
-    public bool CanCopyLog => !running && logEntries.Count > 0;
+    public bool CanCopyLog => !running && HasLog;
+    public bool HasLog => logEntries.Count > 0;
+    public bool HasVisibleLog => VisibleLog.Count > 0;
+    public string LogSummary => $"{VisibleLog.Count} of {logEntries.Count} entries";
+    public string LogEmptyTitle => HasLog ? "No matching entries" : "No activity yet";
+    public string LogEmptyHint => HasLog ? "Choose another filter to view the remaining entries." : "Receiver output will appear here when a session starts.";
+    private void LogChanged()
+    {
+        Changed(nameof(HasLog)); Changed(nameof(HasVisibleLog)); Changed(nameof(LogSummary));
+        Changed(nameof(LogEmptyTitle)); Changed(nameof(LogEmptyHint)); Changed(nameof(CanCopyLog));
+    }
     public int PageIndex
     {
         get => pageIndex;
@@ -85,17 +95,10 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public bool FollowLog { get => followLog; set => Set(ref followLog, value); }
     public double InventoryPercent { get => inventoryPercent; private set => Set(ref inventoryPercent, value); }
     public double ProgressPercent { get => progressPercent; private set => Set(ref progressPercent, value); }
-    public double?[] InventoryHistory => history.Inventory;
-    public double?[] CoinHistory => history.Coins;
-    public bool HasHistory => history.Inventory.Any(x => x.HasValue);
-    public string CoinRange
-    {
-        get
-        {
-            var values = history.Coins.Where(x => x.HasValue).Select(x => x!.Value).ToArray();
-            return values.Length == 0 ? "Awaiting observation" : $"{values.Min():0}–{values.Max():0} coins";
-        }
-    }
+    public double?[] InventoryHistory { get; private set; } = [];
+    public double?[] CoinHistory { get; private set; } = [];
+    public bool HasHistory { get; private set; }
+    public string CoinRange { get; private set; } = "Awaiting observation";
     public string ConnectionDetail => State switch
     {
         "Listening" => "Waiting for plugin stream",
@@ -105,6 +108,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         "Stopping" => "Stopping local process",
         "Completed" or "Stopped" => "Local receiver stopped",
         "Error" => "Check session activity",
+        "Ending" => "Plugin stream ending",
         _ => "Local receiver offline"
     };
     public Avalonia.Media.IBrush StateBrush => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(State switch
@@ -114,6 +118,11 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     }));
     private void HistoryChanged()
     {
+        InventoryHistory = history.Inventory; CoinHistory = history.Coins;
+        HasHistory = InventoryHistory.Any(v => v.HasValue);
+        double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+        foreach (var value in CoinHistory) if (value is double n) { lo = Math.Min(lo, n); hi = Math.Max(hi, n); }
+        CoinRange = double.IsFinite(lo) ? $"{lo:0}–{hi:0} coins" : "Awaiting observation";
         Changed(nameof(InventoryHistory)); Changed(nameof(CoinHistory)); Changed(nameof(HasHistory)); Changed(nameof(CoinRange));
     }
     public string[] Modes { get; } = ["Diagnostic stream", "Explicit test plan", "Bounded cooldown test cycle"];
@@ -326,13 +335,15 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         }
         if (graphChanged) HistoryChanged();
         foreach (var line in lines) AddLog(line);
+        LogChanged();
         return true;
     }
-    internal void Clear() { logEntries.Clear(); VisibleLog.Clear(); Changed(nameof(CanCopyLog)); }
+    internal void Clear() { logEntries.Clear(); VisibleLog.Clear(); LogChanged(); }
     internal void Report(string line)
     {
         Activity = line;
         AddLog(line);
+        LogChanged();
     }
 
     private void Observe(string line)

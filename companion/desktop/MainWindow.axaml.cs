@@ -22,13 +22,26 @@ public partial class MainWindow : Window
         timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         timer.Tick += (_, _) =>
         {
-            if (model.Drain() && model.FollowLog && model.ShowActivity &&
-                this.FindControl<ListBox>("ActivityList") is { } list && model.VisibleLog.Count > 0)
-                list.ScrollIntoView(model.VisibleLog[^1]);
+            model.Drain();
         };
-        timer.Start();
+        // Drain only while a session owns the worker. Final drain happens in StartAsync.
+        model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SessionViewModel.CanStop))
+            {
+                if (model.CanStop) timer.Start(); else timer.Stop();
+            }
+            if (e.PropertyName is nameof(SessionViewModel.ShowActivity) or nameof(SessionViewModel.LogSummary) or nameof(SessionViewModel.FollowLog))
+                FollowActivity();
+        };
         Closing += OnWindowClosing;
         Closed += (_, _) => { timer.Stop(); model.SaveSettings(); };
+    }
+    private void FollowActivity()
+    {
+        if (model.FollowLog && model.ShowActivity &&
+            this.FindControl<ListBox>("ActivityList") is { } list && model.VisibleLog.Count > 0)
+            list.ScrollIntoView(model.VisibleLog.Count - 1);
     }
     private void CopyKey(object? sender, RoutedEventArgs e) => model.CopyKey();
     private void ImportTemplate(object? sender, RoutedEventArgs e) => model.ImportTemplate();

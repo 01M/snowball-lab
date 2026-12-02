@@ -7,6 +7,31 @@
     <SolidColorBrush x:Key="AppOutline" Color="#2C3749"/>
     <SolidColorBrush x:Key="AppMuted" Color="#A5B2C7"/>
     <SolidColorBrush x:Key="AppAccent" Color="#82D6FA"/>
+    <!-- Override Fluent's popup/presenter state resources, not just outer controls. -->
+    <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#181F2B"/>
+    <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#344257"/>
+    <SolidColorBrush x:Key="ComboBoxBackground" Color="#101620"/>
+    <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#344257"/>
+    <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#202B39"/>
+    <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#5C8098"/>
+    <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#202B39"/>
+    <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#19212D"/>
+    <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#293444"/>
+    <SolidColorBrush x:Key="ComboBoxItemBackground" Color="Transparent"/>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#253345"/>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed" Color="#2D455A"/>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#263D50"/>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#304B61"/>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="#304B61"/>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundSelected" Color="#B6E9FF"/>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPointerOver" Color="#B6E9FF"/>
+    <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPressed" Color="#B6E9FF"/>
+    <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#1C2532"/>
+    <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="#293444"/>
+    <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="#6C7B90"/>
+    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#314156"/>
+    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#4B657E"/>
+    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#253345"/>
   </Application.Resources>
   <Application.Styles>
     <FluentTheme>
@@ -31,8 +56,27 @@
     <Style Selector="Button.danger"><Setter Property="Foreground" Value="#F2B1B6"/><Setter Property="Background" Value="#38262D"/><Setter Property="BorderBrush" Value="#64414A"/></Style>
     <Style Selector="ListBox"><Setter Property="Background" Value="#101620"/><Setter Property="BorderBrush" Value="#2C3749"/><Setter Property="BorderThickness" Value="1"/></Style>
     <Style Selector="ListBox.nav"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/></Style>
-    <Style Selector="ListBox.nav ListBoxItem"><Setter Property="Padding" Value="12,10"/><Setter Property="Margin" Value="0,2"/><Setter Property="FontSize" Value="14"/></Style>
-    <Style Selector="ListBox.nav ListBoxItem:selected"><Setter Property="Foreground" Value="#82D6FA"/></Style>
+    <Style Selector="ListBox"><Setter Property="CornerRadius" Value="8"/></Style>
+    <Style Selector="ComboBoxItem"><Setter Property="CornerRadius" Value="5"/><Setter Property="Margin" Value="4,2"/><Setter Property="Padding" Value="10,8"/></Style>
+    <Style Selector="ListBox.nav ListBoxItem">
+      <Setter Property="Padding" Value="12,9"/><Setter Property="Margin" Value="0,2"/><Setter Property="FontSize" Value="14"/>
+      <Setter Property="CornerRadius" Value="7"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template"><ControlTemplate>
+        <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}" Foreground="{TemplateBinding Foreground}"
+          CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+          Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="Center"/>
+      </ControlTemplate></Setter>
+    </Style>
+    <Style Selector="ListBox.nav ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#202D3B"/></Style>
+    <Style Selector="ListBox.nav ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#263D50"/><Setter Property="Foreground" Value="#C0ECFF"/></Style>
+    <Style Selector="ListBox.nav ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#304B61"/><Setter Property="Foreground" Value="#C0ECFF"/></Style>
+    <Style Selector="Path.navIcon"><Setter Property="Stroke" Value="#8EA9BE"/></Style>
+    <Style Selector="ListBox.nav ListBoxItem:selected Path.navIcon"><Setter Property="Stroke" Value="#B4E7FF"/></Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#A5E4FD"/><Setter Property="Foreground" Value="#102334"/><Setter Property="BorderBrush" Value="#A5E4FD"/></Style>
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#68B9DD"/><Setter Property="Foreground" Value="#102334"/></Style>
+    <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#4C303A"/><Setter Property="Foreground" Value="#FFD0D2"/><Setter Property="BorderBrush" Value="#80515A"/></Style>
+    <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#1C2532"/><Setter Property="Foreground" Value="#6C7B90"/><Setter Property="BorderBrush" Value="#293444"/></Style>
     <Style Selector="ListBox.entries ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="8,4"/><Setter Property="MinHeight" Value="24"/></Style>
     <Style Selector="TextBlock.pageTitle"><Setter Property="FontSize" Value="27"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
   </Application.Styles>
