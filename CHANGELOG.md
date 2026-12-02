@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.0 — Final source prepared (publication pending)
+## 2.1.0 — Beyond the Snowball
 
 - Expanded local event history (1024) and segment archive (256), with cumulative journal totals after eviction, v3-to-v4 in-place reading, conservative initial-write protection and no deleted legacy history import.
 - Reworked five native screens: three leaderboard metrics, observed rank summaries, elapsed-time charts, journal and archive filters, pagination, retained JSON/CSV export, and retained/cumulative analytics.
@@ -8,7 +8,7 @@
 - English/Russian interface, optional Composer quick actions (copy only), opt-in desktop shortcut, local preferences and redacted diagnostics.
 - Stronger identity, stale-state, partial-edit, account and UI-event guards. Same plugin identity and gateway-only grant; no automated commands or outgoing game requests.
 - Independent chart modes: Wide SVG Trends, Text Balance; optional manual fallback due to host SVG registry limit. See release notes for upgrade and rollback cautions.
-- Prior dev.47: 166/166 native tests, native benchmark, clean WASM pack and normal upgrade/restart verified; dev.48 sampled host checks passed. Final native suite passed (166/166); corrected final WASM pack passed (303305 bytes). A chart callback compilation error was fixed without changing model, storage or chart defaults. Targeted host smoke and publication pending.
+- Prior dev.47: 166/166 native tests, native benchmark, clean WASM pack and normal upgrade/restart verified; dev.48 sampled host checks passed. Final native suite passed (166/166); corrected final WASM pack passed (303305 bytes). A chart callback compilation error was fixed without changing model, storage or chart defaults. User confirms final version works; uploaded component hash verified. See the [public release notes](wasm/RELEASE_NOTES.md) and [validation ledger](wasm/RELEASE_CHECKLIST.md).
 
 ## 2.1.0-dev.49 — Independent chart defaults
 

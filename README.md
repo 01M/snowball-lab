@@ -6,9 +6,9 @@
 
 Track your snowballs, see how you're doing, and keep a history of your games — right inside Discord Phoenix.
 
-[**Download Snowball Lab**](https://github.com/01M/snowball-lab/releases/download/v2.0.0/snowball-lab.wasm) · [Releases](https://github.com/01M/snowball-lab/releases) · [Report an issue](https://github.com/01M/snowball-lab/issues)
+[**Download Snowball Lab**](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) · [Releases](https://github.com/01M/snowball-lab/releases) · [Report an issue](https://github.com/01M/snowball-lab/issues)
 
-![Release](https://img.shields.io/badge/release-v2.0.0-6baed6)
+![Release](https://img.shields.io/github/v/release/01M/snowball-lab?color=6baed6)
 ![Built with Rust](https://img.shields.io/badge/Rust-WebAssembly-30363d?logo=rust)
 
 </div>
@@ -37,7 +37,7 @@ Your history is stored locally, so you can look back at previous sessions even a
 
 **You'll need Discord Phoenix with Sunbird installed.**
 
-1. Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/download/v2.0.0/snowball-lab.wasm) from the latest stable release.
+1. Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) from the latest stable release.
 2. Open Sunbird's plugin manager and install the local WASM file.
 3. In the Snowball Bot channel, run `/stats` for yourself.
 4. Open **Snowball Lab** from the channel header.
@@ -50,7 +50,7 @@ That's it. No Rust toolchain or separate application needed.
 
 ## Under the hood
 
-Snowball Lab is an independent community project, not an official Discord or Snowsgiving application. The current stable release is **2.0.0**. It has been tested on Windows with Phoenix. The main branch contains the prepared **2.1.0** sources; the final build passed; host smoke and publication remain pending. The stable download above remains v2.0.0 until publication. See the [2.1.0 release notes](wasm/RELEASE_NOTES.md) for the upcoming changes and upgrade precautions.
+Snowball Lab is an independent community project, not an official Discord or Snowsgiving application. It has been tested on Windows with Phoenix. The main branch contains the **2.1.0** sources. The download above always points to the latest published stable release. See the [2.1.0 release notes](wasm/RELEASE_NOTES.md) for changes and upgrade precautions.
 
 Curious about how it works, or want to build it yourself?
 

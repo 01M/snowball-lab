@@ -1,14 +1,14 @@
 # Building Snowball Lab
 
-The recommended installation is the ready-made [stable WASM release](https://github.com/01M/snowball-lab/releases/tag/v2.0.0). This guide is for development and building from source.
+The recommended installation is the ready-made [stable WASM release](https://github.com/01M/snowball-lab/releases/latest). This guide is for development and building from source.
 
 ## Source status
 
-**main: 2.1.0** — final source prepared, not yet published. The downloadable stable release remains v2.0.0 until publication approval and upload.
+**main: 2.1.0** — final build verified. Download the latest published stable component from GitHub Releases.
 
 The 2.1 update adds expanded local history, cumulative journal analytics, three leaderboard categories, retained history filters, JSON/CSV export, offline upgrade comparison/simulation, English/Russian UI, optional Composer quick actions and shortcut, and redacted diagnostics. See [release notes](RELEASE_NOTES.md) and [architecture](../ARCHITECTURE.md). Detailed development history is preserved in [CHANGELOG.md](../CHANGELOG.md).
 
-Dev.47 passed 166 native tests, pinned SDK packaging and the full synthetic native benchmark. In-place history continuity, normal restart, sampled filters, rank history and Russian Overview were verified in Phoenix. Dev.48 ran on updated Sunbird 2026.12.02.1126-eee357b with zero reported UI errors and working Text charts. Dev.49 splits chart modes; final 2.1.0 changes version strings, documentation and fixes a chart callback compilation error. 166 native tests passed on 7c176e9, and clean WASM packaging passed on 006424a (native inputs unchanged). Final targeted host smoke and publication remain pending.
+Dev.47 passed 166 native tests, pinned SDK packaging and the full synthetic native benchmark. In-place history continuity, normal restart, sampled filters, rank history and Russian Overview were verified in Phoenix. Dev.48 ran on updated Sunbird 2026.12.02.1126-eee357b with zero reported UI errors and working Text charts. Dev.49 splits chart modes; final 2.1.0 changes version strings, documentation and fixes a chart callback compilation error. 166 native tests passed on 7c176e9, and clean WASM packaging passed on 006424a (native inputs unchanged). User confirms final component works; supplied binary matches the recorded SHA-256. See the release checklist for remaining unverified cases.
 
 ## Before updating
 

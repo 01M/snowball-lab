@@ -1,36 +1,200 @@
-# Snowball Lab 2.1.0
+# ❄️ Snowball Lab 2.1.0 — Beyond the Snowball
 
-**Final source prepared; publication pending.** The current downloadable stable release remains v2.0.0.
+**More history. Deeper insights. A better way to play.**
 
-A Rust/WebAssembly observer for the Snowsgiving snowball game in Sunbird / Discord Phoenix.
+Snowball Lab started as a simple way to keep track of your snowballs. With 2.1.0, it becomes a much more complete companion for the Snowsgiving snowball game.
 
-## What's new
+Explore your performance over time, follow leaderboard changes, understand where your coins go, compare upgrade strategies, and keep a detailed record of your progress — all without leaving Discord Phoenix.
 
-- **Overview:** clearer inventory, account/segment statistics, observed upgrade effects and freshness.
-- **Leaderboard:** Hits, Coins and Pelted history, observed personal rank changes, time windows and charts of top-ten positions.
-- **Session:** 256 saved segments, 1024 retained journal events, cumulative observed totals, accuracy intervals, filters, pagination and JSON/CSV export.
-- **Economy:** validated current offers, observed price catalog, one-hour offline comparison and simulation, configurable throw timing. These estimates are hypothetical, not live forecasts.
-- **Diagnostics and settings:** storage fill/status, redacted aggregate copy, English/Russian interface, optional Composer quick actions and desktop shortcut.
+Nearly every part of Snowball Lab has been revisited, from the interface you interact with to the way your history is recorded and preserved.
 
-The plugin only observes incoming game messages. Refresh redraws local data; Quick Actions copies literal commands, it does not send them. The only explicit SDK grant is gateway. No external service, telemetry or automation companion is required.
+## ✨ Update highlights
 
-## Installation and upgrade
+| | What's new |
+| :--- | :--- |
+| 📊 **Event Journal** | A detailed history of up to 1,024 recorded game events |
+| 🏆 **Expanded Leaderboards** | Hits, Coins and Pelted, with historical trends and personal rankings |
+| 💰 **Economy Insights** | Improved upgrade comparisons, simulations and a saved price catalog |
+| 📈 **Session Analytics** | Earnings, spending, accuracy, balance history and cumulative statistics |
+| 🎨 **Refined Interface** | Redesigned layouts, improved navigation and flexible chart modes |
+| 🌐 **Localization** | English and Russian interfaces |
+| 📁 **Expanded History** | Eight times more saved segments and leaderboard snapshots per category |
+| ⚡ **Under the Hood** | Improved reliability, optimized data processing and stronger validation |
 
-Install the released snowball-lab.wasm via Sunbird's local plugin installer once published. If updating v2.0.0 or a 2.1 development build, close Phoenix normally, back up the active storage file and update in place without deleting it. Keep plugin identity snowball-lab. Disable any other JS/beta observer. Their separate history is not imported.
+---
 
-Run self /stats to establish current state; /upgrade and /leaderboard supply shop and leaderboard observations. Open Snowball Lab from the channel header. Older historical state is not resumed as live state.
+## 🎯 A better Overview
 
-## Known limitations
+Your most important statistics are now easier to read at a glance.
 
-- Journal v4 reads valid v3 data at the same key; v1 archive layout is retained with a larger limit. Older builds may reject expanded archives or v4 journal data. Do not silently downgrade. A compatible pre-upgrade backup is needed for rollback, and restoring it loses later observations.
-- History is bounded and observation-based; it cannot reconstruct missed events. The archive does not establish full collection/purchase activity. Cumulative journal totals are not lifetime game totals. The local JSON storage may include account/message IDs; keep backups private. Exports omit these IDs but contain personal timestamps and gameplay statistics.
-- Queued writes are not disk confirmation; host read failure and absence are ambiguous, and multiple key writes are not transactional. Normal restart was checked, not crash/power-loss durability.
-- Sunbird desktop has a shared limit of 1024 unique SVG assets in the inspected source. Trends defaults to Wide SVG; Balance history defaults to Text. If SVG charts disappear or are incomplete, switch to Text or restart Phoenix. Text has approximate resolution. The host restriction remains; these are mitigations.
-- Leaderboard curves represent positions, not individual players. Receipt ages and chart windows do not guarantee live freshness. Wilson intervals assume independent throws, not proof of game fairness. Economy models use observed prices and assumed timing.
-- Host layout, clipboard behavior, shortcut conflicts and all rare account/event transitions are not guaranteed. Tested principally on Windows; other platforms and all dynamic Russian strings have not been comprehensively verified.
+- Improved inventory and accuracy indicators.
+- Clearer upgrade levels and their current effects.
+- Separate account-wide and session statistics.
+- More informative freshness indicators.
+- Clear distinction between historical information and your latest verified game state.
 
-## Validation
+Snowball Lab remembers your history without pretending that old information is still current.
 
-Dev.47 passed 166/166 native tests, optimized native benchmark and pinned SDK packaging, and showed in-place history continuity and normal restart in Phoenix. Dev.48 was observed on Sunbird host 2026.12.02.1126-eee357b with zero UI errors and 0/8 storage warnings, Text chart rendering and first-page controls. Dev.49 separates chart modes based on user feedback. Final source passed 166/166 native tests in 0.23 s on 7c176e9. A chart UI callback compilation error was corrected without changing native test inputs; clean pinned SDK packaging passed on 006424a209ed3d1f5b84f92a6fe2334a4f7af4c7. The local component is 303305 bytes, reported SHA-256 `10716b807bd9bd5c49bbfbd1c45cd946fd06f3e010bc53e1d13ac287d4ccc6d2`. Final host smoke and publication remain pending. See [release checklist](RELEASE_CHECKLIST.md) for the detailed evidence ledger and remaining cases. Native timings are not host/disk measurements.
+## 🏆 Follow the leaderboard
 
-Previous release notes remain available at [v2.0.0](https://github.com/01M/snowball-lab/blob/v2.0.0/wasm/RELEASE_NOTES.md).
+Leaderboards are no longer limited to a single score category.
+
+Explore **Hits, Coins and Pelted**, each with its own independently saved history.
+
+- Up to **2,048 snapshots per category**.
+- Time windows covering 15 minutes, 1 hour, 6 hours, 24 hours, or all retained history.
+- Changes in top-ten scores over your selected period.
+- Historical trend charts with a shared scale.
+- Personal ranking history, including your last, best and worst observed positions.
+- Rank changes between observations.
+
+See how the competition develops rather than just where everyone stands right now. Trend charts follow leaderboard positions, not individual players.
+
+## 📊 Your snowball journey, recorded
+
+The new **Event Journal** keeps a detailed record of your observed gameplay.
+
+Every accepted event can tell part of the story: collecting snowballs, hitting or missing a target, buying an upgrade, receiving a cooldown response, or checking your stats.
+
+### More room for your history
+
+| Storage | 2.0.0 | 2.1.0 |
+| :--- | ---: | ---: |
+| Saved segments | 32 | **256** |
+| Leaderboard snapshots per category | 256 | **2,048** |
+| Leaderboard categories | 1 | **3** |
+| Event journal | — | **1,024** |
+| Personal rank history | — | **128 per category** |
+| Saved upgrade quotes | — | **40** |
+
+Filter your journal by throws, collections, purchases or stats, and browse saved observations without scrolling through hundreds of Discord messages.
+
+Cumulative journal statistics remain available even when older individual events are removed to make room for new ones.
+
+### Understand your performance
+
+The new Saved Analytics view brings together:
+
+- Snowballs collected.
+- Successful and missed throws.
+- Observed accuracy.
+- Coins earned and spent.
+- Net observed coin flow.
+- Verified purchases.
+- Historical balance charts.
+
+Accuracy analysis also includes statistical uncertainty intervals, helping put small samples and unusually lucky or unlucky streaks into perspective.
+
+### Your data, your choice
+
+Export your retained event journal as **JSON or CSV** for further analysis, spreadsheets or personal record-keeping.
+
+Exports include gameplay observations without account IDs, message IDs or raw Discord messages.
+
+---
+
+## 🛒 Make more informed upgrades
+
+The Economy section has been reorganized into five dedicated views.
+
+| View | Purpose |
+| :--- | :--- |
+| **Shop** | Understand available upgrades, prices, effects and affordability. |
+| **Comparison** | Compare the expected impact of individual upgrades. |
+| **Simulation** | Explore possible purchase sequences and their expected outcomes. |
+| **Timing** | Adjust the assumed interval between throws to better reflect your playstyle. |
+| **Catalog** | Review previously observed upgrade prices and effects. |
+
+Compare upgrades across different playstyles, estimate potential earnings, and see how a purchase might affect your performance over the next hour.
+
+The simulation considers affordability, purchase costs, collection cooldowns, inventory capacity and hit probability. It also shows a range of possible outcomes rather than presenting a single number as a certainty.
+
+All calculations run locally. No commands are sent, and no upgrades are purchased automatically.
+
+## 🎨 A more polished experience
+
+Snowball Lab 2.1.0 introduces a broad visual refresh across all five main screens.
+
+- More consistent spacing, typography and visual hierarchy.
+- Cleaner navigation and dedicated subsections.
+- Improved tables, numerical formatting and progress indicators.
+- Compact summaries and more useful empty states.
+- Paginated history with dedicated filters.
+- Expandable explanations for advanced statistics.
+- Independent Wide, Compact and Text chart modes.
+
+The goal is simple: make everyday information easy to find, while keeping more detailed analysis available when you need it.
+
+## ⚡ Quick Actions
+
+Access Snowball Lab directly from the message composer with the optional Quick Actions button.
+
+Quickly copy `/collect` or `/throw`, or open your statistics panel.
+
+Prefer keyboard shortcuts? Enable a local shortcut using **Ctrl + Alt + 7, 8 or 9**.
+
+Both features are optional. Quick Actions never sends commands on your behalf, and keyboard interception is disabled after restarting the plugin.
+
+## 🌐 Now available in English and Russian
+
+Switch your interface language directly from Settings.
+
+The localization covers the main screens, navigation, statistics, settings and numerical presentation.
+
+Your language, Composer preference and shortcut preset are saved locally.
+
+## 🛡️ Reliability, privacy and performance
+
+A considerable amount of work went into the parts of Snowball Lab you don't normally see.
+
+- Stronger verification of personal game statistics.
+- Improved handling of duplicate, delayed and incomplete responses.
+- Better recovery when observed game state becomes inconsistent.
+- More conservative storage handling to help protect existing history.
+- Optimized serialization, chart calculations and simulation caching.
+- Expanded diagnostics with storage usage, observation status and a redacted diagnostic export.
+
+Snowball Lab remains a **local, observer-only plugin**. No external account, separate application or telemetry service is required. It does not automate gameplay.
+
+### Built with Rust. Validated with care.
+
+| | |
+| :--- | :--- |
+| Native regression tests | **166 passed** |
+| Optimized WASM component | **296 KiB** |
+| Runtime | Sunbird / Discord Phoenix |
+| Explicit permissions | Gateway only |
+
+---
+
+## 📥 Installation and updating
+
+1. Download `snowball-lab.wasm` from the release assets.
+2. Install it through Sunbird's local plugin installer.
+3. Run `/stats` for yourself in the Snowball Bot channel.
+4. Open **Snowball Lab** from the channel header.
+
+Run `/upgrade` and `/leaderboard` to populate the Economy and Leaderboard sections.
+
+No Rust installation or separate application is needed.
+
+> **Updating from a previous version?**
+>
+> Close Phoenix normally and back up your existing plugin storage before updating. Install the new version without deleting your history. Older versions may not be able to read data written by 2.1.0. History from separate JavaScript and older beta installations is not imported.
+
+## 📌 A few things to know
+
+- Statistics reflect observed game responses, not necessarily your complete account history.
+- Economy simulations are estimates based on observed upgrade prices and assumed timing.
+- Sunbird currently has a limited SVG asset registry. If a chart becomes incomplete during a long session, switch to Text mode or restart Phoenix.
+- This release has primarily been tested on Windows. Local storage writes may be queued; normal restart recovery was tested, but abrupt shutdown durability is not guaranteed.
+
+---
+
+**Snowball Lab 2.1.0 is about making every snowball count.**
+
+Whether you're casually collecting snowballs or chasing the leaderboard, you now have more ways to understand your progress.
+
+Happy Snowsgiving! ☃️
+
+[Full changelog](https://github.com/01M/snowball-lab/blob/main/CHANGELOG.md) · [Report an issue](https://github.com/01M/snowball-lab/issues) · [Source code](https://github.com/01M/snowball-lab)
