@@ -241,9 +241,27 @@ impl DiagnosticReport{
         out
     }
 }
+/// Presentation precision only; model arithmetic remains unrounded.
+pub fn delta_tenths(value:f64)->i64{(value*10.0).round() as i64}
+pub fn delta_label(value:i64)->String{
+    if value==0{"0.0".to_owned()}else{format!("{:+.1}",value as f64/10.0)}
+}
+/// Only positive improvements are highlighted. Ties at displayed precision
+/// are intentional; the no-purchase baseline is zero.
+pub fn best_positive(values:impl Iterator<Item=i64>)->Option<i64>{
+    values.filter(|&v|v>0).max()
+}
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn signed_deltas_and_positive_max_at_display_precision(){
+        assert_eq!(delta_label(delta_tenths(-0.02)),"0.0");
+        assert_eq!(delta_label(delta_tenths(28.84)),"+28.8");
+        assert_eq!(delta_label(delta_tenths(-60.4)),"-60.4");
+        assert_eq!(best_positive([-8,0,-1].into_iter()),None);
+        assert_eq!(best_positive(std::iter::empty()),None);
+        assert_eq!(best_positive([28,28,-1].into_iter()),Some(28));
+    }
     #[test]fn preferences_roundtrip_all_presets_and_composer_states(){
         for composer in [false,true]{
             for shortcut in ShortcutPreset::ALL{

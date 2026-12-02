@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.38); dev.33 passed 138 native tests, packing, principal live integration checks and the synthetic native benchmark. Further host/negative/performance checks remain pending. Dev.34 is isolated on experiment/ui-animation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
+The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.39); dev.33 passed 138 native tests, packing, principal live integration checks and the synthetic native benchmark. Further host/negative/performance checks remain pending. Dev.34 is isolated on experiment/ui-animation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -66,7 +66,7 @@ The UI rebuilds active content with lightweight tracker snapshots and shared imm
 
 The canonical build is [wasm/build.ps1](wasm/build.ps1), pinned to Sunbird 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20. It copies and verifies the entire src tree and refuses conflicting reused sources. Native tests compile from src/tests.rs. See [build instructions](wasm/README.md) and [release checklist](wasm/RELEASE_CHECKLIST.md).
 
-Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. Dev.33 passed 138/138 native tests in 0.25 s and packed a 251,028-byte component, SHA-256 827beb3d81dff5391245c729c7d8c9929f73028ae7c05fd24727a3304bca592d. The dev.38 candidate has 148 expected tests and requires a new build and test run. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
+Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. Dev.33 passed 138/138 native tests in 0.25 s and packed a 251,028-byte component, SHA-256 827beb3d81dff5391245c729c7d8c9929f73028ae7c05fd24727a3304bca592d. The dev.39 candidate has 150 expected tests and requires a new build and test run. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
 
 ## UI Polish 2.0 (dev.35 onward)
 
@@ -83,3 +83,7 @@ Dev.36 screenshots confirmed the local PNG node was accepted but invisible; remo
 ### Dev.38 chart scopes and reading order
 
 Balance graph supports All, 15m, 1h and active tracker segment. All scopes restrict to latest nondecreasing receipt range; time windows end at latest retained receipt, include exact cutoff, no invented baseline. Current requires exact tracker segment, not last saved segment; distinguish no rows and insufficient distinct receipt times. Only graph filtered; totals, export, storage unaffected. Both SVG and text use identical plot data. Text resolution adjusted within bounds; sixth scope cell keeps odd Wide Trends plot in its own column. Methodology toggles are in-memory per account session, with essential caveats visible; personal rank precedes Scores and active Review precedes archive even when stale/empty. Native and host checks pending.
+
+### Dev.39 Economy presentation
+
+All five Economy sections use compact presentation. Shop effect transitions and observed quote affordability are distinct; catalog uses one unit per transition and numeric prices under a unit header. Timing buttons are disabled at model bounds; no change to timing policy. Comparison preserves original project calls and formulas, separates baseline from deltas, and highlights maximum strictly positive displayed delta (ties at 0.1 precision) per scenario/metric, not an optimal strategy. Simulation retains the same cached results and held-out selection; negative/zero deltas receive appropriate color. Optional methodology per account session. No model or storage changes; build and host checks pending.

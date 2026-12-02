@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.39 — Economy visual polish (UI Polish 2.0, step 4)
+
+- Compact shop and catalog effects, clear price/affordability and missing coins; preserve full receipt timestamps.
+- Separate no-purchase baseline and incremental hit/net coin comparison; highlight best positive displayed deltas, including ties. No model changes.
+- Group timing controls by scenario with disabled bounds; clarify simulation plans, signed results, completion and methodology.
+- Two presentation tests added (150 expected); native and host validation pending.
+
 ## 2.1.0-dev.38 — Balance scopes and reading order (UI Polish 2.0, steps 2/3)
 
 - Filter balance graph by 15m, 1h, all retained or exact active tracker segment, anchored to latest retained receipt and monotonic clock suffix. Distinguish empty and same-time scopes; leave journal summaries and exports unchanged.

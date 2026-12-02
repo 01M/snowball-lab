@@ -43,6 +43,20 @@ pub fn text(language:Language,value:&str)->&str{
         "Gross throw earnings · not net flow."=>"Валовой доход от бросков · не чистый поток.",
         "Observation span includes idle time."=>"Интервал наблюдений включает простои.",
         "Segment counters exclude earlier history and unobserved activity."=>"Счётчики сегмента не включают прежнюю историю и ненаблюдаемую активность.",
+        "PRICE (COINS)"=>"ЦЕНА (МОНЕТЫ)",
+        "Last observed prices · receipt time, not purchase time."=>"Последние наблюдаемые цены · время получения, не покупки.",
+        "Slow mode and network delay not modeled."=>"Медленный режим и задержка сети не учитываются.",
+        "Last matching shop quote · not a live price guarantee."=>"Последнее подходящее предложение · цена может измениться.",
+        "Prices and effects are observed offers, not purchase actions. Refresh redraws local state only."=>"Цены и эффекты — наблюдаемые предложения, не действия покупки. Обновление показывает локальные данные.",
+        "BASELINE"=>"БЕЗ ПОКУПКИ",
+        "No next-level offers to compare."=>"Нет предложений следующего уровня для сравнения.",
+        "Change versus no purchase"=>"Изменение относительно сценария без покупки",
+        "First row: Δ hits · second: Δ coins after cost. ★ Largest positive change per metric and scenario; ties shown."=>"Первая строка: Δ попаданий · вторая: Δ монет с учётом цены. ★ Наибольший положительный эффект по метрике и сценарию; равные значения отмечены.",
+        "Coin change = upgraded gross earnings − baseline gross earnings − purchase price. Stars compare observed next-level offers at displayed precision, not overall optimal strategies."=>"Δ монет = валовой доход с улучшением − валовой доход без покупки − цена. Звёзды сравнивают наблюдаемые предложения следующего уровня с точностью отображения, а не оптимальные стратегии.",
+        "Hypothetical sequences · not a live forecast."=>"Гипотетические последовательности · не прогноз в реальном времени.",
+        "HIT CHANGE"=>"Δ ПОПАДАНИЙ",
+        "Selected plans are not proven optimal."=>"Оптимальность выбранных планов не доказана.",
+        "P10–P90 summarizes held-out trial hit counts; plan completion is the share of trials purchasing every selected offer."=>"P10–P90 описывает число попаданий в проверочных прогонах; выполнение плана — доля прогонов с покупкой всех выбранных предложений.",
         "Overview"=>"Обзор",
         "Leaderboard"=>"Рейтинг",
         "Session"=>"Сеанс",
@@ -360,7 +374,16 @@ pub fn duration(language:Language,ms:u64)->String{
 }
 pub fn effect(language:Language,index:usize,value:u32)->String{
     if language==Language::English{return crate::economy::effect(index,value);}
-    match index{0=>format!("до {value} снежков"),1=>format!("{value} за сбор"),2=>format!("{value}% шанс"),_=>format!("{value} с ожидание сбора")}
+    match index{0=>format!("Вместимость: {value}"),1=>format!("{value} за сбор"),2=>format!("Шанс: {value}%"),_=>format!("Задержка сбора: {value} с")}
+}
+/// Compact display only: the upgrade heading identifies the effect.
+pub fn effect_change(language:Language,index:usize,from:u32,to:u32)->String{
+    match index{
+        0=>format!("{from} → {to}"),
+        1=>match language{Language::English=>format!("{from} → {to} / collect"),Language::Russian=>format!("{from} → {to} за сбор")},
+        2=>format!("{from}% → {to}%"),
+        _=>match language{Language::English=>format!("{from} → {to} s"),Language::Russian=>format!("{from} → {to} с")},
+    }
 }
 pub fn event(language:Language,event:crate::journal::Event)->String{
     use crate::journal::Event;
@@ -382,10 +405,20 @@ mod tests{
         assert_eq!(text(Language::Russian,"unrecognized canonical code"),"unrecognized canonical code");
         for token in ["/stats","/throw","/collect","/upgrade","UTC","WASM"]{assert_eq!(text(Language::Russian,token),token);}
     }
+    #[test]fn compact_effects_keep_units_and_direction(){
+        for language in [Language::English,Language::Russian]{
+            assert_eq!(effect_change(language,0,20,23),"20 → 23");
+            assert_eq!(effect_change(language,2,74,78),"74% → 78%");
+        }
+        assert_eq!(effect_change(Language::English,1,4,5),"4 → 5 / collect");
+        assert_eq!(effect_change(Language::Russian,1,4,5),"4 → 5 за сбор");
+        assert_eq!(effect_change(Language::English,3,18,14),"18 → 14 s");
+        assert_eq!(effect_change(Language::Russian,3,18,14),"18 → 14 с");
+    }
     #[test]fn durations_effects_and_event_labels(){
         assert_eq!(duration(Language::Russian,3_661_000),"1 ч 1 мин");
         assert_eq!(duration(Language::English,3_661_000),"1h 1m");
-        assert_eq!(effect(Language::Russian,2,74),"74% шанс");
+        assert_eq!(effect(Language::Russian,2,74),"Шанс: 74%");
         assert_eq!(event(Language::Russian,crate::journal::Event::Purchase{index:2,cost:262}),"Тренировка меткости −262 монет");
         assert_eq!(event(Language::English,crate::journal::Event::Hit),"Hit +10 coins");
     }

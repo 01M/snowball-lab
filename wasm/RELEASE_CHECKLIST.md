@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.38: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 host screenshots confirm both renderers; dev.38 validation pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
+Status at dev.39: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 host screenshots confirm both renderers; dev.38–39 validation pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -75,7 +75,7 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [ ] Verify dev.26 nested scrolling in Phoenix: top-level tabs and Refresh remain reachable at normal window size; scroll to bottom, switch tabs, refresh, recover from redraw errors. Try a short/narrow window and confirm compact charts fit. Verify tile seams, same-time balance changes, flat series and segment breaks visually. Compare render latency with dev.23.
 
-- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 148 expected native tests (update count if further added).
+- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 150 expected native tests (update count if further added).
 
 - [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
 - [x] Static performance audit, bounded scenario cache, tile clipping fast rejection and synthetic native benchmark harness implemented in dev.32. See [PERFORMANCE.md](PERFORMANCE.md). No performance numbers asserted.
@@ -110,7 +110,8 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [x] Step 2d evidence: dev.37 screenshots show both renderers on same balance dataset (107 observations, 14 segments, 141–682 coins, 08:56:05–11:40:12 UTC) and Wide Trends. Overview 682 coins, 169 hits, 118 misses, 18/20. Text chart visible but sparse, last odd chart stretches; exact build/test log absent.
 - [x] Step 3 source, dev.38: balance window selector (latest retained receipt, exact active segment), adjust text proportions and Wide grid, personal rank ahead of scores, current segment before archive, compact methodology with details on request. Native and host validation pending.
 - [ ] Verify all dev.38 scopes (empty, one timestamp, active/stale, all, cutoff, restart/clock rollback), unchanged totals/exports, personal rank current/historical, archive pagination even stale/empty, details in both languages and both chart renderers. Confirm sixth cell stops odd plot stretching; narrow-window glyph and layout checks remain.
-- [ ] Step 4: Economy — compact offer effects, catalog columns (Russian cooldown text nearly overlaps price), comparison/simulation/timing clarity, no changed model or purchase mechanics.
+- [x] Step 4 source, dev.39: compact offer/catalog effects, numeric price header, comparison baseline and signed incremental deltas, largest positive changes at displayed precision (ties), simulation labels/color, timing controls and collapsible methodology. Model/purchase logic unchanged.
+- [ ] Verify all five Economy screens EN/RU at normal/narrow width; quote matching, max/unaffordable, no offers, timestamp columns, compare and simulation values before/after one scenario timing change, ties/nonpositive deltas and 3/60s boundaries. No purchase actions added. Build pending.
 - [ ] Step 5: Diagnostics/Settings — group technical statuses, separate settings, preserve export contract and caveats.
 - [ ] Step 6: localization and visual regression — terminology, label lengths, all screens, empty/error states, narrow layout; host Close is outside plugin control.
 - [ ] Step 7: animations — dev.34 experiment isolated, first establish intermediate frame visibility and host cost, then decide whether to integrate. Do not merge blindly or change main history.

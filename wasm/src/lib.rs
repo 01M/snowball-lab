@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.38.
+//! Snowball Bot observation; local archive 2.1.0-dev.39.
 mod core;
 mod archive;
 mod board;
@@ -34,7 +34,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -86,6 +86,7 @@ thread_local! {
     static BALANCE_SCOPE: Cell<Hook> = const { Cell::new(Hook::BalanceAll) };
     static BOARD_DETAILS: Cell<bool> = const { Cell::new(false) };
     static SESSION_DETAILS: Cell<bool> = const { Cell::new(false) };
+    static ECONOMY_DETAILS: Cell<bool> = const { Cell::new(false) };
     static JOURNAL_PAGE: Cell<usize> = const { Cell::new(0) };
     static RANK_PAGE: Cell<usize> = const { Cell::new(0) };
     static ARCHIVE_PAGE: Cell<usize> = const { Cell::new(0) };
@@ -135,6 +136,7 @@ fn russian()->bool{PREFERENCES.get().language==Language::Russian}
 fn tr(value:&str)->&str{locale::text(PREFERENCES.get().language,value)}
 fn display_span(ms:u64)->String{locale::duration(PREFERENCES.get().language,ms)}
 fn display_effect(i:usize,v:u32)->String{locale::effect(PREFERENCES.get().language,i,v)}
+fn effect_change(i:usize,from:u32,to:u32)->String{locale::effect_change(PREFERENCES.get().language,i,from,to)}
 macro_rules! lf {
     ($en:literal,$ru:literal $(,$arg:expr)* $(,)?) => {
         if russian(){format!($ru $(,$arg)*)}else{format!($en $(,$arg)*)}
@@ -245,7 +247,7 @@ fn sync_account()->Option<u64>{
         OWNER_VERIFIED.set(0);OWNER_FOREIGN.set(0);OWNER_UNVERIFIED.set(0);RESTORED_SKIPPED.set(0);
         FRESHNESS.set(ui_state::Freshness::default());
         OBSERVATION_SPAN.set(ui_state::ObservationSpan::default());
-        CHART_SIZE.set(PlotSize::Wide);CHART_TEXT.set(false);BALANCE_SCOPE.set(Hook::BalanceAll);BOARD_DETAILS.set(false);SESSION_DETAILS.set(false);
+        CHART_SIZE.set(PlotSize::Wide);CHART_TEXT.set(false);BALANCE_SCOPE.set(Hook::BalanceAll);BOARD_DETAILS.set(false);SESSION_DETAILS.set(false);ECONOMY_DETAILS.set(false);
         let mut navigation=LAST_SCREEN.get();navigation.reset();LAST_SCREEN.set(navigation);
         JOURNAL_PAGE.set(0);RANK_PAGE.set(0);ARCHIVE_PAGE.set(0);
         TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);SHOP_STATUS.set("Waiting for shop");*old=user;
@@ -256,7 +258,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.38: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.39: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -317,7 +319,7 @@ fn persist(me:u64,message:u64,time:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.38: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.39: storage error: {e:?}"));}
         }
     });
 }
@@ -479,7 +481,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.38: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.39: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -612,7 +614,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.38: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.39: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -866,16 +868,22 @@ fn catalog_view(root:&Node)->Result<(),String>{
             continue;
         }
         let table=grid_node(4)?;
-        for label in ["LEVEL","EFFECT","PRICE","RECEIVED UTC"]{cell(&table,label,TextStyle::Label,None)?;}
+        for label in ["LEVEL","EFFECT","PRICE (COINS)","RECEIVED UTC"]{cell(&table,label,TextStyle::Label,None)?;}
         for q in quotes.iter().filter(|q|q.index==index){
             cell(&table,&q.level.to_string(),TextStyle::Body,None)?;
-            cell(&table,&format!("{} → {}",display_effect(index,q.from),display_effect(index,q.to)),TextStyle::Body,None)?;
-            cell(&table,&lf!("{} coins","{} монет",q.cost),TextStyle::Body,Some(GOLD))?;
+            cell(&table,&effect_change(index,q.from,q.to),TextStyle::Body,None)?;
+            cell(&table,&q.cost.to_string(),TextStyle::Body,Some(GOLD))?;
             cell(&table,&utc(q.time),TextStyle::Body,None)?;
         }
         root.insert(&table,None);
     }
-    text(root,"Latest validated quote per level · local receipt time, not purchase time. Historical prices may change; unobserved levels are not estimated.",TextStyle::Muted,None)?;Ok(())
+    text(root,"Last observed prices · receipt time, not purchase time.",TextStyle::Muted,None)?;
+    if ECONOMY_DETAILS.get(){text(root,"Latest validated quote per level · local receipt time, not purchase time. Historical prices may change; unobserved levels are not estimated.",TextStyle::Muted,None)?;}Ok(())
+}
+fn economy_delta_cell(parent:&Node,value:i64,best:Option<i64>)->Result<(),String>{
+    let mut label=ui_state::delta_label(value);
+    if best==Some(value){label.push_str(" ★");}
+    cell(parent,&label,TextStyle::Body,Some(if value>0{GREEN}else if value<0{GOLD}else{ICE}))
 }
 fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let section=ECONOMY_SECTION.with_borrow(|s|*s);
@@ -885,6 +893,7 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     }
     root.insert(&nav,None);
     divider(root)?;
+    detail_button(root,Hook::EconomyDetails,ECONOMY_DETAILS.get())?;
     if section==EconomySection::Catalog{
         return catalog_view(root);
     }
@@ -892,17 +901,25 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     text(root,"Timing · Observations and assumptions",TextStyle::Heading,Some(ICE))?;
     let collect=t.state.as_ref().filter(|_|t.stale.is_none()).map(|s|lf!("{}s","{} с",s.cooldown)).unwrap_or_else(||tr("Unknown").to_owned());
     text(root,&lf!("Throw: {}s (manual observation) · Collect: {} (from /stats)","Бросок: {} с (ручное наблюдение) · Сбор: {} (из /stats)",OBSERVED_THROW_COOLDOWN,collect),TextStyle::Body,Some(ICE))?;
-    text(root,"Separate cooldowns observed manually; channel slow mode and network delay not modeled.",TextStyle::Muted,None)?;
+    text(root,"Slow mode and network delay not modeled.",TextStyle::Muted,None)?;
+    if ECONOMY_DETAILS.get(){text(root,"Separate cooldowns observed manually; channel slow mode and network delay not modeled.",TextStyle::Muted,None)?;}
     let timing=TIMING.with_borrow(|t|*t);
     let intervals=timing.intervals();
     text(root,&lf!("Hypothetical throw intervals · {}–{}s · {}s assumed action gap","Гипотетические интервалы бросков · {}–{} с · допущение между действиями {} с",OBSERVED_THROW_COOLDOWN,MAX_INTERVAL,GAP),TextStyle::Label,None)?;
+    let table=grid_node(3)?;
     for (j,(minus,plus)) in [(Hook::TimingAMinus,Hook::TimingAPlus),(Hook::TimingBMinus,Hook::TimingBPlus),(Hook::TimingCMinus,Hook::TimingCPlus)].into_iter().enumerate(){
-        let controls=row()?;
-        text(&controls,&lf!("{} · {}s","{} · {} с",["A","B","C"][j],intervals[j]),TextStyle::Body,None)?;
-        controls.insert(&node(minus,button("-1s",false))?,None);
-        controls.insert(&node(plus,button("+1s",false))?,None);
-        root.insert(&controls,None);
+        let controls=compact_column()?;
+        text(&controls,&lf!("Scenario {}","Сценарий {}",["A","B","C"][j]),TextStyle::Label,None)?;
+        text(&controls,&lf!("{}s","{} с",intervals[j]),TextStyle::Heading,Some(ICE))?;
+        let buttons=row()?;
+        for (tag,label,disabled) in [(minus,"-1s",intervals[j]<=OBSERVED_THROW_COOLDOWN),(plus,"+1s",intervals[j]>=MAX_INTERVAL)]{
+            let mut component=button(label,false);
+            if let Component::Button(b)=&mut component{b.disabled=disabled;}
+            buttons.insert(&node(tag,component)?,None);
+        }
+        controls.insert(&buttons,None);table.insert(&controls,None);
     }
+    root.insert(&table,None);
     root.insert(&node(Hook::TimingReset,button("Reset scenarios",false))?,None);
     text(root,"Both analysis screens use these settings. Reset on restart or account change.",TextStyle::Muted,None)?;
 
@@ -919,16 +936,23 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     text(root,&lf!("Balance: {} coins","Баланс: {} монет",s.coins),TextStyle::Body,Some(GOLD))?;
     let cards=grid_node(2)?;
     for (j,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){
-        let c=column()?;let heading=row()?;icon(&heading,path);text(&heading,NAMES[j],TextStyle::Heading,None)?;c.insert(&heading,None);
+        let c=compact_column()?;let heading=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;icon(&heading,path);text(&heading,NAMES[j],TextStyle::Body,None)?;c.insert(&heading,None);
         text(&c,&lf!("Level {} / {}","Уровень {} / {}",q.levels[j].0,q.levels[j].1),TextStyle::Label,Some(ICE))?;
         segments(&c,q.levels[j].0,q.levels[j].1,q.levels[j].1)?;
         if let Some(o)=q.offers.iter().find(|o|o.index==j){
-            text(&c,&lf!("{} coins · {}","{} монет · {}",o.cost,tr(if s.coins>=o.cost{"Affordable"}else{"Not affordable"})),TextStyle::Body,Some(if s.coins>=o.cost{GOLD}else{VIOLET}))?;
-            text(&c,&format!("{} → {}",display_effect(j,q.current[j]),display_effect(j,o.value)),TextStyle::Body,None)?;
+            text(&c,&effect_change(j,q.current[j],o.value),TextStyle::Body,Some(ICE))?;
+            text(&c,&lf!("Price: {} coins","Цена: {} монет",o.cost),TextStyle::Body,Some(GOLD))?;
+            if s.coins>=o.cost{
+                text(&c,"Affordable",TextStyle::Label,Some(GREEN))?;
+            }else{
+                text(&c,&lf!("Need {} more coins","Не хватает {} монет",o.cost-s.coins),TextStyle::Label,Some(GOLD))?;
+            }
         }else{text(&c,&lf!("Max level · {}","Макс. уровень · {}",display_effect(j,q.current[j])),TextStyle::Body,Some(GREEN))?;}
         cards.insert(&c,None);
     }
     root.insert(&cards,None);
+    text(root,"Last matching shop quote · not a live price guarantee.",TextStyle::Muted,None)?;
+    if ECONOMY_DETAILS.get(){text(root,"Prices and effects are observed offers, not purchase actions. Refresh redraws local state only.",TextStyle::Muted,None)?;}
 
         return Ok(());
     }
@@ -936,44 +960,67 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let intervals=timing.intervals();
     text(root,&lf!("Offline estimates · {} / {} / {}s scenarios","Локальные оценки · сценарии {} / {} / {} с",intervals[0],intervals[1],intervals[2]),TextStyle::Muted,None)?;
     if section==EconomySection::Compare{
-    text(root,&lf!("Upgrade comparison · {} hour (offline)","Сравнение улучшений · {} ч (локально)",HORIZON/3600),TextStyle::Heading,Some(ICE))?;
-    text(root,"Hypothetical upfront purchase, even if not affordable.",TextStyle::Muted,None)?;
-    let scenarios=timing.scenarios();
-    let baseline=scenarios.map(|scenario|project(i.current,i.balls,scenario));
-    let table=grid_node(4)?;
-    cell(&table,"UPGRADE / METRIC",TextStyle::Label,None)?;
-    for (j,interval) in intervals.into_iter().enumerate(){cell(&table,&lf!("{} · {interval}s","{} · {interval} с",["A","B","C"][j]),TextStyle::Label,None)?;}
-    cell(&table,"Baseline hits",TextStyle::Body,None)?;
-    for p in baseline{cell(&table,&format!("{:.1}",p.hits),TextStyle::Body,None)?;}
-    cell(&table,"Baseline gross coins",TextStyle::Body,None)?;
-    for p in baseline{cell(&table,&format!("{:.1}",p.earned),TextStyle::Body,None)?;}
-    for o in &i.offers{
-        let mut p=i.current;p[o.index]=o.value;
-        let rows=scenarios.map(|scenario|project(p,i.balls,scenario));
-        cell(&table,&lf!("{} · hits","{} · попадания",tr(NAMES[o.index])),TextStyle::Body,Some(ICE))?;
-        for j in 0..3{let d=rows[j].hits-baseline[j].hits;cell(&table,&format!("{d:+.1}"),TextStyle::Body,Some(if d>0.0{GREEN}else{ICE}))?;}
-        cell(&table,"Net coins",TextStyle::Label,None)?;
-        for j in 0..3{let d=rows[j].earned-baseline[j].earned-f64::from(o.cost);cell(&table,&format!("{d:+.1}"),TextStyle::Body,Some(if d>=0.0{GREEN}else{GOLD}))?;}
-    }
-    root.insert(&table,None);
-
+        text(root,&lf!("Upgrade comparison · {} hour (offline)","Сравнение улучшений · {} ч (локально)",HORIZON/3600),TextStyle::Heading,Some(ICE))?;
+        text(root,"Hypothetical upfront purchase, even if not affordable.",TextStyle::Muted,None)?;
+        let scenarios=timing.scenarios();
+        let baseline=scenarios.map(|scenario|project(i.current,i.balls,scenario));
+        let table=grid_node(4)?;
+        cell(&table,"BASELINE",TextStyle::Label,None)?;
+        for (j,interval) in intervals.into_iter().enumerate(){cell(&table,&lf!("{} · {interval}s","{} · {interval} с",["A","B","C"][j]),TextStyle::Label,None)?;}
+        cell(&table,"Baseline hits",TextStyle::Body,None)?;
+        for p in baseline{cell(&table,&format!("{:.1}",p.hits),TextStyle::Body,None)?;}
+        cell(&table,"Baseline gross coins",TextStyle::Body,None)?;
+        for p in baseline{cell(&table,&format!("{:.1}",p.earned),TextStyle::Body,None)?;}
+        root.insert(&table,None);
+        if i.offers.is_empty(){text(root,"No next-level offers to compare.",TextStyle::Muted,None)?;return Ok(());}
+        let deltas:Vec<_>=i.offers.iter().map(|o|{
+            let mut p=i.current;p[o.index]=o.value;
+            let rows=scenarios.map(|scenario|project(p,i.balls,scenario));
+            let hits=std::array::from_fn::<_,3,_>(|j|ui_state::delta_tenths(rows[j].hits-baseline[j].hits));
+            let net=std::array::from_fn::<_,3,_>(|j|ui_state::delta_tenths(rows[j].earned-baseline[j].earned-f64::from(o.cost)));
+            (o,hits,net)
+        }).collect();
+        let best_hits=std::array::from_fn::<_,3,_>(|j|ui_state::best_positive(deltas.iter().map(|(_,hits,_)|hits[j])));
+        let best_net=std::array::from_fn::<_,3,_>(|j|ui_state::best_positive(deltas.iter().map(|(_,_,net)|net[j])));
+        divider(root)?;text(root,"Change versus no purchase",TextStyle::Heading,Some(ICE))?;
+        let table=grid_node(4)?;
+        cell(&table,"UPGRADE / METRIC",TextStyle::Label,None)?;
+        for (j,interval) in intervals.into_iter().enumerate(){cell(&table,&lf!("{} · {interval}s","{} · {interval} с",["A","B","C"][j]),TextStyle::Label,None)?;}
+        for (o,hits,net) in deltas{
+            cell(&table,tr(NAMES[o.index]),TextStyle::Body,Some(ICE))?;
+            for j in 0..3{economy_delta_cell(&table,hits[j],best_hits[j])?;}
+            cell(&table,&lf!("Δ coins · cost {}","Δ монет · цена {}",o.cost),TextStyle::Label,None)?;
+            for j in 0..3{economy_delta_cell(&table,net[j],best_net[j])?;}
+        }
+        root.insert(&table,None);
+        text(root,"First row: Δ hits · second: Δ coins after cost. ★ Largest positive change per metric and scenario; ties shown.",TextStyle::Muted,None)?;
+        if ECONOMY_DETAILS.get(){
+            text(root,"Coin change = upgraded gross earnings − baseline gross earnings − purchase price. Stars compare observed next-level offers at displayed precision, not overall optimal strategies.",TextStyle::Muted,None)?;
+        }
         return Ok(());
     }
     text(root,"Monte Carlo · Offline comparison",TextStyle::Heading,Some(ICE))?;
-    text(root,"16 screening / 64 held-out runs per scenario. Each observed offer at most once; no unknown levels. Independent hits; existing collection deadline unchanged.",TextStyle::Muted,None)?;
+    text(root,"Hypothetical sequences · not a live forecast.",TextStyle::Muted,None)?;
+    if ECONOMY_DETAILS.get(){text(root,"16 screening / 64 held-out runs per scenario. Each observed offer at most once; no unknown levels. Independent hits; existing collection deadline unchanged.",TextStyle::Muted,None)?;}
     let result=MODEL_CACHE.with_borrow_mut(|cache|ModelCache::evaluate(cache,&i,timing));
     let count=(0..=i.offers.len()).map(|k|(0..k).fold(1usize,|a,j|a*(i.offers.len()-j))).sum::<usize>();
     text(root,&lf!("{count} candidate sequences · {}s horizon","Вариантов: {count} · горизонт {} с",HORIZON),TextStyle::Label,None)?;
     for (j,m) in result.iter().enumerate(){
         let sequence=m.sequence.iter().map(|o|tr(NAMES[o.index])).collect::<Vec<_>>().join(" → ");
-        text(root,&lf!("{} · {}s assumption · {}","{} · допущение {} с · {}",["A","B","C"][j],intervals[j],if sequence.is_empty(){tr("No purchase")}else{&sequence}),TextStyle::Heading,Some(ICE))?;
+        text(root,&lf!("Scenario {} · {}s","Сценарий {} · {} с",["A","B","C"][j],intervals[j]),TextStyle::Heading,Some(ICE))?;
+        text(root,&lf!("Screen-selected plan: {}","Выбранный моделью план: {}",if sequence.is_empty(){tr("No purchase")}else{&sequence}),TextStyle::Body,None)?;
         let a=format!("{:.1}",m.baseline.mean_hits());let b=format!("{:.1}",m.result.mean_hits());
-        let delta=format!("{:+.1}",m.result.mean_hits()-m.baseline.mean_hits());let coins=format!("{:.1}",m.result.mean_coins());
-        grid(root,&[("BASELINE HITS",&a,ICE),("MODEL HITS",&b,GREEN),("DIFFERENCE",&delta,GREEN),("ENDING COINS",&coins,GOLD)])?;
-        text(root,&lf!("P10–P90: {}–{} hits · Completed: {:.0}%","P10–P90: {}–{} попад. · Выполнено: {:.0}%",m.result.p10,m.result.p90,100.0*f64::from(m.result.completed)/f64::from(m.result.count)),TextStyle::Body,None)?;
+        let difference=ui_state::delta_tenths(m.result.mean_hits()-m.baseline.mean_hits());
+        let delta=ui_state::delta_label(difference);let coins=format!("{:.1}",m.result.mean_coins());
+        grid(root,&[("MODEL HITS",&b,GREEN),("HIT CHANGE",&delta,if difference>0{GREEN}else if difference<0{GOLD}else{ICE}),("BASELINE HITS",&a,ICE),("ENDING COINS",&coins,GOLD)])?;
+        text(root,&lf!("P10–P90: {}–{} hits · Plan completed: {:.0}%","P10–P90: {}–{} попад. · План выполнен: {:.0}%",m.result.p10,m.result.p90,100.0*f64::from(m.result.completed)/f64::from(m.result.count)),TextStyle::Body,None)?;
         divider(root)?;
     }
-    text(root,"Screen-selected hypothetical sequences, not proven optimal or live forecasts. Refresh redraws local state only.",TextStyle::Muted,None)?;Ok(())
+    text(root,"Selected plans are not proven optimal.",TextStyle::Muted,None)?;
+    if ECONOMY_DETAILS.get(){
+        text(root,"Screen-selected hypothetical sequences, not proven optimal or live forecasts. Refresh redraws local state only.",TextStyle::Muted,None)?;
+        text(root,"P10–P90 summarizes held-out trial hit counts; plan completion is the share of trials purchasing every selected offer.",TextStyle::Muted,None)?;
+    }Ok(())
 }
 const BALANCE_SCOPES:[(Hook,&str);4]=[(Hook::Balance15m,"15m"),(Hook::Balance1h,"1h"),(Hook::BalanceAll,"All"),(Hook::BalanceCurrent,"Current segment")];
 fn balance_scope()->BalanceWindow{
@@ -1123,7 +1170,7 @@ fn copy_diagnostics()->Result<(),String>{
     let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
     let statuses=[SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
         boards[0],boards[1],boards[2],ranks[0],ranks[1]];
-    let data=report.render("2.1.0-dev.38",&sunbird_version(),statuses);
+    let data=report.render("2.1.0-dev.39",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1207,7 +1254,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     // The modal title already carries the version. Overview does not
     // repeat it or insert another divider before the primary figures.
     if screen!=Hook::Overview{
-        text(&root,if russian(){"2.1.0-dev.38 · Наблюдение · Локальный архив"}else{"2.1.0-dev.38 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
+        text(&root,if russian(){"2.1.0-dev.39 · Наблюдение · Локальный архив"}else{"2.1.0-dev.39 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
         divider(&root)?;
     }
     if screen==Hook::Diagnostics {
@@ -1438,7 +1485,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let body = content(screen)?;
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.38", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.39", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1634,15 +1681,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.38",
-    version: "2.1.0-dev.38",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.39",
+    version: "2.1.0-dev.39",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.38".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.39".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1656,7 +1703,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.0-dev.38: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.39: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1699,9 +1746,12 @@ impl Plugin for Preview {
                     BALANCE_SCOPE.set(tag);update(Hook::Session)
                 }else{Ok(())}
             },
-            (Hook::BoardDetails|Hook::SessionDetails,Event::Press)=>{
+            (Hook::BoardDetails|Hook::SessionDetails|Hook::EconomyDetails,Event::Press)=>{
                 let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|p.screen));
                 match (tag,screen){
+                    (Hook::EconomyDetails,Some(Hook::Economy))=>{
+                        ECONOMY_DETAILS.set(!ECONOMY_DETAILS.get());update(Hook::Economy)
+                    },
                     (Hook::BoardDetails,Some(Hook::Leaderboard)) if BOARD_SECTION.with_borrow(|s|*s!=BoardSection::History)=>{
                         BOARD_DETAILS.set(!BOARD_DETAILS.get());update(Hook::Leaderboard)
                     },
@@ -1777,7 +1827,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.38: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.39: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }
