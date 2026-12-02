@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Diagnostics;
+using System.Globalization;
 
 namespace Snowball.Desktop.Services;
 
@@ -10,7 +12,8 @@ internal sealed record SessionReport(
     ulong Hits, ulong Misses, ulong Collects, bool ObservationFault,
     bool CompletionFault, bool UserStopped, bool SawStats, bool SawShop,
     string? FirstInventory, string? FirstCoins, string? LastInventory,
-    string? LastCoins, string? LastCooldown, string? LastBatch, string FailureKind);
+    string? LastCoins, string? LastCooldown, string? LastBatch, string FailureKind,
+    long SessionElapsedMs, ulong ResponseSamples, ulong? ResponseMinMs, double? ResponseMeanMs, ulong? ResponseMaxMs);
 
 internal sealed class SessionReportStore(string directory)
 {
@@ -36,6 +39,22 @@ internal sealed class SessionReportBuilder(DateTimeOffset started, string mode, 
 {
     private Observation? first, last;
     private bool sawStats, sawShop;
+    private readonly Stopwatch elapsed = Stopwatch.StartNew();
+    private ulong samples, minimum = ulong.MaxValue, maximum;
+    private double mean;
+    internal void ObserveLine(string line)
+    {
+        const string prefix = "Observed response latency: ";
+        const string suffix = " ms";
+        if (!line.StartsWith(prefix, StringComparison.Ordinal) || !line.EndsWith(suffix, StringComparison.Ordinal) ||
+            line.Length <= prefix.Length + suffix.Length ||
+            !ulong.TryParse(line.AsSpan(prefix.Length, line.Length - prefix.Length - suffix.Length),
+                NumberStyles.None, CultureInfo.InvariantCulture, out var value) || samples == ulong.MaxValue) return;
+        samples++;
+        minimum = Math.Min(minimum, value);
+        maximum = Math.Max(maximum, value);
+        mean += ((double)value - mean) / samples;
+    }
     internal void Observe(Observation observation)
     {
         if (observation.Inventory == "—") return;
@@ -46,8 +65,9 @@ internal sealed class SessionReportBuilder(DateTimeOffset started, string mode, 
     }
 
     internal SessionReport Finish(string state, int? exitCode, SessionOutcome outcome, bool observationFault, string failureKind)
-        => new(2, started, DateTimeOffset.UtcNow, mode, state, exitCode, expected,
+        => new(3, started, DateTimeOffset.UtcNow, mode, state, exitCode, expected,
             outcome.Confirmed, outcome.Hits, outcome.Misses, outcome.Collects,
             observationFault, outcome.Faulted, outcome.UserStopped, sawStats, sawShop,
-            first?.Inventory, first?.Coins, last?.Inventory, last?.Coins, last?.Cooldown, last?.Batch, failureKind);
+            first?.Inventory, first?.Coins, last?.Inventory, last?.Coins, last?.Cooldown, last?.Batch, failureKind,
+            elapsed.ElapsedMilliseconds, samples, samples == 0 ? null : minimum, samples == 0 ? null : mean, samples == 0 ? null : maximum);
 }

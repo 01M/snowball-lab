@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, experiment/automation]
     paths:
+      - 'companion/**'
       - 'wasm/src/**'
       - 'wasm/Cargo.toml'
       - 'wasm/build.ps1'
@@ -25,6 +26,7 @@ permissions:
 
 jobs:
   build:
+    if: github.ref != 'refs/heads/experiment/automation' || github.event_name != 'push'
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -90,7 +92,7 @@ jobs:
           retention-days: 14
 
   companion:
-    # Experimental manual runs only; stable main/release behavior unchanged.
+    # Experimental branch pushes and manual runs; no release publication.
     if: github.ref == 'refs/heads/experiment/automation'
     runs-on: windows-2025
     timeout-minutes: 20

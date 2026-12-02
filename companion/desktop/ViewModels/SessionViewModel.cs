@@ -372,6 +372,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             var completionWasFaulted = sessionOutcome?.Faulted == true;
             sessionOutcome?.Observe(line);
+            reportBuilder?.ObserveLine(line);
             if (!completionWasFaulted && sessionOutcome?.Faulted == true)
             {
                 State = "Error";

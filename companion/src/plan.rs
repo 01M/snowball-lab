@@ -166,6 +166,42 @@ mod tests{
         }
         assert_eq!(before.snapshot.inventory,Some((17,20,480)));
     }
+    #[test]fn long_offline_observation_replay(){
+        // Deterministic synthetic frames only: no UI, sockets, accounts or real commands.
+        let mut receiver=crate::bridge_protocol::Receiver::default();
+        let start=Frame{seq:1,kind:Kind::Start,snapshot:Snapshot::EMPTY,command:WireCommand::None,result:ResultCode::None};
+        assert!(receiver.accept(&start));
+        let mut before=frame(2,20,0,WireCommand::Stats,ResultCode::Stats);
+        before.snapshot=before.snapshot.with_timing(18,6);
+        assert!(receiver.accept(&before));
+        let mut throws=0u32;
+        let mut collects=0u32;
+        for i in 0..10_000u64{
+            let (balls,_,coins)=before.snapshot.inventory.unwrap();
+            let (command,wire,result,next_balls,next_coins)=if balls==0{
+                collects+=1;
+                (Command::Collect,WireCommand::Collect,ResultCode::Collected,6,coins)
+            }else{
+                throws+=1;
+                let hit=i%2==0;
+                (Command::Throw,WireCommand::Throw,if hit{ResultCode::Hit}else{ResultCode::Miss},balls-1,coins+if hit{10}else{3})
+            };
+            let mut after=frame(before.seq+1,next_balls,next_coins,wire,result);
+            after.snapshot=after.snapshot.with_timing(18,6);
+            let decoded=Frame::parse(after.encode().as_bytes()).unwrap();
+            assert!(ready(before,command));
+            assert!(verify(before,decoded,command).is_ok());
+            let mut gap=decoded;gap.seq+=1;
+            assert!(!receiver.accept(&gap));
+            assert!(receiver.accept(&decoded));
+            assert!(!receiver.accept(&decoded));
+            before=decoded;
+        }
+        assert_eq!(throws+collects,10_000);
+        assert!(throws>0&&collects>0);
+        let end=Frame{seq:before.seq+1,kind:Kind::End,snapshot:Snapshot::EMPTY,command:WireCommand::None,result:ResultCode::None};
+        assert!(receiver.accept(&end)&&receiver.ended());
+    }
     #[test]fn no_retry_on_refusal_or_gap(){
         let a=frame(2,18,788,WireCommand::Stats,ResultCode::Stats);
         for result in [ResultCode::Cooldown,ResultCode::SelfTarget,ResultCode::Duplicate,ResultCode::Empty,ResultCode::Rejected,ResultCode::Unverified]{

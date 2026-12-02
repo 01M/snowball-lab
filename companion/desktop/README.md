@@ -207,3 +207,14 @@ timeouts, sequence validation, Stop and job ownership remain active. Errors
 stop input; there is no automatic restart or retry of uncertain delivery.
 The progress display shows confirmed actions rather than a percentage. Local
 session reports use schema 2 with null Expected for an unlimited session.
+
+### Unlimited regression and measurement baseline
+
+Experimental branch pushes now run the Windows Companion CI. The offline
+regression replays 10,000 synthetic observation frames with duplicate and gap
+checks. It is not a live interaction or throughput benchmark. Report schema 3
+adds monotonic whole-session elapsed milliseconds and count/min/mean/max of
+native response latency log samples. These measurements include responses
+observed before an action is fully confirmed, not just completed steps.
+Missing samples are represented by null statistics. Memory use for these
+aggregates is constant. No command timings or permissions were changed.

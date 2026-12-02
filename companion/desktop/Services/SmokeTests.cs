@@ -280,6 +280,15 @@ internal static class SmokeTests
             var continuousReport = new SessionReportBuilder(DateTimeOffset.UtcNow, "Unlimited test cycle", null)
                 .Finish("Stopped", 1, continuous, false, "none");
             if (continuousReport.Expected is not null || continuousReport.Confirmed != 128 || !continuousReport.UserStopped) return 77;
+            var latencyBuilder = new SessionReportBuilder(DateTimeOffset.UtcNow, "Offline fixture", null);
+            foreach (var line in new[] { "Observed response latency: 100 ms", "Observed response latency: 300 ms",
+                "Observed response latency: 200 ms", "Observed response latency: -1 ms", "Observed response latency: bad ms" })
+                latencyBuilder.ObserveLine(line);
+            var latencyReport = latencyBuilder.Finish("Stopped", 0, continuous, false, "none");
+            if (latencyReport.ResponseSamples != 3 || latencyReport.ResponseMinMs != 100 ||
+                latencyReport.ResponseMaxMs != 300 || latencyReport.ResponseMeanMs != 200 ||
+                latencyReport.SessionElapsedMs < 0 || latencyReport.Version != 3) return 78;
+            if (continuousReport.ResponseSamples != 0 || continuousReport.ResponseMeanMs is not null) return 79;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }
