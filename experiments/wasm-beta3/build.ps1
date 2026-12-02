@@ -20,7 +20,8 @@ if (-not (Test-Path -LiteralPath $WorkDir)) {
 }
 $head = (git -C $WorkDir rev-parse HEAD).Trim()
 if ($head -ne $commit) { throw "Unexpected SDK revision: $head" }
-$plugin = Join-Path $WorkDir 'plugins/snowball-lab-beta3'
+# Keep the original plugin identity. Use a dedicated fresh SDK checkout for Beta 3.
+$plugin = Join-Path $WorkDir 'plugins/snowball-lab-beta2'
 if (Test-Path -LiteralPath $plugin) {
     foreach ($rel in @('Cargo.toml','src/lib.rs','src/core.rs','src/archive.rs','src/tests.rs','src/board.rs')) {
         $existing = Join-Path $plugin $rel
@@ -38,10 +39,8 @@ $manifest = Join-Path $WorkDir 'plugins/Cargo.toml'
 $original = Get-Content -LiteralPath $manifest -Raw
 $anchor = 'members  = ['
 if (-not $original.Contains($anchor)) { throw "Workspace format changed." }
-# Same Cargo package identity as Beta 2; only one member may be active.
-$next = $original.Replace('"snowball-lab-beta2"', '"snowball-lab-beta3"')
-if (-not $next.Contains('"snowball-lab-beta3"')) {
-    $next = $next.Replace($anchor, ($anchor + [Environment]::NewLine + '  "snowball-lab-beta3",'))
+if (-not $original.Contains('"snowball-lab-beta2"')) {
+    $original.Replace($anchor, ($anchor + [Environment]::NewLine + '  "snowball-lab-beta2",')) | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
 }
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 $file = Join-Path $OutputDir 'snowball-lab-beta2.wasm'
@@ -51,10 +50,8 @@ if (-not ((rustup toolchain list) -match '^nightly-2026-11-20-')) {
 }
 Push-Location $WorkDir
 try {
-    $next | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM -NoNewline
     cargo +nightly-2026-11-20 run --release -p plugin-pack -- $plugin --out $OutputDir
 } finally {
-    $original | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM -NoNewline
     Pop-Location
 }
 if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Expected component not produced." }
