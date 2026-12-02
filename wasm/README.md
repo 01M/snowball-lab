@@ -103,3 +103,15 @@ For a new stable release, update the Cargo version, plugin manifest/UI version a
 Publishing a stable Latest release triggers distribution. It downloads the two actual release assets, verifies the checksum and GitHub asset digests, and updates only the WASM file on the existing distribution branch, using the previous blob SHA as a conflict guard. Older/non-Latest releases and prereleases do not replace the stable URL. If needed, manually dispatch Stable distribution from main; the run is a no-op when the identical blob is already installed. No rebuild or tag movement occurs. The distribution branch must already contain the WASM file. Publishing from another workflow using GITHUB_TOKEN does not reliably trigger another workflow; manual publication is intentional.
 
 The first workflow execution must be verified before relying on CI or future publishing. No change to the already published v2.1.0 binary, tag or distribution is required.
+
+## Release-specific notices (v2.1.1)
+
+After the draft workflow succeeds, run from the repository root with Python 3.11+, authenticated gh and the pinned Rust nightly installed:
+
+```powershell
+$bundle = Join-Path $env:TEMP "snowball-lab-v2.1.1-THIRD_PARTY_LICENSES.zip"
+py -3 wasm/tools/collect_notices.py --manifest wasm/licenses/v2.1.1.json --out $bundle
+if ($LASTEXITCODE -ne 0) { throw "Notice collection failed" }
+```
+
+Review the ZIP and its dependency index; then copy/upload as `THIRD_PARTY_LICENSES.zip` to the matching draft. The collector requires the actual draft artifact to match its recorded checksum, rejects an existing output, and does not publish. If the pinned toolchain's COPYRIGHT-library.html is missing or any source/notice fails verification, stop rather than distributing an incomplete bundle. This companion package does not relicense dependencies or certify the legal status of the combined binary. The exact release tag and build remain unchanged.

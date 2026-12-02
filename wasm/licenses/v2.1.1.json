@@ -1,0 +1,191 @@
+{
+  "repository": "01M/snowball-lab",
+  "tag": "v2.1.1",
+  "source_commit": "b6678cbdae834008619aa63dd9fb782dc2cf50fe",
+  "run_id": 46957171586,
+  "build_job_id": 143734794305,
+  "wasm_size": 306440,
+  "wasm_sha256": "de89035e3c15023f3a27643529daf48c227b413fa721d9096721c4343b8cd830",
+  "sdk_commit": "3c0869fec4353e1dd46355c78f9b515c9eb0ffda",
+  "rust_toolchain": "nightly-2026-11-20",
+  "rust_commit": "6905905bb7727fd0f9223f5fdc9ad4e62236d5a2",
+  "scope": "All registry packages reported as compiled during the guest build, including build-time dependencies; not a linked-symbol inventory.",
+  "packages": [
+    {
+      "name": "allocator-api2",
+      "version": "0.4.0"
+    },
+    {
+      "name": "anyhow",
+      "version": "1.0.105"
+    },
+    {
+      "name": "bitflags",
+      "version": "2.13.2"
+    },
+    {
+      "name": "cfg-if",
+      "version": "1.0.4"
+    },
+    {
+      "name": "dlmalloc",
+      "version": "0.2.14"
+    },
+    {
+      "name": "equivalent",
+      "version": "1.0.3"
+    },
+    {
+      "name": "foldhash",
+      "version": "0.2.0"
+    },
+    {
+      "name": "hashbrown",
+      "version": "0.17.1"
+    },
+    {
+      "name": "hashbrown",
+      "version": "0.17.2"
+    },
+    {
+      "name": "heck",
+      "version": "0.5.0"
+    },
+    {
+      "name": "id-arena",
+      "version": "2.3.0"
+    },
+    {
+      "name": "indexmap",
+      "version": "2.14.2"
+    },
+    {
+      "name": "itoa",
+      "version": "1.0.19"
+    },
+    {
+      "name": "leb128fmt",
+      "version": "0.1.0"
+    },
+    {
+      "name": "libc",
+      "version": "0.2.191"
+    },
+    {
+      "name": "lock_api",
+      "version": "0.4.14"
+    },
+    {
+      "name": "log",
+      "version": "0.4.35"
+    },
+    {
+      "name": "macro-string",
+      "version": "0.3.0"
+    },
+    {
+      "name": "memchr",
+      "version": "2.8.3"
+    },
+    {
+      "name": "prettyplease",
+      "version": "0.3.0"
+    },
+    {
+      "name": "proc-macro2",
+      "version": "1.0.107"
+    },
+    {
+      "name": "quote",
+      "version": "1.0.47"
+    },
+    {
+      "name": "rustc-demangle",
+      "version": "0.1.28"
+    },
+    {
+      "name": "rustc-literal-escaper",
+      "version": "0.0.8"
+    },
+    {
+      "name": "scopeguard",
+      "version": "1.2.0"
+    },
+    {
+      "name": "semver",
+      "version": "1.0.28"
+    },
+    {
+      "name": "serde",
+      "version": "1.0.229"
+    },
+    {
+      "name": "serde_core",
+      "version": "1.0.229"
+    },
+    {
+      "name": "serde_derive",
+      "version": "1.0.229"
+    },
+    {
+      "name": "serde_json",
+      "version": "1.0.154"
+    },
+    {
+      "name": "syn",
+      "version": "2.0.119"
+    },
+    {
+      "name": "syn",
+      "version": "3.0.10"
+    },
+    {
+      "name": "talc",
+      "version": "5.1.1"
+    },
+    {
+      "name": "unicode-ident",
+      "version": "1.0.27"
+    },
+    {
+      "name": "wasm-encoder",
+      "version": "0.262.0"
+    },
+    {
+      "name": "wasm-metadata",
+      "version": "0.262.0"
+    },
+    {
+      "name": "wasmparser",
+      "version": "0.262.0"
+    },
+    {
+      "name": "wit-bindgen",
+      "version": "0.63.0"
+    },
+    {
+      "name": "wit-bindgen-core",
+      "version": "0.63.0"
+    },
+    {
+      "name": "wit-bindgen-rust",
+      "version": "0.63.0"
+    },
+    {
+      "name": "wit-bindgen-rust-macro",
+      "version": "0.63.0"
+    },
+    {
+      "name": "wit-component",
+      "version": "0.262.0"
+    },
+    {
+      "name": "wit-parser",
+      "version": "0.262.0"
+    },
+    {
+      "name": "zmij",
+      "version": "1.0.23"
+    }
+  ]
+}
