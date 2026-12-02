@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.2 — Economy layout
+
+- Split Economy into Shop, Comparison, Simulation and Timing subviews. Shop is the default when opening the panel.
+- Keep analysis and settings off the shop screen; render only the selected subview. No changes to the model, storage or gateway behavior.
+- Timing controls and both analysis tables were reported working in dev.1. Dev.2 needs a local build and UI check.
+
 ## 2.1.0-dev.1 — Economy timing
 
 - Label the manually observed three-second throw cooldown separately from hypothetical action intervals and the reported collect cooldown.
