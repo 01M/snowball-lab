@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.31 — English/Russian presentation (polish step 6b)
+
+- Add English/Russian selector in Diagnostics; translate navigation, screen labels, dynamic messages, durations, upgrade effects, event descriptions, known statuses and Quick Actions. Unknown canonical strings fall back to English. Parser, logs and canonical exports remain language-independent.
+- Persist language in the existing UI preference record using schema 2; read schema 1 with English default and preserve Composer/preset choices. Only explicit changes write preferences. Reset restores English; no game data schema/key or permission changes.
+- Clarify empty history/storage states. Three added native tests (132 expected); compilation, actual full translation coverage, language switching, persistence and host layout remain pending.
+
 ## 2.1.0-dev.30 — Persistent UI preferences (polish step 6a)
 
 - Add Composer entry opt-out and retry, three selectable Ctrl+Alt digit presets (7/8/9) and explicit UI preference reset in Diagnostics. Key interception remains off after plugin reload; change preset while disabled. Guard callbacks against inactive presets.

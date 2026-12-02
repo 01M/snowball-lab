@@ -77,24 +77,30 @@ impl ShortcutPreset{
     pub fn label(self)->&'static str{match self{Self::Seven=>"Ctrl+Alt+7",Self::Eight=>"Ctrl+Alt+8",Self::Nine=>"Ctrl+Alt+9"}}
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct Preferences{pub composer:bool,pub shortcut:ShortcutPreset}
+pub struct Preferences{pub composer:bool,pub shortcut:ShortcutPreset,pub language:crate::locale::Language}
 impl Preferences{
-    pub const DEFAULT:Self=Self{composer:true,shortcut:ShortcutPreset::Nine};
+    pub const DEFAULT:Self=Self{composer:true,shortcut:ShortcutPreset::Nine,language:crate::locale::Language::English};
     pub fn encode(self)->String{
-        crate::storage_codec::encode_numbers(&[1,u64::from(self.composer),self.shortcut.digit()])
+        crate::storage_codec::encode_numbers(&[2,u64::from(self.composer),self.shortcut.digit(),self.language.code()])
     }
     pub fn decode(raw:&str)->Option<Self>{
         if raw.len()>128{return None;}
-        let mut v=[0u64;4];let mut parts=raw.trim().strip_prefix('[')?.strip_suffix(']')?.split(',');
-        for n in &mut v{
-            let part=parts.next()?.trim();
-            if part.is_empty()||!part.bytes().all(|b|b.is_ascii_digit()){return None;}
-            *n=part.parse().ok()?;
+        let mut v=Vec::with_capacity(5);
+        for part in raw.trim().strip_prefix('[')?.strip_suffix(']')?.split(','){
+            let part=part.trim();
+            if v.len()==5||part.is_empty()||!part.bytes().all(|b|b.is_ascii_digit()){return None;}
+            v.push(part.parse::<u64>().ok()?);
         }
-        if parts.next().is_some()||v[0]!=1||crate::storage_codec::checksum(&v[..3])!=v[3]{return None;}
+        let checksum=v.pop()?;
+        if crate::storage_codec::checksum(&v)!=checksum{return None;}
+        let language=match v.as_slice(){
+            [1,_,_]=>crate::locale::Language::English,
+            [2,_,_,language]=>crate::locale::Language::from_code(*language)?,
+            _=>return None,
+        };
         let composer=match v[1]{0=>false,1=>true,_=>return None};
         let shortcut=match v[2]{7=>ShortcutPreset::Seven,8=>ShortcutPreset::Eight,9=>ShortcutPreset::Nine,_=>return None};
-        Some(Self{composer,shortcut})
+        Some(Self{composer,shortcut,language})
     }
 }
 /// Missing data and invalid data are distinct; a corrupt/unknown version
@@ -209,8 +215,10 @@ mod tests{
     #[test]fn preferences_roundtrip_all_presets_and_composer_states(){
         for composer in [false,true]{
             for shortcut in ShortcutPreset::ALL{
-                let p=Preferences{composer,shortcut};
-                assert_eq!(Preferences::decode(&p.encode()),Some(p));
+                for language in [crate::locale::Language::English,crate::locale::Language::Russian]{
+                    let p=Preferences{composer,shortcut,language};
+                    assert_eq!(Preferences::decode(&p.encode()),Some(p));
+                }
                 assert_eq!(shortcut.key(),shortcut.digit().to_string());
             }
         }
@@ -218,17 +226,23 @@ mod tests{
         assert!(Preferences::DEFAULT.composer);
     }
     #[test]fn preferences_reject_bad_version_values_and_extra_fields(){
-        for v in [vec![2,1,9],vec![1,2,9],vec![1,1,6],vec![1,1,9,1],vec![1,1]]{
+        for v in [vec![2,1,9],vec![2,1,9,2],vec![1,2,9],vec![1,1,6],vec![1,1,9,1],vec![1,1]]{
             assert_eq!(Preferences::decode(&crate::storage_codec::encode_numbers(&v)),None);
         }
         for raw in ["","[1,1,9,0]","[1,+1,9,0]","[1,1,9,0,0]"]{assert_eq!(Preferences::decode(raw),None);}
         assert_eq!(Preferences::decode(&" ".repeat(129)),None);
     }
+    #[test]fn preferences_read_legacy_v1_without_losing_choices(){
+        let old=crate::storage_codec::encode_numbers(&[1,0,8]);
+        let p=Preferences::decode(&old).unwrap();
+        assert_eq!(p,Preferences{composer:false,shortcut:ShortcutPreset::Eight,language:crate::locale::Language::English});
+        assert_eq!(Preferences::decode(&p.encode()),Some(p));
+    }
     #[test]fn preferences_missing_and_invalid_load_differ(){
         let (p,s)=PreferenceLoad::read(None);assert_eq!(p,Preferences::DEFAULT);assert_eq!(s,PreferenceLoad::Missing);
         let (p,s)=PreferenceLoad::read(Some("bad"));assert_eq!(p,Preferences::DEFAULT);assert_eq!(s,PreferenceLoad::Invalid);
         assert!(!s.may_write(false));assert!(s.may_write(true));
-        let p=Preferences{composer:false,shortcut:ShortcutPreset::Eight};
+        let p=Preferences{composer:false,shortcut:ShortcutPreset::Eight,language:crate::locale::Language::Russian};
         assert_eq!(PreferenceLoad::read(Some(&p.encode())),(p,PreferenceLoad::Loaded));
     }
     #[test]fn segment_span_uses_only_accepted_observations(){

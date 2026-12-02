@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.30.
+//! Snowball Bot observation; local archive 2.1.0-dev.31.
 mod core;
 mod archive;
 mod board;
@@ -7,10 +7,12 @@ mod history;
 mod journal;
 mod storage_codec;
 mod ui_state;
+mod locale;
+use locale::Language;
 use crate::journal::Journal;
 use crate::history::{History,Rank,display_rank};
-use crate::economy::{Shop,Input,Multi,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project,multi,effect};
-use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,inventory_fill,window_rows,span_text,trend_range,trend_coords,tile_path,PlotSize};
+use crate::economy::{Shop,Input,Multi,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project,multi};
+use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,inventory_fill,window_rows,trend_range,trend_coords,tile_path,PlotSize};
 use crate::archive::{Archive,Record};
 use crate::core::{Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,classify_update,UpdateDecision,StatsOwner,stats_owner,stats_title};
 use std::cell::{Cell, RefCell};
@@ -31,7 +33,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -121,6 +123,16 @@ thread_local! {
     static SHOP_STATUS: RefCell<&'static str> = const { RefCell::new("Waiting for shop") };
     static SUBS: RefCell<Vec<Subscription>> = const { RefCell::new(Vec::new()) };
 }
+fn russian()->bool{PREFERENCES.get().language==Language::Russian}
+fn tr(value:&str)->&str{locale::text(PREFERENCES.get().language,value)}
+fn display_span(ms:u64)->String{locale::duration(PREFERENCES.get().language,ms)}
+fn display_effect(i:usize,v:u32)->String{locale::effect(PREFERENCES.get().language,i,v)}
+macro_rules! lf {
+    ($en:literal,$ru:literal $(,$arg:expr)* $(,)?) => {
+        if russian(){format!($ru $(,$arg)*)}else{format!($en $(,$arg)*)}
+    };
+}
+fn notify(value:&str){toast(tr(value));}
 fn node(tag: Hook, component: Component) -> Result<Node, String> {
     Node::create(tag.into(), &component).map_err(|e| e.name().to_owned())
 }
@@ -132,7 +144,7 @@ fn row() -> Result<Node, String> {
     node(Hook::Static, Component::Row(stack(Space::Md, Align::Center, true)))
 }
 fn text(parent: &Node, value: &str, style: TextStyle, color: Option<u32>) -> Result<(), String> {
-    parent.insert(&node(Hook::Static, Component::Text(Text { value: value.to_owned(), style, color }))?, None);
+    parent.insert(&node(Hook::Static, Component::Text(Text { value: tr(value).to_owned(), style, color }))?, None);
     Ok(())
 }
 fn divider(parent: &Node) -> Result<(), String> {
@@ -141,7 +153,7 @@ fn divider(parent: &Node) -> Result<(), String> {
 }
 fn button(label: &str, active: bool) -> Component {
     Component::Button(Button {
-        label: label.to_owned(), icon: None,
+        label: tr(label).to_owned(), icon: None,
         style: if active { ButtonStyle::Primary } else { ButtonStyle::Secondary },
         active, disabled: false,
     })
@@ -190,7 +202,7 @@ fn upgrade(parent: &Node, name: &str, level: u32, max: u32, path: &str) -> Resul
     icon(&heading, path);
     text(&heading, name, TextStyle::Heading, None)?;
     c.insert(&heading, None);
-    text(&c, &format!("Level {level} / {max}"), TextStyle::Body, Some(ICE))?;
+    text(&c, &lf!("Level {level} / {max}","Уровень {level} / {max}"), TextStyle::Body, Some(ICE))?;
     segments(&c, level, max, max)?;
     parent.insert(&c, None);
     Ok(())
@@ -221,7 +233,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.30: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.31: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -282,7 +294,7 @@ fn persist(me:u64,message:u64,time:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.30: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.31: storage error: {e:?}"));}
         }
     });
 }
@@ -437,7 +449,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.30: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.31: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -568,7 +580,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.30: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.31: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -627,7 +639,7 @@ impl HistoryKind{
 fn history_controls(root:&Node,kind:HistoryKind,p:ui_state::HistoryPage)->Result<(),String>{
     if p.total==0{return Ok(());}
     let controls=row()?;
-    text(&controls,&format!("Page {} / {} · {}–{} of {}",p.index+1,p.pages,p.start+1,p.end,p.total),TextStyle::Label,Some(ICE))?;
+    text(&controls,&lf!("Page {} / {} · {}–{} of {}","Стр. {} / {} · {}–{} из {}",p.index+1,p.pages,p.start+1,p.end,p.total),TextStyle::Label,Some(ICE))?;
     if p.pages>1{
         for (i,(tag,label)) in kind.hooks().into_iter().zip(["Newest","Newer","Older","Oldest"]).enumerate(){
             let disabled=if i<2{p.index==0}else{p.index+1==p.pages};
@@ -674,7 +686,11 @@ fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
     }else{
         EXTRA_RANK.with_borrow(|h|h[metric.index()-1].as_ref().map(|h|p.newest_first(&h.ranks).cloned().collect::<Vec<_>>()).unwrap_or_default())
     };
-    if rows.is_empty(){text(root,"No saved personal rank in this category yet. Run /leaderboard for yourself.",TextStyle::Muted,None)?;return Ok(());}
+    if rows.is_empty(){
+        let status=if metric==Metric::Hits{HISTORY_STATUS.with_borrow(|s|*s)}else{EXTRA_RANK_STATUS.with_borrow(|s|s[metric.index()-1])};
+        text(root,status,TextStyle::Muted,None)?;
+        text(root,"No saved personal rank in this category yet. Run /leaderboard for yourself.",TextStyle::Muted,None)?;return Ok(());
+    }
     let table=grid_node(3)?;
     for label in ["OBSERVED UTC","RANK",metric.label()]{cell(&table,label,TextStyle::Label,None)?;}
     for r in rows{
@@ -687,8 +703,8 @@ fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
 }
 fn receipt_label(time:u64,clock:u64)->String{
     match clock.checked_sub(time){
-        Some(age)=>format!("{} · {} ago",utc(time),span_text(age)),
-        None=>format!("{} · receipt ahead of local clock",utc(time)),
+        Some(age)=>lf!("{} · {} ago","{} · {} назад",utc(time),display_span(age)),
+        None=>lf!("{} · receipt ahead of local clock","{} · получение позже местных часов",utc(time)),
     }
 }
 fn personal_rank_view(root:&Node,metric:Metric,latest:Option<u64>)->Result<(),String>{
@@ -701,7 +717,7 @@ fn personal_rank_view(root:&Node,metric:Metric,latest:Option<u64>)->Result<(),St
     if let Some((r,current))=display_rank(live.as_ref(),saved.as_ref(),latest){
         let rank=format!("#{}",r.rank);let score=r.hits.to_string();
         grid(root,&[(if current{"YOUR RANK"}else{"YOUR RANK · HISTORICAL"},&rank,if current{ICE}else{GOLD}),(metric.label(),&score,if current{GREEN}else{GOLD})])?;
-        text(root,&format!("{} · {}",if current{"From latest observed own response"}else{"Last known own rank; not verified for current table"},receipt_label(r.time,now())),TextStyle::Muted,None)?;
+        text(root,&format!("{} · {}",tr(if current{"From latest observed own response"}else{"Last known own rank; not verified for current table"}),receipt_label(r.time,now())),TextStyle::Muted,None)?;
     }else{text(root,"Your rank unavailable until an own leaderboard response in this category is observed.",TextStyle::Muted,None)?;}
     Ok(())
 }
@@ -725,10 +741,10 @@ fn board_view(root:&Node)->Result<(),String>{
     let b=BOARD.with_borrow(|b|b[metric.index()].as_ref().map(Rc::clone));
     let status=BOARD_STATUS.with_borrow(|s|s[metric.index()]);
     let Some(b)=b else{text(root,status,TextStyle::Body,Some(GOLD))?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
-    let Some(last)=b.rows.last() else{text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
-    text(root,&format!("{} · {} / {} retained snapshots",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;
-    let age=now().checked_sub(last.time).map_or_else(||"Receipt time is ahead of local clock".to_owned(),|ms|format!("Last snapshot received {} ago",span_text(ms)));
-    text(root,&format!("{age} · window ends at last receipt, not now"),TextStyle::Muted,None)?;
+    let Some(last)=b.rows.last() else{text(root,status,TextStyle::Muted,None)?;text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
+    text(root,&lf!("{} · {} / {} retained snapshots","{} · {} / {} сохранённых снимков",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;
+    let age=now().checked_sub(last.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("Last snapshot received {} ago","Последний снимок получен {} назад",display_span(ms)));
+    text(root,&lf!("{age} · window ends at last receipt, not now","{age} · период до последнего получения, не до текущего времени"),TextStyle::Muted,None)?;
     let rows=window_rows(&b.rows,window);
     let first=rows.first().filter(|s|s.time<last.time);
     if let Some(first)=first{
@@ -738,7 +754,7 @@ fn board_view(root:&Node)->Result<(),String>{
             Some(ms) if span>ms=>" · baseline older than requested window",
             _=>"",
         };
-        text(root,&format!("{} window · actual span {}{} · baseline {}",window.label(),span_text(span),coverage,utc(first.time)),TextStyle::Muted,None)?;
+        text(root,&lf!("{} window · actual span {}{} · baseline {}","Период {} · фактический интервал {}{} · база {}",tr(window.label()),display_span(span),tr(coverage),utc(first.time)),TextStyle::Muted,None)?;
     }else{text(root,"Not enough distinct timestamps for changes in this window.",TextStyle::Muted,None)?;}
     if section==BoardSection::Trends{
     if let Some(first)=first{
@@ -747,11 +763,11 @@ fn board_view(root:&Node)->Result<(),String>{
         let ranks=[0,1,2,4,9];let (lo,hi)=trend_range(rows,&ranks);
         for i in ranks{
             let d=i64::from(last.scores[i])-i64::from(first.scores[i]);
-            text(root,&format!("#{} · {d:+} {}",i+1,metric.unit()),TextStyle::Label,Some(if d>0{GREEN}else if d<0{GOLD}else{ICE}))?;
+            text(root,&format!("#{} · {d:+} {}",i+1,tr(metric.unit())),TextStyle::Label,Some(if d>0{GREEN}else if d<0{GOLD}else{ICE}))?;
             trend(root,rows,i,lo,hi,size)?;
         }
-        text(root,&format!("Elapsed: 0 → {} · shared vertical range {lo:+}…{hi:+}",span_text(last.time-first.time)),TextStyle::Body,None)?;
-        text(root,&format!("{} observations · {} → {} · common scale {lo:+}…{hi:+} {}",rows.len(),utc(first.time),utc(last.time),metric.unit()),TextStyle::Muted,None)?;
+        text(root,&lf!("Elapsed: 0 → {} · shared vertical range {lo:+}…{hi:+}","Время: 0 → {} · общий диапазон {lo:+}…{hi:+}",display_span(last.time-first.time)),TextStyle::Body,None)?;
+        text(root,&lf!("{} observations · {} → {} · common scale {lo:+}…{hi:+} {}","Наблюдений: {} · {} → {} · общий масштаб {lo:+}…{hi:+} {}",rows.len(),utc(first.time),utc(last.time),tr(metric.unit())),TextStyle::Muted,None)?;
         text(root,"X = elapsed time. Lines connect retained observations; intermediate values are not measured.",TextStyle::Muted,None)?;
     }
         text(root,"Position totals, not individual player trajectories. Coins are balance, not lifetime earnings. Dense history is thinned at the retention limit.",TextStyle::Muted,None)?;
@@ -774,7 +790,7 @@ fn board_view(root:&Node)->Result<(),String>{
 fn catalog_view(root:&Node)->Result<(),String>{
     let quotes=HISTORY.with_borrow(|h|h.as_ref().map(|h|h.quotes.clone()).unwrap_or_default());
     text(root,"Observed upgrade catalog",TextStyle::Heading,Some(ICE))?;
-    if quotes.is_empty(){text(root,"No saved quotes yet. Run /stats and /upgrade for yourself.",TextStyle::Muted,None)?;return Ok(());}
+    if quotes.is_empty(){text(root,HISTORY_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;text(root,"No saved quotes yet. Run /stats and /upgrade for yourself.",TextStyle::Muted,None)?;return Ok(());}
     for (index,name) in NAMES.iter().enumerate(){
         text(root,name,TextStyle::Heading,None)?;
         if !quotes.iter().any(|q|q.index==index){
@@ -785,8 +801,8 @@ fn catalog_view(root:&Node)->Result<(),String>{
         for label in ["LEVEL","EFFECT","PRICE","RECEIVED UTC"]{cell(&table,label,TextStyle::Label,None)?;}
         for q in quotes.iter().filter(|q|q.index==index){
             cell(&table,&q.level.to_string(),TextStyle::Body,None)?;
-            cell(&table,&format!("{} → {}",effect(index,q.from),effect(index,q.to)),TextStyle::Body,None)?;
-            cell(&table,&format!("{} coins",q.cost),TextStyle::Body,Some(GOLD))?;
+            cell(&table,&format!("{} → {}",display_effect(index,q.from),display_effect(index,q.to)),TextStyle::Body,None)?;
+            cell(&table,&lf!("{} coins","{} монет",q.cost),TextStyle::Body,Some(GOLD))?;
             cell(&table,&utc(q.time),TextStyle::Body,None)?;
         }
         root.insert(&table,None);
@@ -806,15 +822,15 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     }
     if section==EconomySection::Timing{
     text(root,"Timing · Observations and assumptions",TextStyle::Heading,Some(ICE))?;
-    let collect=t.state.as_ref().filter(|_|t.stale.is_none()).map(|s|format!("{}s",s.cooldown)).unwrap_or_else(||"Unknown".to_owned());
-    text(root,&format!("Throw: {}s (manual observation) · Collect: {} (from /stats)",OBSERVED_THROW_COOLDOWN,collect),TextStyle::Body,Some(ICE))?;
+    let collect=t.state.as_ref().filter(|_|t.stale.is_none()).map(|s|lf!("{}s","{} с",s.cooldown)).unwrap_or_else(||tr("Unknown").to_owned());
+    text(root,&lf!("Throw: {}s (manual observation) · Collect: {} (from /stats)","Бросок: {} с (ручное наблюдение) · Сбор: {} (из /stats)",OBSERVED_THROW_COOLDOWN,collect),TextStyle::Body,Some(ICE))?;
     text(root,"Separate cooldowns observed manually; channel slow mode and network delay not modeled.",TextStyle::Muted,None)?;
     let timing=TIMING.with_borrow(|t|*t);
     let intervals=timing.intervals();
-    text(root,&format!("Hypothetical throw intervals · {}–{}s · {}s assumed action gap",OBSERVED_THROW_COOLDOWN,MAX_INTERVAL,GAP),TextStyle::Label,None)?;
+    text(root,&lf!("Hypothetical throw intervals · {}–{}s · {}s assumed action gap","Гипотетические интервалы бросков · {}–{} с · допущение между действиями {} с",OBSERVED_THROW_COOLDOWN,MAX_INTERVAL,GAP),TextStyle::Label,None)?;
     for (j,(minus,plus)) in [(Hook::TimingAMinus,Hook::TimingAPlus),(Hook::TimingBMinus,Hook::TimingBPlus),(Hook::TimingCMinus,Hook::TimingCPlus)].into_iter().enumerate(){
         let controls=row()?;
-        text(&controls,&format!("{} · {}s",["A","B","C"][j],intervals[j]),TextStyle::Body,None)?;
+        text(&controls,&lf!("{} · {}s","{} · {} с",["A","B","C"][j],intervals[j]),TextStyle::Body,None)?;
         controls.insert(&node(minus,button("-1s",false))?,None);
         controls.insert(&node(plus,button("+1s",false))?,None);
         root.insert(&controls,None);
@@ -832,16 +848,16 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let Some(i)=q.input(s) else{text(root,"Shop no longer matches stats. Refresh both.",TextStyle::Body,Some(GOLD))?;return Ok(());};
     if section==EconomySection::Shop{
         text(root,"Your upgrades",TextStyle::Heading,Some(ICE))?;
-    text(root,&format!("Balance: {} coins",s.coins),TextStyle::Body,Some(GOLD))?;
+    text(root,&lf!("Balance: {} coins","Баланс: {} монет",s.coins),TextStyle::Body,Some(GOLD))?;
     let cards=grid_node(2)?;
     for (j,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){
         let c=column()?;let heading=row()?;icon(&heading,path);text(&heading,NAMES[j],TextStyle::Heading,None)?;c.insert(&heading,None);
-        text(&c,&format!("Level {} / {}",q.levels[j].0,q.levels[j].1),TextStyle::Label,Some(ICE))?;
+        text(&c,&lf!("Level {} / {}","Уровень {} / {}",q.levels[j].0,q.levels[j].1),TextStyle::Label,Some(ICE))?;
         segments(&c,q.levels[j].0,q.levels[j].1,q.levels[j].1)?;
         if let Some(o)=q.offers.iter().find(|o|o.index==j){
-            text(&c,&format!("{} coins · {}",o.cost,if s.coins>=o.cost{"Affordable"}else{"Not affordable"}),TextStyle::Body,Some(if s.coins>=o.cost{GOLD}else{VIOLET}))?;
-            text(&c,&format!("{} → {}",effect(j,q.current[j]),effect(j,o.value)),TextStyle::Body,None)?;
-        }else{text(&c,&format!("Max level · {}",effect(j,q.current[j])),TextStyle::Body,Some(GREEN))?;}
+            text(&c,&lf!("{} coins · {}","{} монет · {}",o.cost,tr(if s.coins>=o.cost{"Affordable"}else{"Not affordable"})),TextStyle::Body,Some(if s.coins>=o.cost{GOLD}else{VIOLET}))?;
+            text(&c,&format!("{} → {}",display_effect(j,q.current[j]),display_effect(j,o.value)),TextStyle::Body,None)?;
+        }else{text(&c,&lf!("Max level · {}","Макс. уровень · {}",display_effect(j,q.current[j])),TextStyle::Body,Some(GREEN))?;}
         cards.insert(&c,None);
     }
     root.insert(&cards,None);
@@ -850,15 +866,15 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     }
     let timing=TIMING.with_borrow(|t|*t);
     let intervals=timing.intervals();
-    text(root,&format!("Offline estimates · {} / {} / {}s scenarios",intervals[0],intervals[1],intervals[2]),TextStyle::Muted,None)?;
+    text(root,&lf!("Offline estimates · {} / {} / {}s scenarios","Локальные оценки · сценарии {} / {} / {} с",intervals[0],intervals[1],intervals[2]),TextStyle::Muted,None)?;
     if section==EconomySection::Compare{
-    text(root,&format!("Upgrade comparison · {} hour (offline)",HORIZON/3600),TextStyle::Heading,Some(ICE))?;
+    text(root,&lf!("Upgrade comparison · {} hour (offline)","Сравнение улучшений · {} ч (локально)",HORIZON/3600),TextStyle::Heading,Some(ICE))?;
     text(root,"Hypothetical upfront purchase, even if not affordable.",TextStyle::Muted,None)?;
     let scenarios=timing.scenarios();
     let baseline=scenarios.map(|scenario|project(i.current,i.balls,scenario));
     let table=grid_node(4)?;
     cell(&table,"UPGRADE / METRIC",TextStyle::Label,None)?;
-    for (j,interval) in intervals.into_iter().enumerate(){cell(&table,&format!("{} · {interval}s",["A","B","C"][j]),TextStyle::Label,None)?;}
+    for (j,interval) in intervals.into_iter().enumerate(){cell(&table,&lf!("{} · {interval}s","{} · {interval} с",["A","B","C"][j]),TextStyle::Label,None)?;}
     cell(&table,"Baseline hits",TextStyle::Body,None)?;
     for p in baseline{cell(&table,&format!("{:.1}",p.hits),TextStyle::Body,None)?;}
     cell(&table,"Baseline gross coins",TextStyle::Body,None)?;
@@ -866,7 +882,7 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     for o in &i.offers{
         let mut p=i.current;p[o.index]=o.value;
         let rows=scenarios.map(|scenario|project(p,i.balls,scenario));
-        cell(&table,&format!("{} · hits",NAMES[o.index]),TextStyle::Body,Some(ICE))?;
+        cell(&table,&lf!("{} · hits","{} · попадания",tr(NAMES[o.index])),TextStyle::Body,Some(ICE))?;
         for j in 0..3{let d=rows[j].hits-baseline[j].hits;cell(&table,&format!("{d:+.1}"),TextStyle::Body,Some(if d>0.0{GREEN}else{ICE}))?;}
         cell(&table,"Net coins",TextStyle::Label,None)?;
         for j in 0..3{let d=rows[j].earned-baseline[j].earned-f64::from(o.cost);cell(&table,&format!("{d:+.1}"),TextStyle::Body,Some(if d>=0.0{GREEN}else{GOLD}))?;}
@@ -882,14 +898,14 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
         cache.as_ref().expect("computed").1.clone()
     });
     let count=(0..=i.offers.len()).map(|k|(0..k).fold(1usize,|a,j|a*(i.offers.len()-j))).sum::<usize>();
-    text(root,&format!("{count} candidate sequences · {}s horizon",HORIZON),TextStyle::Label,None)?;
+    text(root,&lf!("{count} candidate sequences · {}s horizon","Вариантов: {count} · горизонт {} с",HORIZON),TextStyle::Label,None)?;
     for (j,m) in result.iter().enumerate(){
-        let sequence=m.sequence.iter().map(|o|NAMES[o.index]).collect::<Vec<_>>().join(" → ");
-        text(root,&format!("{} · {}s assumption · {}",["A","B","C"][j],intervals[j],if sequence.is_empty(){"No purchase"}else{&sequence}),TextStyle::Heading,Some(ICE))?;
+        let sequence=m.sequence.iter().map(|o|tr(NAMES[o.index])).collect::<Vec<_>>().join(" → ");
+        text(root,&lf!("{} · {}s assumption · {}","{} · допущение {} с · {}",["A","B","C"][j],intervals[j],if sequence.is_empty(){tr("No purchase")}else{&sequence}),TextStyle::Heading,Some(ICE))?;
         let a=format!("{:.1}",m.baseline.mean_hits());let b=format!("{:.1}",m.result.mean_hits());
         let delta=format!("{:+.1}",m.result.mean_hits()-m.baseline.mean_hits());let coins=format!("{:.1}",m.result.mean_coins());
         grid(root,&[("BASELINE HITS",&a,ICE),("MODEL HITS",&b,GREEN),("DIFFERENCE",&delta,GREEN),("ENDING COINS",&coins,GOLD)])?;
-        text(root,&format!("P10–P90: {}–{} hits · Completed: {:.0}%",m.result.p10,m.result.p90,100.0*f64::from(m.result.completed)/f64::from(m.result.count)),TextStyle::Body,None)?;
+        text(root,&lf!("P10–P90: {}–{} hits · Completed: {:.0}%","P10–P90: {}–{} попад. · Выполнено: {:.0}%",m.result.p10,m.result.p90,100.0*f64::from(m.result.completed)/f64::from(m.result.count)),TextStyle::Body,None)?;
         divider(root)?;
     }
     text(root,"Screen-selected hypothetical sequences, not proven optimal or live forecasts. Refresh redraws local state only.",TextStyle::Muted,None)?;Ok(())
@@ -899,29 +915,29 @@ fn journal_summary_view(root:&Node)->Result<(),String>{
     let data=JOURNAL.with_borrow(|j|j.as_ref().map(|j|(j.cumulative(),j.summary(),j.balance_plot(size))));
     text(root,"Cumulative journal analytics",TextStyle::Heading,Some(ICE))?;
     let Some((total,s,plot))=data else{
-        text(root,"Journal unavailable; no historical totals inferred.",TextStyle::Muted,None)?;return Ok(());
+        text(root,JOURNAL_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;text(root,"Journal unavailable; no historical totals inferred.",TextStyle::Muted,None)?;return Ok(());
     };
     if s.observations==0{
-        text(root,"No retained observations yet.",TextStyle::Muted,None)?;return Ok(());
+        text(root,JOURNAL_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;text(root,"No retained observations yet.",TextStyle::Muted,None)?;return Ok(());
     }
     let earned=format!("+{}",total.earned());let spent=format!("−{}",total.spent);let net=format!("{:+}",total.net());
     let purchases=total.purchases.to_string();
     grid(root,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
-    text(root,&format!("{} observations · {} hits · {} misses · {} collected",total.observations,total.hits,total.misses,total.collected),TextStyle::Body,None)?;
+    text(root,&lf!("{} observations · {} hits · {} misses · {} collected","Наблюдений: {} · попаданий: {} · промахов: {} · собрано: {}",total.observations,total.hits,total.misses,total.collected),TextStyle::Body,None)?;
     text(root,"Cumulative from accepted events in the new journal generation. Older journals are not imported. Missing observations and gaps cannot be reconstructed. This is not lifetime account history.",TextStyle::Muted,None)?;
     divider(root)?;
     text(root,"Retained journal analytics",TextStyle::Heading,Some(ICE))?;
     let earned=format!("+{}",s.earned);let spent=format!("−{}",s.spent);let net=format!("{:+}",s.net());
     let purchases=s.purchases.to_string();
     grid(root,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
-    text(root,&format!("{} / {} retained events · {} segments · {} collected",s.observations,journal::LIMIT,s.segments,s.collected),TextStyle::Body,None)?;
+    text(root,&lf!("{} / {} retained events · {} segments · {} collected","{} / {} событий · сегментов: {} · собрано: {}",s.observations,journal::LIMIT,s.segments,s.collected),TextStyle::Body,None)?;
     text(root,"Totals cover retained events only; gaps, older evicted entries and pre-journal purchases are not included. Net flow is not the difference between arbitrary balance snapshots.",TextStyle::Muted,None)?;
     if let Some(p)=plot{
         text(root,"Balance history",TextStyle::Heading,Some(ICE))?;
-        text(root,&format!("Observed range: {}–{} coins · {} observations",p.min,p.max,p.count),TextStyle::Body,None)?;
+        text(root,&lf!("Observed range: {}–{} coins · {} observations","Диапазон: {}–{} монет · наблюдений: {}",p.min,p.max,p.count),TextStyle::Body,None)?;
         chart_size_button(root,size)?;
         plot_grid(root,size,|x,y|p.tile(x,y))?;
-        text(root,&format!("{} → {} · {}",utc(p.first),utc(p.last),span_text(p.last-p.first)),TextStyle::Muted,None)?;
+        text(root,&format!("{} → {} · {}",utc(p.first),utc(p.last),display_span(p.last-p.first)),TextStyle::Muted,None)?;
         text(root,"Receipt time; latest nondecreasing clock range. Segment breaks are not joined.",TextStyle::Muted,None)?;
     }else{text(root,"Balance graph needs two distinct receipt times.",TextStyle::Muted,None)?;}
     if !s.chance_groups.is_empty(){
@@ -949,7 +965,7 @@ fn export_journal(tag:Hook)->Result<(),String>{
     let previous=ACCOUNT.with_borrow(|a|*a);
     let account=sync_account();
     if account.is_none()||account!=previous{
-        toast("Account changed; reopen the journal");
+        notify("Account changed; reopen the journal");
         return Ok(());
     }
     let data=JOURNAL.with_borrow(|j|j.as_ref().filter(|j|Some(j.account)==account&&!j.entries.is_empty()).map(|j|{
@@ -957,8 +973,8 @@ fn export_journal(tag:Hook)->Result<(),String>{
     }));
     if let Some(data)=data{
         copy(&data);
-        toast(if tag==Hook::ExportJournalJson{"Journal JSON copy requested"}else{"Journal CSV copy requested"});
-    }else{toast("No retained journal entries to export");}
+        notify(if tag==Hook::ExportJournalJson{"Journal JSON copy requested"}else{"Journal CSV copy requested"});
+    }else{notify("No retained journal entries to export");}
     Ok(())
 }
 fn journal_view(root:&Node)->Result<(),String>{
@@ -976,7 +992,7 @@ fn journal_view(root:&Node)->Result<(),String>{
         for label in ["RECEIVED UTC","EVENT","SNOWBALLS","COINS"]{cell(&table,label,TextStyle::Label,None)?;}
         for e in rows{
             cell(&table,&utc(e.time),TextStyle::Body,None)?;
-            cell(&table,&e.event.label(),TextStyle::Body,Some(ICE))?;
+            cell(&table,&locale::event(PREFERENCES.get().language,e.event),TextStyle::Body,Some(ICE))?;
             cell(&table,&format!("{}/{}",e.balls,e.capacity),TextStyle::Body,None)?;
             cell(&table,&e.coins.to_string(),TextStyle::Body,Some(GOLD))?;
         }
@@ -1006,8 +1022,8 @@ fn copy_diagnostics()->Result<(),String>{
     let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
     let statuses=[SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
         boards[0],boards[1],boards[2],ranks[0],ranks[1]];
-    let data=report.render("2.1.0-dev.30",&sunbird_version(),statuses);
-    copy(&data);toast("Redacted diagnostics copy requested");
+    let data=report.render("2.1.0-dev.31",&sunbird_version(),statuses);
+    copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
 fn content(screen: Hook) -> Result<Node,String>{
@@ -1015,34 +1031,34 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"2.1.0-dev.30 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,if russian(){"2.1.0-dev.31 · Наблюдение · Локальный архив"}else{"2.1.0-dev.31 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         root.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
         text(&root,"Clipboard only · aggregate counts and status labels; no account or message IDs, raw content or paths.",TextStyle::Muted,None)?;
         text(&root,"Runtime and archive",TextStyle::Heading,Some(ICE))?;
-        text(&root,&format!("Sunbird host: {}",sunbird_version()),TextStyle::Body,None)?;
+        text(&root,&lf!("Sunbird host: {}","Хост Sunbird: {}",sunbird_version()),TextStyle::Body,None)?;
         grid(&root,&[("RUNTIME","WASM",GREEN),("STORAGE",save_status,ICE),("GATEWAY","Incoming only",GREEN),("HISTORY","JS remains separate",ICE)])?;
-        text(&root,&format!("Archive: {} / 32 segments · schema 1",ARCHIVE.with_borrow(|a|a.as_ref().map_or(0,|a|a.records.len()))),TextStyle::Body,None)?;
+        text(&root,&lf!("Archive: {} / 32 segments · schema 1","Архив: {} / 32 сегмента · схема 1",ARCHIVE.with_borrow(|a|a.as_ref().map_or(0,|a|a.records.len()))),TextStyle::Body,None)?;
         text(&root,"A missing storage result can mean absent data or a read error; queued writes are not disk confirmation.",TextStyle::Muted,None)?;
         divider(&root)?;text(&root,"Parser",TextStyle::Heading,Some(ICE))?;
         let entries=t.seen_len().to_string();let accepted=t.accepted.to_string();let duplicates=t.duplicates.to_string();let rejected=t.rejected.to_string();let cooldowns=t.cooldowns.to_string();
         grid(&root,&[("ACCEPTED",&accepted,GREEN),("DUPLICATES",&duplicates,ICE),("REJECTED",&rejected,GOLD),("WINDOW",&entries,ICE),("COOLDOWNS",&cooldowns,ICE)])?;
         text(&root,t.stale.unwrap_or("No parser warning"),TextStyle::Body,Some(if t.stale.is_some(){GOLD}else{GREEN}))?;
         text(&root,t.reconciliation,TextStyle::Muted,None)?;
-        if let Some(reason)=t.last_rejection{text(&root,&format!("Last rejection (this account session): {reason}"),TextStyle::Body,Some(GOLD))?;}
-        text(&root,&format!("Message updates · routed {} · ignored {} · uncertain {}",UPDATE_ROUTED.get(),UPDATE_IGNORED.get(),UPDATE_UNCERTAIN.get()),TextStyle::Body,None)?;
+        if let Some(reason)=t.last_rejection{let reason=tr(reason);text(&root,&lf!("Last rejection (this account session): {reason}","Последнее отклонение (сеанс аккаунта): {reason}"),TextStyle::Body,Some(GOLD))?;}
+        text(&root,&lf!("Message updates · routed {} · ignored {} · uncertain {}","Изменения сообщений · обработано {} · пропущено {} · неопределённо {}",UPDATE_ROUTED.get(),UPDATE_IGNORED.get(),UPDATE_UNCERTAIN.get()),TextStyle::Body,None)?;
         text(&root,"Routed is not accepted. Partial patches are not merged; uncertain known edits require fresh stats.",TextStyle::Muted,None)?;
-        text(&root,&format!("Stats owner checks · verified {} · foreign {} · unverified {}",OWNER_VERIFIED.get(),OWNER_FOREIGN.get(),OWNER_UNVERIFIED.get()),TextStyle::Body,None)?;
+        text(&root,&lf!("Stats owner checks · verified {} · foreign {} · unverified {}","Проверки владельца · подтверждено {} · чужих {} · не подтверждено {}",OWNER_VERIFIED.get(),OWNER_FOREIGN.get(),OWNER_UNVERIFIED.get()),TextStyle::Body,None)?;
         text(&root,"Verified means subject identity matched, not that numeric fields were accepted. No subject IDs are logged.",TextStyle::Muted,None)?;
-        text(&root,&format!("Saved-history boundary · {} old personal responses skipped",RESTORED_SKIPPED.get()),TextStyle::Body,None)?;
+        text(&root,&lf!("Saved-history boundary · {} old personal responses skipped","Граница истории · пропущено старых личных ответов: {}",RESTORED_SKIPPED.get()),TextStyle::Body,None)?;
         text(&root,"On account load, the newer valid archive or journal message sets the boundary. History is not live state; fresh stats are required.",TextStyle::Muted,None)?;
         divider(&root)?;text(&root,"Leaderboard storage",TextStyle::Heading,Some(ICE))?;
-        text(&root,&format!("Leaderboard: {} rejected",BOARD_REJECTED.with_borrow(|n|*n)),TextStyle::Body,None)?;
+        text(&root,&lf!("Leaderboard: {} rejected","Рейтинг: отклонено {}",BOARD_REJECTED.with_borrow(|n|*n)),TextStyle::Body,None)?;
         for metric in Metric::ALL{
             let count=BOARD.with_borrow(|b|b[metric.index()].as_ref().map_or(0,|b|b.rows.len()));
-            let status=BOARD_STATUS.with_borrow(|s|s[metric.index()]);
-            text(&root,&format!("{}: {count}/{} · {status}",metric.label(),board::LIMIT),TextStyle::Muted,None)?;
+            let status=tr(BOARD_STATUS.with_borrow(|s|s[metric.index()]));
+            text(&root,&format!("{}: {count}/{} · {status}",tr(metric.label()),board::LIMIT),TextStyle::Muted,None)?;
             if metric!=Metric::Hits{text(&root,EXTRA_RANK_STATUS.with_borrow(|s|s[metric.index()-1]),TextStyle::Muted,None)?;}
         }
         divider(&root)?;text(&root,"Personal observations",TextStyle::Heading,Some(ICE))?;
@@ -1050,13 +1066,19 @@ fn content(screen: Hook) -> Result<Node,String>{
         text(&root,HISTORY_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;
         text(&root,JOURNAL_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;
         if let Some((total,retained))=JOURNAL.with_borrow(|j|j.as_ref().map(|j|(j.cumulative().observations,j.entries.len()))){
-            text(&root,&format!("Journal schema 3 · cumulative {total} · retained {retained}"),TextStyle::Muted,None)?;
+            text(&root,&lf!("Journal schema 3 · cumulative {total} · retained {retained}","Журнал, схема 3 · накоплено {total} · сохранено {retained}"),TextStyle::Muted,None)?;
         }
         divider(&root)?;text(&root,"UI",TextStyle::Heading,Some(ICE))?;
-        text(&root,&format!("UI errors since plugin load: {}",UI_ERRORS.get()),TextStyle::Muted,None)?;
+        text(&root,&lf!("UI errors since plugin load: {}","Ошибок интерфейса с загрузки: {}",UI_ERRORS.get()),TextStyle::Muted,None)?;
         text(&root,"Refresh redraws local observations; it does not request new game data.",TextStyle::Muted,None)?;
         divider(&root)?;text(&root,"Settings · installation preferences",TextStyle::Heading,Some(ICE))?;
         let p=PREFERENCES.get();
+        text(&root,"Language",TextStyle::Label,None)?;
+        let languages=row()?;
+        languages.insert(&node(Hook::LanguageEnglish,button("English",p.language==Language::English))?,None);
+        languages.insert(&node(Hook::LanguageRussian,button("Русский",p.language==Language::Russian))?,None);
+        root.insert(&languages,None);
+        text(&root,"Language applies to the interface only; commands and exports stay English.",TextStyle::Muted,None)?;
         text(&root,QUICK_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;
         let composer=row()?;
         composer.insert(&node(Hook::ComposerToggle,button(if p.composer{"Disable Composer button"}else{"Enable Composer button"},p.composer))?,None);
@@ -1073,9 +1095,9 @@ fn content(screen: Hook) -> Result<Node,String>{
             options.insert(&node(tag,component)?,None);
         }
         root.insert(&options,None);
-        let label=format!("{} {}",if enabled{"Disable"}else{"Enable"},p.shortcut.label());
+        let label=format!("{} {}",tr(if enabled{"Disable"}else{"Enable"}),p.shortcut.label());
         root.insert(&node(Hook::ShortcutToggle,button(&label,enabled))?,None);
-        text(&root,&format!("{} · callbacks: {}",SHORTCUT_STATUS.with_borrow(|s|*s),SHORTCUT_PRESSES.get()),TextStyle::Body,None)?;
+        text(&root,&lf!("{} · callbacks: {}","{} · срабатываний: {}",tr(SHORTCUT_STATUS.with_borrow(|s|*s)),SHORTCUT_PRESSES.get()),TextStyle::Body,None)?;
         text(&root,"Desktop only · opens the local panel while the client is focused. Disable before changing the preset. The selected preset is saved; interception is off after reload. Conflicts may not be detected.",TextStyle::Muted,None)?;
         text(&root,PREF_STATUS.get(),TextStyle::Muted,None)?;
         root.insert(&node(Hook::PreferencesReset,button("Reset UI preferences",false))?,None);
@@ -1122,7 +1144,7 @@ fn content(screen: Hook) -> Result<Node,String>{
                 text(&root,"Archive rows record gross throw earnings only, not net flow or full purchase history.",TextStyle::Muted,None)?;
                 root.insert(&history,None);divider(&root)?;
             }else{text(&root,"No saved observation segments yet.",TextStyle::Muted,None)?;}
-        }else{text(&root,"Saved observation segments unavailable.",TextStyle::Muted,None)?;}
+        }else{text(&root,save_status,TextStyle::Muted,None)?;text(&root,"Saved observation segments unavailable.",TextStyle::Muted,None)?;}
     }
     let Some(s)=t.state else{
         if let Some(r)=archive.as_ref().and_then(Archive::last){
@@ -1130,7 +1152,7 @@ fn content(screen: Hook) -> Result<Node,String>{
             let coins=r.stats.coins.to_string();let balls=format!("{} / {}",r.stats.balls,r.stats.capacity);
             let hits=r.stats.hits.to_string();let misses=r.stats.misses.to_string();
             grid(&root,&[("BALANCE",&coins,GOLD),("INVENTORY",&balls,ICE),("TOTAL HITS",&hits,GREEN),("TOTAL MISSES",&misses,VIOLET)])?;
-            text(&root,&format!("Saved: {} · Segment: {} hits / {} misses · {} coins earned",receipt_label(r.time,now()),r.hits,r.misses,r.earned),TextStyle::Body,None)?;
+            text(&root,&lf!("Saved: {} · Segment: {} hits / {} misses · {} coins earned","Сохранено: {} · сегмент: {} попад. / {} пром. · заработано {} монет",receipt_label(r.time,now()),r.hits,r.misses,r.earned),TextStyle::Body,None)?;
             text(&root,"Historical segment is not resumed or added to the current session.",TextStyle::Muted,None)?;
             divider(&root)?;
         }
@@ -1148,9 +1170,9 @@ fn content(screen: Hook) -> Result<Node,String>{
             let total=s.hits+s.misses;
             let accuracy=ui_state::accuracy(s.hits,s.misses).map_or("—".to_owned(),|p|format!("{p:.1}%"));
             let freshness=FRESHNESS.get();let clock=now();
-            let stamp=|t:Option<u64>|t.map_or("Not observed this account session".to_owned(),|ms|receipt_label(ms,clock));
-            text(&root,&format!("Last accepted state: {}",stamp(freshness.accepted)),TextStyle::Muted,None)?;
-            text(&root,&format!("Last verified /stats: {}",stamp(freshness.stats)),TextStyle::Muted,None)?;
+            let stamp=|t:Option<u64>|t.map_or(tr("Not observed this account session").to_owned(),|ms|receipt_label(ms,clock));
+            text(&root,&lf!("Last accepted state: {}","Последнее принятое состояние: {}",stamp(freshness.accepted)),TextStyle::Muted,None)?;
+            text(&root,&lf!("Last verified /stats: {}","Последний подтверждённый /stats: {}",stamp(freshness.stats)),TextStyle::Muted,None)?;
             text(&root,"Receipt age is not a freshness guarantee. Refresh redraws local data only.",TextStyle::Muted,None)?;
             let coins=s.coins.to_string();let inventory=format!("{} / {}",s.balls,s.capacity);let hits=s.hits.to_string();
             let metrics=grid_node(4)?;
@@ -1159,38 +1181,38 @@ fn content(screen: Hook) -> Result<Node,String>{
             }
             root.insert(&metrics,None);
             let indicators=grid_node(2)?;
-            let inv=column()?;text(&inv,&format!("Inventory · {:.1}% filled",100.0*f64::from(s.balls)/f64::from(s.capacity)),TextStyle::Label,None)?;inventory_bar(&inv,s.balls,s.capacity)?;indicators.insert(&inv,None);
-            let acc=column()?;text(&acc,&format!("Account accuracy · {} misses · {}% current listed chance",s.misses,s.chance),TextStyle::Label,None)?;
+            let inv=column()?;text(&inv,&lf!("Inventory · {:.1}% filled","Инвентарь · заполнено {:.1}%",100.0*f64::from(s.balls)/f64::from(s.capacity)),TextStyle::Label,None)?;inventory_bar(&inv,s.balls,s.capacity)?;indicators.insert(&inv,None);
+            let acc=column()?;text(&acc,&lf!("Account accuracy · {} misses · {}% current listed chance","Точность аккаунта · промахов {} · текущий заявленный шанс {}%",s.misses,s.chance),TextStyle::Label,None)?;
             if total>0{segments(&acc,s.hits,total,10)?;}
             indicators.insert(&acc,None);root.insert(&indicators,None);
-            let segment=ui_state::accuracy(t.review.hits,t.review.misses).map_or("No accepted throws".to_owned(),|p|format!("{p:.1}% · {} throws",t.review.throws()));
-            text(&root,&format!("Segment accuracy: {segment}{}",if t.stale.is_some(){" · review paused (stale)"}else{""}),TextStyle::Body,None)?;
+            let segment=ui_state::accuracy(t.review.hits,t.review.misses).map_or(tr("No accepted throws").to_owned(),|p|lf!("{p:.1}% · {} throws","{p:.1}% · бросков {}",t.review.throws()));
+            text(&root,&lf!("Segment accuracy: {segment}{}","Точность сегмента: {segment}{}",tr(if t.stale.is_some(){" · review paused (stale)"}else{""})),TextStyle::Body,None)?;
             divider(&root)?;text(&root,"Upgrades",TextStyle::Heading,None)?;
             let ups=grid_node(2)?;
             for (i,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){upgrade(&ups,NAMES[i],s.upgrades[i].0,s.upgrades[i].1,path)?;}
             root.insert(&ups,None);divider(&root)?;
-            text(&root,&format!("Collected {} · Times hit (last /stats) {} · Listed collect cooldown {}s",s.collected,s.times_hit,s.cooldown),TextStyle::Body,None)?;
+            text(&root,&lf!("Collected {} · Times hit (last /stats) {} · Listed collect cooldown {}s","Собрано {} · попаданий по вам (последний /stats) {} · задержка сбора {} с",s.collected,s.times_hit,s.cooldown),TextStyle::Body,None)?;
         }
         Hook::Session=>{
             text(&root,t.reconciliation,TextStyle::Heading,Some(ICE))?;
             text(&root,"Current observation segment",TextStyle::Heading,Some(ICE))?;
             let span=OBSERVATION_SPAN.get();
             if let Some((first,last))=span.bounds(){
-                text(&root,&format!("Accepted receipts: {} → {}",utc(first),utc(last)),TextStyle::Body,None)?;
-                let elapsed=span.elapsed().map_or("Unavailable (clock moved backwards)".to_owned(),span_text);
-                text(&root,&format!("Observation span: {elapsed}{}",if t.stale.is_some(){" · paused"}else{""}),TextStyle::Body,Some(ICE))?;
+                text(&root,&lf!("Accepted receipts: {} → {}","Принятые наблюдения: {} → {}",utc(first),utc(last)),TextStyle::Body,None)?;
+                let elapsed=span.elapsed().map_or(tr("Unavailable (clock moved backwards)").to_owned(),display_span);
+                text(&root,&lf!("Observation span: {elapsed}{}","Интервал наблюдений: {elapsed}{}",tr(if t.stale.is_some(){" · paused"}else{""})),TextStyle::Body,Some(ICE))?;
             }else{text(&root,"Observation span unavailable.",TextStyle::Muted,None)?;}
             text(&root,"First to last accepted state receipt; includes idle time, not active play time. Refresh and cooldowns do not extend it.",TextStyle::Muted,None)?;
             if t.stale.is_some(){text(&root,"Review paused until a fresh /stats.",TextStyle::Body,None)?;return Ok(root);}
             let n=t.review.hits+t.review.misses;
-            text(&root,&format!("Opening balance {} · last accepted balance {}",t.review.opening_balance,s.coins),TextStyle::Body,None)?;
+            text(&root,&lf!("Opening balance {} · last accepted balance {}","Начальный баланс {} · последний принятый баланс {}",t.review.opening_balance,s.coins),TextStyle::Body,None)?;
             let earned=t.review.coins.to_string();let spent=t.review.spent.to_string();let net=format!("{:+}",t.review.net());
             let purchases=t.review.purchases.to_string();
             grid(&root,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
             let count=n.to_string();let h=t.review.hits.to_string();let m=t.review.misses.to_string();
             let collected=t.review.collected.to_string();
             grid(&root,&[("THROWS",&count,ICE),("HITS",&h,GREEN),("MISSES",&m,VIOLET),("COLLECTED",&collected,GREEN)])?;
-            text(&root,&format!("{} successful collect actions · segment counters exclude earlier history and unobserved activity.",t.review.collections),TextStyle::Muted,None)?;
+            text(&root,&lf!("{} successful collect actions · segment counters exclude earlier history and unobserved activity.","Успешных сборов: {} · счётчики сегмента не включают прежнюю историю и ненаблюдаемую активность.",t.review.collections),TextStyle::Muted,None)?;
             if n==0{text(&root,"No verified throws in this segment.",TextStyle::Body,None)?;text(&root,save_status,TextStyle::Muted,None)?;return Ok(root);}
             divider(&root)?;
             let p=f64::from(t.review.hits)/f64::from(n);
@@ -1201,12 +1223,12 @@ fn content(screen: Hook) -> Result<Node,String>{
                 let c=column()?;text(&c,label,TextStyle::Label,None)?;text(&c,&value,TextStyle::Heading,Some(color))?;segments(&c,num,den,10)?;probs.insert(&c,None);
             }
             root.insert(&probs,None);
-            text(&root,&format!("Current listed chance: {}% · may differ from earlier throws",s.chance),TextStyle::Muted,None)?;
+            text(&root,&lf!("Current listed chance: {}% · may differ from earlier throws","Текущий заявленный шанс: {}% · может отличаться от прежних бросков",s.chance),TextStyle::Muted,None)?;
             if t.review.mixed_chance{
                 text(&root,"Throws span different listed chances; observed accuracy and the throw-weighted mean are descriptive only. No common-probability interval is shown.",TextStyle::Muted,None)?;
             }else{
                 if let Some((lo,hi))=ui_state::wilson95(t.review.hits,t.review.misses){
-                    text(&root,&format!("95% Wilson interval: {lo:.1}–{hi:.1}% · listed during throws: {}%",t.review.throw_chance.unwrap_or(s.chance)),TextStyle::Body,None)?;
+                    text(&root,&lf!("95% Wilson interval: {lo:.1}–{hi:.1}% · listed during throws: {}%","95% интервал Уилсона: {lo:.1}–{hi:.1}% · заявлено при бросках: {}%",t.review.throw_chance.unwrap_or(s.chance)),TextStyle::Body,None)?;
                 }
                 text(&root,"Assumes independent outcomes at a common underlying probability. Small or incomplete samples limit interpretation; this is not a fairness test.",TextStyle::Muted,None)?;
             }
@@ -1242,7 +1264,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let body = content(screen)?;
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.30", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.31", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1343,12 +1365,28 @@ fn shortcut_select(preset:ui_state::ShortcutPreset)->Result<(),String>{
     }
     update(Hook::Diagnostics)
 }
+fn language_changed(){
+    // Refresh all top-level labels, not just the previously active tab.
+    PAGE.with_borrow_mut(|page|{if let Some(p)=page.as_mut(){p.view.nav_finished(false);}});
+    // Reconcile the optional entry in the new language. No shortcut changes.
+    QUICK_ENTRY.set(None);reconcile_composer();
+}
+fn select_language(language:Language)->Result<(),String>{
+    if !diagnostics_active(){return Ok(());}
+    let mut p=PREFERENCES.get();
+    if p.language!=language{
+        p.language=language;PREFERENCES.set(p);save_preferences(false);language_changed();
+    }
+    update(Hook::Diagnostics)
+}
 fn preferences_reset()->Result<(),String>{
     if !diagnostics_active(){return Ok(());}
     // Reset only this separate preference key, never game history.
     SHORTCUT_HANDLE.set(None);SHORTCUT_STATUS.set("Off (released)");
+    let changed=PREFERENCES.get().language!=Language::English;
     PREFERENCES.set(ui_state::Preferences::DEFAULT);
-    reconcile_composer();save_preferences(true);update(Hook::Diagnostics)
+    if changed{language_changed();}else{reconcile_composer();}
+    save_preferences(true);update(Hook::Diagnostics)
 }
 fn toggle_shortcut()->Result<(),String>{
     if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics)){return Ok(());}
@@ -1362,7 +1400,7 @@ fn toggle_shortcut()->Result<(),String>{
             Err(e)=>{
                 SHORTCUT_STATUS.set("Registration failed");
                 write(Level::Warn,&format!("Snowball Lab: optional shortcut: {}",e.name()));
-                toast("Shortcut unavailable");
+                notify("Shortcut unavailable");
             }
         }
     }
@@ -1378,7 +1416,7 @@ fn shortcut_open(tag:Hook)->Result<(),String>{
 // The menu offers only local navigation and explicit copying of literal text.
 fn mount_quick_entry() -> Result<(),String>{
     let n=node(Hook::QuickActions,Component::Button(Button{
-        label:"Snowball Lab · Quick Actions".to_owned(),
+        label:tr("Snowball Lab · Quick Actions").to_owned(),
         icon:Some(Icon::Mana("PanelOpen".to_owned())),
         style:ButtonStyle::Icon,active:false,disabled:false,
     }))?;
@@ -1393,14 +1431,14 @@ async fn quick_actions()->Result<(),String>{
     if QUICK_OPEN.replace(true){return Ok(());}
     let _guard=QuickGuard;
     let labels=["Copy /throw","Copy /collect","Open statistics"];
-    let options=labels.into_iter().map(|label|Choice{label:label.to_owned(),icon:None,danger:false}).collect();
-    let selected=choose(Some("Snowball Lab · Quick Actions".to_owned()),
-        Some("Copy command text to clipboard, or open local statistics. Nothing is sent.".to_owned()),
+    let options=labels.into_iter().map(|label|Choice{label:tr(label).to_owned(),icon:None,danger:false}).collect();
+    let selected=choose(Some(tr("Snowball Lab · Quick Actions").to_owned()),
+        Some(tr("Copy command text to clipboard, or open local statistics. Nothing is sent.").to_owned()),
         options).await;
     if !PREFERENCES.get().composer||!QUICK_ENTRY.with_borrow(|q|q.is_some()){return Ok(());}
     match selected{
-        Some(0)=>{copy("/throw");toast("Copy requested: /throw");}
-        Some(1)=>{copy("/collect");toast("Copy requested: /collect");}
+        Some(0)=>{copy("/throw");notify("Copy requested: /throw");}
+        Some(1)=>{copy("/collect");notify("Copy requested: /collect");}
         Some(2)=>{
             if PAGE.with_borrow(|p|p.is_some()){update(Hook::Overview)?;}else{show_at(Some(Hook::Overview))?;}
         }
@@ -1412,15 +1450,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.30",
-    version: "2.1.0-dev.30",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.31",
+    version: "2.1.0-dev.31",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.30".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.31".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1434,7 +1472,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.0-dev.30: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.31: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1460,6 +1498,8 @@ impl Plugin for Preview {
             (Hook::ShortcutEight,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Eight),
             (Hook::ShortcutNine,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Nine),
             (Hook::PreferencesReset,Event::Press)=>preferences_reset(),
+            (Hook::LanguageEnglish,Event::Press)=>select_language(Language::English),
+            (Hook::LanguageRussian,Event::Press)=>select_language(Language::Russian),
             (Hook::Root, Event::Dismissed) => { PAGE.set(None); Ok(()) }
             (Hook::Header, Event::Press) => refresh_or_open(true),
             (Hook::Overview | Hook::Leaderboard | Hook::Session | Hook::Economy | Hook::Diagnostics,
@@ -1531,8 +1571,8 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.30: {e}"));
-            toast("Snowball Lab UI error; press Refresh or reopen the panel");
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.31: {e}"));
+            notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }
 }
