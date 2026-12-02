@@ -6,12 +6,20 @@ pub struct Suggestion {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArgumentList {
+    pub container: String,
+    pub visible_items: usize,
+    pub selected_items: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     pub focused: bool,
     pub read_only: bool,
     pub value: String,
     pub document: Option<String>,
     pub suggestions: Vec<Suggestion>,
+    pub argument_lists: Vec<ArgumentList>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +59,7 @@ impl Snapshot {
             State::Empty
         } else if self.value.starts_with('/') {
             // Merely a textual clue, not proof of an actual command or valid arguments.
-            if self.value.split_once(' ').is_some_and(|(_, rest)| rest.contains(':')) {
+            if argument_like(&self.value) {
                 State::ArgumentLikeDraft
             } else {
                 State::SlashDraft
@@ -60,6 +68,27 @@ impl Snapshot {
             State::Text
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Command { Throw, Collect }
+impl Command {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s { "throw" => Some(Self::Throw), "collect" => Some(Self::Collect), _ => None }
+    }
+    pub fn text(self) -> &'static str {
+        match self { Self::Throw => "/throw", Self::Collect => "/collect" }
+    }
+    pub fn matches(self, name: &str) -> bool {
+        name.split_whitespace().next() == Some(self.text()) && name.ends_with(" Snowball Bot")
+    }
+    pub fn draft_observed(self, value: &str) -> bool {
+        match self { Self::Throw => value == "/throw target:", Self::Collect => value == "/collect " }
+    }
+}
+
+pub fn argument_like(value: &str) -> bool {
+    value.starts_with('/') && value.split_once(' ').is_some_and(|(_, rest)| rest.contains(':'))
 }
 
 pub fn is_command_label(name: &str) -> bool {
@@ -71,7 +100,7 @@ mod tests {
     use super::*;
     fn snapshot(value: &str) -> Snapshot {
         Snapshot { focused: true, read_only: false, value: value.into(),
-            document: None, suggestions: Vec::new() }
+            document: None, suggestions: Vec::new(), argument_lists: Vec::new() }
     }
     fn suggestion(container: Option<&str>) -> Suggestion {
         Suggestion { name: "/tts message".into(), selected: true,
@@ -107,6 +136,28 @@ mod tests {
         s.document = Some("/".into());
         s.suggestions.push(suggestion(Some("commands")));
         assert_eq!(s.state(), State::Inconsistent);
+    }
+    #[test]
+    fn matches_exact_command_and_accessible_bot_label() {
+        assert!(Command::Throw.matches("/throw target Throw a snowball at someone Snowball Bot"));
+        assert!(Command::Collect.matches("/collect Scoop up some snowballs Snowball Bot"));
+        assert!(!Command::Throw.matches("/thrower target Snowball Bot"));
+        assert!(!Command::Throw.matches("/throw target Another Bot"));
+        assert!(!Command::Collect.matches("/throw target Snowball Bot"));
+    }
+    #[test]
+    fn checks_observed_draft_shapes() {
+        assert!(Command::Throw.draft_observed("/throw target:"));
+        assert!(Command::Collect.draft_observed("/collect "));
+        assert!(!Command::Throw.draft_observed("/throw"));
+        assert!(!Command::Collect.draft_observed("/collect"));
+        assert!(!Command::Throw.draft_observed("/throw target:@someone"));
+    }
+    #[test]
+    fn recognizes_argument_shape_only() {
+        assert!(argument_like("/tts message:"));
+        assert!(!argument_like("/tts"));
+        assert!(!argument_like("text: draft"));
     }
     #[test]
     fn filters_command_labels() {

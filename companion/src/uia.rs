@@ -1,4 +1,4 @@
-use crate::model::{is_command_label, Snapshot, Suggestion};
+use crate::model::{argument_like, is_command_label, ArgumentList, Command, Snapshot, Suggestion};
 use std::{thread, time::{Duration, Instant}};
 use windows::{
     core::{Interface, Result},
@@ -7,6 +7,8 @@ use windows::{
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED},
         UI::{
             Accessibility::*,
+            Input::KeyboardAndMouse::{SendInput, GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD,
+                KEYBDINPUT, KEYEVENTF_UNICODE, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB, KEYBD_EVENT_FLAGS},
             WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW},
         },
     },
@@ -23,7 +25,7 @@ impl Drop for Apartment {
     fn drop(&mut self) { unsafe { CoUninitialize() } }
 }
 
-fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement) -> Result<Option<Snapshot>> {
+fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arguments: bool) -> Result<Option<Snapshot>> {
     unsafe {
         let elements = root.FindAll(TreeScope_Descendants, &automation.CreateTrueCondition()?)?;
         let mut composer = None;
@@ -51,11 +53,13 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement) -> Result<O
             .and_then(|r| r.GetText(-1))
             .ok().map(|s| s.to_string());
         let mut suggestions = Vec::new();
+        let mut argument_lists: Vec<ArgumentList> = Vec::new();
         if draft.starts_with('/') {
             for item in candidates {
                 let Ok(name) = item.CurrentName() else { continue };
                 let name = name.to_string();
-                if !is_command_label(&name)
+                let slash_label = is_command_label(&name);
+                if (!slash_label && !(inspect_arguments && argument_like(&draft)))
                     || !item.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool())
                     || !item.CurrentIsEnabled().is_ok_and(|b| b.as_bool()) {
                     continue;
@@ -69,7 +73,19 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement) -> Result<O
                         && c.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool())
                         && c.GetCurrentPattern(UIA_SelectionPatternId).is_ok())
                     .map(|c| c.CurrentName().map(|n| n.to_string()).unwrap_or_default());
-                suggestions.push(Suggestion { name, selected: selected.as_bool(), container });
+                if slash_label {
+                    suggestions.push(Suggestion { name, selected: selected.as_bool(), container });
+                } else if let Some(container) = container {
+                    // Group by accessible container label for diagnostics only.
+                    // Never retain candidate user names or claim user identity.
+                    if let Some(group) = argument_lists.iter_mut().find(|g| g.container == container) {
+                        group.visible_items += 1;
+                        group.selected_items += usize::from(selected.as_bool());
+                    } else {
+                        argument_lists.push(ArgumentList { container, visible_items: 1,
+                            selected_items: usize::from(selected.as_bool()) });
+                    }
+                }
             }
         }
         if value.CurrentValue()?.to_string() != draft { return Ok(None); }
@@ -79,6 +95,7 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement) -> Result<O
             value: draft,
             document,
             suggestions,
+            argument_lists,
         }))
     }
 }
@@ -95,17 +112,25 @@ fn report(s: &Snapshot, show_draft: bool, elapsed: Duration) {
     println!("visible slash suggestions: {} | container verified: {} | selected: {}",
         s.suggestions.len(), s.suggestions.iter().filter(|c| c.container.is_some()).count(),
         s.suggestions.iter().filter(|c| c.selected).count());
+    for group in &s.argument_lists {
+        // Do not print container labels by default: providers can include search text.
+        if show_draft {
+            println!("argument candidate container: {:?}", group.container);
+        }
+        println!("non-slash selection items: {} | selected: {}", group.visible_items, group.selected_items);
+    }
     for candidate in s.suggestions.iter().filter(|c| c.selected) {
         println!("selected: {:?} | container: {:?}", candidate.name, candidate.container);
     }
 }
 
-// One explicit, non-submitting control test, for a private test channel.
-// Re-check the window and empty composer immediately before requesting focus.
-fn focus_empty(automation: &IUIAutomation,
-    hwnd: windows::Win32::Foundation::HWND) -> Result<bool> {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Probe { Focus, Type(Command), Select(Command), Accept(Command) }
+
+fn guarded_composer(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
+    expected_name: &str) -> Result<Option<IUIAutomationElement>> {
     unsafe {
-        if GetForegroundWindow() != hwnd { return Ok(false); }
+        if GetForegroundWindow() != hwnd { return Ok(None); }
         let root = automation.ElementFromHandle(hwnd)?;
         let items = root.FindAll(TreeScope_Descendants, &automation.CreateTrueCondition()?)?;
         let mut composer = None;
@@ -114,19 +139,123 @@ fn focus_empty(automation: &IUIAutomation,
             if item.CurrentControlType().ok() == Some(UIA_EditControlTypeId)
                 && item.CurrentAutomationId().is_ok_and(|s| s.to_string() == "chat-composer")
                 && item.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool()) {
-                if composer.is_some() { return Ok(false); }
+                if composer.is_some() { return Ok(None); }
                 composer = Some(item);
             }
         }
-        let Some(item) = composer else { return Ok(false); };
+        let Some(item) = composer else { return Ok(None); };
+        if item.CurrentName()?.to_string() != expected_name
+            || !item.CurrentIsEnabled()?.as_bool() || GetForegroundWindow() != hwnd {
+            return Ok(None);
+        }
+        Ok(Some(item))
+    }
+}
+
+// One explicit, non-submitting control test. No key chords, Return, or retries.
+// The channel label is a guard, not proof of channel identity or authorization.
+fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
+    expected_name: &str, probe: Probe, expected_draft: &str) -> Result<bool> {
+    unsafe {
+        let Some(item) = guarded_composer(automation, hwnd, expected_name)? else {
+            println!("skipped: composer/window guard"); return Ok(false);
+        };
         let value = item.GetCurrentPattern(UIA_ValuePatternId)?.cast::<IUIAutomationValuePattern>()?;
-        if !value.CurrentValue()?.to_string().is_empty()
-            || value.CurrentIsReadOnly()?.as_bool()
-            || !item.CurrentIsEnabled()?.as_bool()
-            || !item.CurrentIsKeyboardFocusable()?.as_bool()
-            || GetForegroundWindow() != hwnd { return Ok(false); }
-        item.SetFocus()?;
-        Ok(true)
+        let document = item.GetCurrentPattern(UIA_TextPatternId)?.cast::<IUIAutomationTextPattern>()?;
+        if value.CurrentIsReadOnly()?.as_bool()
+            || value.CurrentValue()?.to_string() != expected_draft
+            || document.DocumentRange()?.GetText(-1)?.to_string() != expected_draft {
+            println!("skipped: draft changed or inconsistent"); return Ok(false);
+        }
+        match probe {
+            Probe::Focus => {
+                if !expected_draft.is_empty() || item.CurrentHasKeyboardFocus()?.as_bool()
+                    || !item.CurrentIsKeyboardFocusable()?.as_bool()
+                    || GetForegroundWindow() != hwnd {
+                    println!("skipped: focus guard"); return Ok(false);
+                }
+                item.SetFocus()?;
+                println!("SetFocus returned success; observe next snapshot");
+                Ok(true)
+            }
+            Probe::Type(command) => {
+                if !expected_draft.is_empty() || !item.CurrentHasKeyboardFocus()?.as_bool()
+                    || GetForegroundWindow() != hwnd {
+                    println!("skipped: text guard"); return Ok(false);
+                }
+                for modifier in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN] {
+                    if GetAsyncKeyState(i32::from(modifier.0)) < 0 {
+                        println!("skipped: modifier key down"); return Ok(false);
+                    }
+                }
+                let mut events = Vec::new();
+                for unit in command.text().encode_utf16() {
+                    for flags in [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP] {
+                        events.push(INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 {
+                            ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: flags,
+                                time: 0, dwExtraInfo: 0 }
+                        }});
+                    }
+                }
+                if GetForegroundWindow() != hwnd || !item.CurrentHasKeyboardFocus()?.as_bool()
+                    || !value.CurrentValue()?.to_string().is_empty() {
+                    println!("skipped: focus/draft changed"); return Ok(false);
+                }
+                let inserted = SendInput(&events, std::mem::size_of::<INPUT>() as i32);
+                println!("SendInput accepted {inserted}/{} events", events.len());
+                Ok(inserted as usize == events.len())
+            }
+            Probe::Select(command) | Probe::Accept(command) => {
+                if expected_draft != command.text() {
+                    println!("skipped: selection draft guard"); return Ok(false);
+                }
+                let root = automation.ElementFromHandle(hwnd)?;
+                let items = root.FindAll(TreeScope_Descendants, &automation.CreateTrueCondition()?)?;
+                let mut target = None;
+                for i in 0..items.Length()? {
+                    let e = items.GetElement(i)?;
+                    if e.CurrentControlType().ok() != Some(UIA_ListItemControlTypeId)
+                        || !e.CurrentName().is_ok_and(|s| command.matches(&s.to_string()))
+                        || !e.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool())
+                        || !e.CurrentIsEnabled().is_ok_and(|b| b.as_bool()) { continue; }
+                    let Ok(p) = e.GetCurrentPattern(UIA_SelectionItemPatternId)
+                        .and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()) else { continue };
+                    let Ok(c) = p.CurrentSelectionContainer() else { continue };
+                    if c.CurrentControlType().ok() != Some(UIA_ListControlTypeId)
+                        || !c.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool())
+                        || c.GetCurrentPattern(UIA_SelectionPatternId).is_err() { continue; }
+                    if target.is_some() { println!("skipped: ambiguous command"); return Ok(false); }
+                    target = Some(p);
+                }
+                let Some(p) = target else { println!("skipped: command not found"); return Ok(false); };
+                if GetForegroundWindow() != hwnd || value.CurrentValue()?.to_string() != expected_draft {
+                    println!("skipped: draft/window changed"); return Ok(false);
+                }
+                if matches!(probe, Probe::Select(_)) {
+                    if p.CurrentIsSelected()?.as_bool() { return Ok(false); }
+                    p.Select()?;
+                    println!("Select returned success; verify next snapshot");
+                    return Ok(true);
+                }
+                if !p.CurrentIsSelected()?.as_bool() {
+                    println!("skipped: expected suggestion not selected"); return Ok(false);
+                }
+                for modifier in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB] {
+                    if GetAsyncKeyState(i32::from(modifier.0)) < 0 { return Ok(false); }
+                }
+                if GetForegroundWindow() != hwnd || value.CurrentValue()?.to_string() != expected_draft
+                    || !p.CurrentIsSelected()?.as_bool() { return Ok(false); }
+                // Tab accepts a highlighted suggestion in the composer. Never send Return.
+                let events = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
+                    r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
+                        wVk: VK_TAB, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0
+                    }}
+                });
+                let inserted = SendInput(&events, std::mem::size_of::<INPUT>() as i32);
+                println!("Tab accepted {inserted}/2 input events; verify next snapshot");
+                Ok(inserted == 2)
+            }
+        }
     }
 }
 
@@ -135,6 +264,9 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut seconds = 30u64;
     let mut show_draft = false;
     let mut focus_test = false;
+    let mut prepare: Option<Command> = None;
+    let mut test_composer: Option<String> = None;
+    let mut inspect_arguments = false;
     let mut interval_ms = 500u64;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -145,7 +277,14 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "--show-draft" => show_draft = true,
+            "--inspect-arguments" => inspect_arguments = true,
+            "--test-composer" => test_composer = Some(args.next().ok_or("missing composer label")?),
             "--focus-test" => focus_test = true,
+            "--prepare" => {
+                let name = args.next().ok_or("missing command")?;
+                if prepare.is_some() { return Err("only one command per run".into()); }
+                prepare = Some(Command::parse(&name).ok_or("expected throw or collect")?);
+            }
             "--interval-ms" => {
                 interval_ms = args.next().ok_or("missing interval")?.parse()?;
                 if !(250..=2000).contains(&interval_ms) {
@@ -153,11 +292,15 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "--help" | "-h" => {
-                println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--focus-test]");
+                println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--focus-test|--prepare throw|collect --test-composer LABEL]");
                 return Ok(());
             }
             _ => return Err(format!("unknown argument: {arg}").into()),
         }
+    }
+    if focus_test && prepare.is_some() { return Err("choose one control test".into()); }
+    if (focus_test || prepare.is_some()) && test_composer.as_ref().map_or(true, |s| s.trim().is_empty()) {
+        return Err("control tests require exact --test-composer label".into());
     }
     let _apartment = Apartment::new()?;
     let automation: IUIAutomation = unsafe {
@@ -179,7 +322,9 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut failures = 0u64;
     let mut total_us = 0u128;
     let mut max_us = 0u128;
-    let mut focus_attempted = false;
+    let mut attempted = false;
+    let mut stage = 0u8; // 0: empty, 1: menu, 2: selected, 3: draft, 4: finished
+    let mut phase_start = Instant::now();
     while Instant::now() < deadline {
         if unsafe { GetForegroundWindow() } != hwnd {
             println!("Foreground window changed; stopped.");
@@ -187,7 +332,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         }
         let started = Instant::now();
         let observation = unsafe { automation.ElementFromHandle(hwnd) }
-            .and_then(|root| snapshot(&automation, &root));
+            .and_then(|root| snapshot(&automation, &root, inspect_arguments));
         if unsafe { GetForegroundWindow() } != hwnd {
             println!("Foreground window changed during inspection; stopped.");
             break;
@@ -203,10 +348,47 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     report(&s, show_draft, elapsed);
                     previous = Some(s.clone());
                 }
-                if focus_test && !focus_attempted && s.value.is_empty() && !s.focused
-                    && s.suggestions.is_empty() && !s.read_only {
-                    focus_attempted = true;
-                    println!("focus request: {:?}; verify next snapshot", focus_empty(&automation, hwnd));
+                if let Some(label) = test_composer.as_deref() {
+                    let agreed = s.document.as_ref() == Some(&s.value);
+                    if focus_test && !attempted && agreed && !s.read_only && s.value.is_empty()
+                        && !s.focused && s.suggestions.is_empty() {
+                        attempted = true;
+                        println!("focus test: {:?}", control_probe(&automation, hwnd, label, Probe::Focus, &s.value));
+                    }
+                    if let Some(command) = prepare {
+                        if stage > 0 && stage < 4 && phase_start.elapsed() > Duration::from_secs(8) {
+                            println!("prepare stopped: phase timeout (no retry)");
+                            stage = 4;
+                        }
+                        if agreed && !s.read_only && stage < 4 {
+                            let mut action = None;
+                            if stage == 0 && s.value.is_empty() && s.focused && s.suggestions.is_empty() {
+                                action = Some((Probe::Type(command), 1));
+                            } else if stage > 0 && command.draft_observed(&s.value) && s.suggestions.is_empty() {
+                                println!("prepare: expected draft text observed; no command sent");
+                                stage = 4;
+                            } else if (stage == 1 || stage == 2) && s.value == command.text() {
+                                let matches: Vec<_> = s.suggestions.iter().filter(|c| command.matches(&c.name)).collect();
+                                if matches.len() == 1 && matches[0].container.is_some() {
+                                    if matches[0].selected && s.suggestions.iter().filter(|c| c.selected).count() == 1 {
+                                        action = Some((Probe::Accept(command), 3));
+                                    } else if !matches[0].selected && stage == 1 {
+                                        action = Some((Probe::Select(command), 2));
+                                    }
+                                }
+                            } else if stage > 0 && !command.text().starts_with(&s.value) {
+                                println!("prepare stopped: unexpected draft");
+                                stage = 4;
+                            }
+                            if let Some((kind, next)) = action {
+                                attempted = true;
+                                match control_probe(&automation, hwnd, label, kind, &s.value) {
+                                    Ok(true) => { stage = next; phase_start = Instant::now(); }
+                                    other => { println!("prepare stopped: {:?}", other); stage = 4; }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Ok(None) => {
@@ -227,7 +409,8 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         println!("samples: {samples} | unavailable: {failures} | mean: {:.1} ms | max: {:.1} ms",
             total_us as f64 / samples as f64 / 1000.0, max_us as f64 / 1000.0);
     }
-    if focus_test && !focus_attempted { println!("Focus test not attempted: no eligible snapshot."); }
+    if (focus_test || prepare.is_some()) && !attempted { println!("Control test not attempted: no eligible snapshot."); }
+    if prepare.is_some() && stage > 0 && stage < 4 { println!("prepare interrupted before draft verification"); }
     println!("Probe finished.");
     Ok(())
 }
