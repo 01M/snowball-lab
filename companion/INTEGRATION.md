@@ -80,3 +80,14 @@ The previous explicit plan is retained. No new Discord permissions.
 Use validated shop effect, not a capacity fallback. Manual shop quote
 during setup when required; v3 unchanged. Main refusal semantics merged.
 Explicit local template import/export; no keys stored in template files.
+
+## 0.10.2
+The launcher is now WPF rather than WinForms, with per-monitor V2 thread
+DPI awareness requested before window creation. Existing child arguments,
+wire protocol and bounded test behavior remain unchanged. A DPAPI-protected
+pairing key is reused for this Windows user until explicitly rotated.
+Start stages the selected template; restoration is restricted to empty,
+plain text or the exact supported GPUI format and requires both matching
+clipboard sequence and payload. No arbitrary clipboard formats are read
+or overwritten by automatic staging. CI parses and loads the visual tree
+and checks mode/control state without starting the child process.

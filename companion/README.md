@@ -249,3 +249,17 @@ has unchanged inventory/counters and valid timing. No guessed batch.
 Save templates and Load templates are explicit local JSON file actions.
 The file contains original GPUI bytes and participant IDs; keep private.
 No automatic clipboard restoration, unbounded cycle, or new permissions.
+
+### Companion 0.10.2 — WPF shell
+Native WPF dark UI uses per-monitor DPI context before creating the window,
+device-independent layout, session status and inventory/progress indicators.
+The Windows user-local pairing key is protected by DPAPI and reused across
+launcher starts and upgrades. Copy the key once into Sunbird, then use
+Start session without re-copying it. Rotate explicitly when needed.
+The selected template is staged by Start; previous plain text or valid
+GPUI throw contents are restored when the worker exits if the clipboard
+sequence is unchanged. Other clipboard formats are refused rather than
+overwritten; this is not a general clipboard backup. User copying during
+the session is preserved. Templates still use explicit Save / Load.
+CI loads WPF XAML in STA as a smoke test, without opening a session.
+The bounded cycle and WASM protocol v3 are unchanged from 0.10.1.

@@ -125,6 +125,8 @@ jobs:
           $tokens = $null
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path (Join-Path $dir 'launcher.ps1')).Path, [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -ne 0) { throw 'Launcher parse failed' }
+          pwsh -NoProfile -STA -File (Join-Path $dir 'launcher.ps1') -ValidateUi
+          if ($LASTEXITCODE -ne 0) { throw 'WPF launcher smoke test failed' }
           $launcherHash = (Get-FileHash (Join-Path $dir 'launcher.ps1') -Algorithm SHA256).Hash.ToLowerInvariant()
           @("$hash  snowball-companion.exe", "$launcherHash  launcher.ps1") | Set-Content (Join-Path $dir 'SHA256SUMS.txt') -Encoding ascii
           "Companion SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
