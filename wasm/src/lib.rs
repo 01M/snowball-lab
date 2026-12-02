@@ -5,6 +5,7 @@ mod board;
 mod economy;
 mod history;
 mod journal;
+mod automation;
 use crate::journal::Journal;
 use crate::history::History;
 use crate::economy::{Shop,Input,Multi,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project,multi,effect};
@@ -28,10 +29,10 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions }
-const TABS: [(Hook, &str); 5] = [
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, Automation }
+const TABS: [(Hook, &str); 6] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
-    (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
+    (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"), (Hook::Automation, "Automation"),
 ];
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EconomySection { Shop, Compare, Simulation, Timing, Catalog }
@@ -651,6 +652,26 @@ fn content(screen: Hook) -> Result<Node,String>{
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
     text(&root,"2.1.0-dev.8 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
+    if screen==Hook::Automation {
+        text(&root,"Automation · Offline dry-run",TextStyle::Heading,Some(ICE))?;
+        text(&root,"60-second virtual timeline. Nothing is sent; no live cooldowns or account changes are inferred.",TextStyle::Body,None)?;
+        if t.stale.is_some(){text(&root,"State stale. Run self /stats before preview.",TextStyle::Body,Some(GOLD))?;return Ok(root);}
+        let Some(s)=t.state.as_ref() else {text(&root,"Waiting for self /stats",TextStyle::Body,Some(GOLD))?;return Ok(root);};
+        let gain=SHOP.with_borrow(|q|q.as_ref().filter(|q|q.input(s).is_some()).map(|q|q.current[1]))
+            .or_else(||(s.upgrades[1].0==0).then_some(1));
+        let Some(gain)=gain else{text(&root,"Run /upgrade for a matching shovel quote.",TextStyle::Body,Some(GOLD))?;return Ok(root);};
+        let interval=TIMING.with_borrow(|t|t.intervals()[0]);
+        let config=automation::Config{balls:s.balls,capacity:s.capacity,gain,collect_interval:s.cooldown,throw_interval:interval};
+        let Some(steps)=automation::dry_run(config) else{text(&root,"Invalid preview configuration",TextStyle::Body,Some(GOLD))?;return Ok(root);};
+        let collects=steps.iter().filter(|s|s.action==automation::Action::Collect).count();
+        let throws=steps.len()-collects;
+        text(&root,&format!("Hypothetical: {collects} collections · {throws} throws · {interval}s throw interval"),TextStyle::Body,None)?;
+        text(&root,"Both cooldowns assumed ready at t=0. Timing uses the first Economy scenario.",TextStyle::Muted,None)?;
+        for step in steps {
+            text(&root,&format!("+{:02}s · {} · {} / {} snowballs",step.at,step.action.label(),step.balls_after,s.capacity),TextStyle::Body,None)?;
+        }
+        return Ok(root);
+    }
     if screen==Hook::Diagnostics {
         grid(&root,&[("RUNTIME","WASM",GREEN),("STORAGE",save_status,ICE),("GATEWAY","Incoming only",GREEN),("HISTORY","JS remains separate",ICE)])?;
         text(&root,&format!("Archive: {} / 32 segments · schema 1",ARCHIVE.with_borrow(|a|a.as_ref().map_or(0,|a|a.records.len()))),TextStyle::Body,None)?;
@@ -876,7 +897,7 @@ impl Plugin for Preview {
             (Hook::Header, Event::Press) => {
                 if PAGE.with_borrow(|p| p.is_some()) { Ok(()) } else { show() }
             }
-            (Hook::Overview | Hook::Leaderboard | Hook::Session | Hook::Economy | Hook::Diagnostics,
+            (Hook::Overview | Hook::Leaderboard | Hook::Session | Hook::Economy | Hook::Diagnostics | Hook::Automation,
              Event::Press) => update(tag),
             (Hook::SessionJournal, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session)){

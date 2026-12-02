@@ -6,6 +6,10 @@ The recommended installation is the ready-made [stable WASM release](https://git
 
 The main branch contains **2.1.0-dev.8**. Dev.8 accepts observed purchases only when a validated shop quote matches the confirmation and the balance. Used quotes are cleared; unknown responses still require fresh stats. Journal v2 reads legacy v1 without replacing its key. Session shows verified spending for the active segment. Quick Actions adds an optional composer button with a native dialog for explicit literal command copying and local statistics. Test dismissal, each copy by pasting into a local editor, and the original header entry. No outgoing requests or composer insertion. Dev.6 was skipped to avoid confusion with a separate experimental build. Dev.5 separates all three leaderboard categories and uses actual elapsed-time windows instead of adjacent snapshots; the original Hits archive is preserved. New parser fixtures are synthetic mention-shaped rows based on observed rendered text; live raw Coins/Pelted payloads still need verification. Dev.1 timing controls and table updates were reported working in Phoenix. Dev.2 separates the shop, comparisons, simulation and timing settings into dedicated subviews. Dev.3 adds a saved upgrade catalog and personal rank history. Dev.4 adds an optional persistent event journal. Dev.2 through dev.4 await combined validation. Stable v2.0.0 remains unchanged.
 
+## Experimental automation branch
+
+This branch adds an offline Automation tab and five host-independent tests. The 60-second virtual timeline uses a fresh self stats snapshot and a matching shop quote (or baseline shovel). It assumes both cooldowns are initially ready and uses the first Economy timing scenario. No outgoing requests, credentials, background scheduler, or upgrades are performed. The branch does not change the plugin identity or existing storage schemas. Keep the stable binary for rollback. This experiment has not yet been compiled or smoke-tested in Phoenix.
+
 ## Prerequisites (Windows)
 
 - PowerShell 7 and Git
@@ -37,7 +41,7 @@ if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
 explorer .\wasm\out\dev8
 ```
 
-The development suite contains 58 expected tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script refuses conflicting existing sources or output files.
+The development suite contains 63 expected tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script refuses conflicting existing sources or output files.
 
 To build the released 2.0.0 source rather than development main, check out tag `v2.0.0` in a separate checkout and follow its build instructions.
 
