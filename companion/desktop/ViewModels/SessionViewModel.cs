@@ -13,7 +13,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private readonly DiagnosticWorker worker = new(Path.Combine(AppContext.BaseDirectory, "snowball-companion.exe"));
     private string key = PairingStore.Generate();
     private string state = "Idle", pairStatus = "", inventory = "—", coins = "—",
-        cooldown = "—", counters = "No counters received", activity = "Ready to connect", log = "";
+        cooldown = "—", counters = "No counters received", activity = "Ready to connect";
     private bool running, consent, settingsWritable = true;
     private readonly SettingsStore settingsStore = SettingsStore.Default();
     private int modeIndex;
@@ -23,6 +23,62 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private readonly ObservationHistory history = new();
     private double inventoryPercent, progressPercent;
     private bool followLog = true;
+    private int pageIndex, logFilter;
+    private readonly List<LogEntry> logEntries = [];
+    public ObservableCollection<LogEntry> VisibleLog { get; } = new();
+    public string[] LogFilters { get; } = ["All entries", "Events", "Warnings", "Errors"];
+    public int LogFilter
+    {
+        get => logFilter;
+        set
+        {
+            if (value is < 0 or > 3 || value == logFilter) return;
+            Set(ref logFilter, value); RefilterLog();
+        }
+    }
+    private bool Matches(LogEntry entry) => LogFilter switch
+    {
+        1 => entry.Level == "EVENT", 2 => entry.Level == "WARN", 3 => entry.Level == "ERROR", _ => true
+    };
+    private void RefilterLog()
+    {
+        VisibleLog.Clear();
+        foreach (var entry in logEntries.Where(Matches)) VisibleLog.Add(entry);
+    }
+    private void AddLog(string line)
+    {
+        if (logEntries.Count == 800)
+        {
+            var first = logEntries[0]; logEntries.RemoveAt(0);
+            if (Matches(first) && VisibleLog.Count > 0) VisibleLog.RemoveAt(0);
+        }
+        var entry = LogEntry.Create(line); logEntries.Add(entry);
+        if (Matches(entry)) VisibleLog.Add(entry);
+        Changed(nameof(CanCopyLog));
+    }
+    internal string FullLog => string.Join(Environment.NewLine, logEntries);
+    public bool CanCopyLog => !running && logEntries.Count > 0;
+    public int PageIndex
+    {
+        get => pageIndex;
+        set
+        {
+            if (value is < 0 or > 4 || value == pageIndex) return;
+            Set(ref pageIndex, value);
+            foreach (var name in new[] { nameof(PageTitle), nameof(PageSubtitle), nameof(ShowOverview),
+                nameof(ShowSession), nameof(ShowTemplates), nameof(ShowActivity), nameof(ShowConnection) }) Changed(name);
+        }
+    }
+    public bool ShowOverview => PageIndex == 0;
+    public bool ShowSession => PageIndex == 1;
+    public bool ShowTemplates => PageIndex == 2;
+    public bool ShowActivity => PageIndex == 3;
+    public bool ShowConnection => PageIndex == 4;
+    public string PageTitle => new[] { "Overview", "Session", "Templates", "Activity", "Connection" }[PageIndex];
+    public string PageSubtitle => new[] { "Observed game state and session status", "Configure a local session", "Manage saved GPUI drafts", "Review local receiver output", "Manage the protected pairing key" }[PageIndex];
+    public string CurrentMode => Modes[ModeIndex];
+    public bool HasTemplates => Templates.Count > 0;
+    public bool HasSelectedTemplate => SelectedTemplate is not null;
     private string displayScaling = "DPI —";
     public string DisplayScaling { get => displayScaling; private set => Set(ref displayScaling, value); }
     internal void UpdateScaling(double scale) => DisplayScaling = $"DPI {scale * 100:0}%";
@@ -70,7 +126,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (running || value is < 0 or > 2 || value == modeIndex) return;
             Consent = false;
             Set(ref modeIndex, value);
-            Changed(nameof(IsTest)); Changed(nameof(IsCycle)); Changed(nameof(IsPlan));
+            Changed(nameof(IsTest)); Changed(nameof(IsCycle)); Changed(nameof(IsPlan)); Changed(nameof(CurrentMode));
         }
     }
     public bool IsTest => ModeIndex > 0;
@@ -92,7 +148,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             Consent = false;
             Set(ref selectedTemplate, value);
             if (value is not null) Target = value.Display;
-            Changed(nameof(TemplateStatus));
+            Changed(nameof(TemplateStatus)); Changed(nameof(HasSelectedTemplate));
         }
     }
     public string TemplateStatus => SelectedTemplate is null ? "No template selected · manual picker in explicit plan" :
@@ -119,17 +175,17 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public string Cooldown { get => cooldown; private set => Set(ref cooldown, value); }
     public string Counters { get => counters; private set => Set(ref counters, value); }
     public string Activity { get => activity; private set => Set(ref activity, value); }
-    public string Log { get => log; private set => Set(ref log, value); }
     public string WorkerStatus => worker.Available ? "Native worker found · v3" : "Missing snowball-companion.exe next to this app";
     public bool CanStart => !running;
     public bool CanStop => running;
     internal bool IsRunning => running;
     private void SetRunning(bool value)
     {
-        running = value; Changed(nameof(CanStart)); Changed(nameof(CanStop));
+        running = value; Changed(nameof(CanStart)); Changed(nameof(CanStop)); Changed(nameof(CanCopyLog));
     }
     public SessionViewModel()
     {
+        Templates.CollectionChanged += (_, _) => Changed(nameof(HasTemplates));
         try
         {
             var existing = store.Read();
@@ -269,18 +325,16 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             Observe(line);
         }
         if (graphChanged) HistoryChanged();
-        var text = Log + string.Join(Environment.NewLine, lines.Select(Stamp)) + Environment.NewLine;
-        Log = text.Length > 80000 ? text[^50000..] : text;
+        foreach (var line in lines) AddLog(line);
         return true;
     }
-    internal void Clear() => Log = "";
+    internal void Clear() { logEntries.Clear(); VisibleLog.Clear(); Changed(nameof(CanCopyLog)); }
     internal void Report(string line)
     {
         Activity = line;
-        var text = Log + Stamp(line) + Environment.NewLine;
-        Log = text.Length > 80000 ? text[^50000..] : text;
+        AddLog(line);
     }
-    private static string Stamp(string line) => $"[{DateTime.Now:HH:mm:ss}] {line}";
+
     private void Observe(string line)
     {
         if (line.StartsWith("Bridge v3 listening")) { State = "Listening"; Activity = line; }

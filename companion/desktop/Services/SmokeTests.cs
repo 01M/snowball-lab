@@ -66,6 +66,15 @@ internal static class SmokeTests
             if (h.Inventory.Length != ObservationHistory.Limit) return 19;
             h.Reset();
             if (h.Coins.Length != 0) return 20;
+            if (LogEntry.Create("Error: fixture").Level != "ERROR" ||
+                LogEntry.Create("#1 start | observed | none / none").Level != "EVENT" ||
+                LogEntry.Create("Rejected bridge request #1: fixture").Level != "WARN") return 21;
+            using var iconResource = typeof(Snowball.Desktop.DesktopIcon).Assembly.GetManifestResourceStream("Snowball.Desktop.IconData");
+            if (iconResource is null) return 22;
+            using var iconReader = new StreamReader(iconResource);
+            var icon = Convert.FromBase64String(iconReader.ReadToEnd().Trim());
+            if (icon.Length != 4286 || icon[2] != 1 || icon[4] != 1 || icon[6] != 32 || icon[7] != 32 ||
+                BitConverter.ToUInt32(icon, 14) + 22 != icon.Length) return 23;
             return 0;
         }
         catch { return 5; }

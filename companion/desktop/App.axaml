@@ -9,7 +9,9 @@
     <SolidColorBrush x:Key="AppAccent" Color="#82D6FA"/>
   </Application.Resources>
   <Application.Styles>
-    <FluentTheme/>
+    <FluentTheme>
+      <FluentTheme.Palettes><ColorPaletteResources x:Key="Dark" Accent="#5ABCEB"/></FluentTheme.Palettes>
+    </FluentTheme>
     <Style Selector="TextBlock.eyebrow"><Setter Property="Foreground" Value="#8CCFF5"/><Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
     <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{StaticResource AppMuted}"/><Setter Property="FontSize" Value="13"/></Style>
     <Style Selector="TextBlock.metric"><Setter Property="FontSize" Value="27"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
@@ -24,6 +26,14 @@
     <Style Selector="Button:pressed"><Setter Property="Opacity" Value=".75"/></Style>
     <Style Selector="TextBox"><Setter Property="CornerRadius" Value="7"/><Setter Property="MinHeight" Value="34"/></Style>
     <Style Selector="ComboBox"><Setter Property="CornerRadius" Value="7"/><Setter Property="MinHeight" Value="34"/></Style>
-    <Style Selector="TabItem"><Setter Property="Padding" Value="12,9"/></Style>
+    <Style Selector="Button"><Setter Property="Background" Value="#263244"/><Setter Property="BorderBrush" Value="#344257"/><Setter Property="BorderThickness" Value="1"/></Style>
+    <Style Selector="Button.primary"><Setter Property="Background" Value="#82D6FA"/><Setter Property="Foreground" Value="#102334"/><Setter Property="BorderBrush" Value="#82D6FA"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="Button.danger"><Setter Property="Foreground" Value="#F2B1B6"/><Setter Property="Background" Value="#38262D"/><Setter Property="BorderBrush" Value="#64414A"/></Style>
+    <Style Selector="ListBox"><Setter Property="Background" Value="#101620"/><Setter Property="BorderBrush" Value="#2C3749"/><Setter Property="BorderThickness" Value="1"/></Style>
+    <Style Selector="ListBox.nav"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/></Style>
+    <Style Selector="ListBox.nav ListBoxItem"><Setter Property="Padding" Value="12,10"/><Setter Property="Margin" Value="0,2"/><Setter Property="FontSize" Value="14"/></Style>
+    <Style Selector="ListBox.nav ListBoxItem:selected"><Setter Property="Foreground" Value="#82D6FA"/></Style>
+    <Style Selector="ListBox.entries ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="8,4"/><Setter Property="MinHeight" Value="24"/></Style>
+    <Style Selector="TextBlock.pageTitle"><Setter Property="FontSize" Value="27"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
   </Application.Styles>
 </Application>

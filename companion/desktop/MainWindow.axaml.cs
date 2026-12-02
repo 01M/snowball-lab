@@ -14,15 +14,17 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         model = new SessionViewModel();
+        try { Icon = DesktopIcon.Create(); }
+        catch (Exception ex) { model.Report("Window icon unavailable: " + ex.GetType().Name); }
         DataContext = model;
         Opened += (_, _) => model.UpdateScaling(RenderScaling);
         ScalingChanged += (_, _) => model.UpdateScaling(RenderScaling);
         timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         timer.Tick += (_, _) =>
         {
-            if (model.Drain() && model.FollowLog && this.FindControl<TextBox>("LogBox") is { } logBox &&
-                logBox.IsEffectivelyVisible && logBox.SelectionStart == logBox.SelectionEnd)
-                logBox.CaretIndex = logBox.Text?.Length ?? 0;
+            if (model.Drain() && model.FollowLog && model.ShowActivity &&
+                this.FindControl<ListBox>("ActivityList") is { } list && model.VisibleLog.Count > 0)
+                list.ScrollIntoView(model.VisibleLog[^1]);
         };
         timer.Start();
         Closing += OnWindowClosing;
@@ -33,7 +35,35 @@ public partial class MainWindow : Window
     private void RemoveTemplate(object? sender, RoutedEventArgs e) => model.RemoveTemplate();
     private void ManualPicker(object? sender, RoutedEventArgs e) => model.UseManualPicker();
     private void SaveSettings(object? sender, RoutedEventArgs e) => model.SaveSettings(true);
-    private void RotateKey(object? sender, RoutedEventArgs e) => model.Rotate();
+    private async void RotateKey(object? sender, RoutedEventArgs e)
+    {
+        if (!model.CanStart) return;
+        var dialog = new Window
+        {
+            Title = "Rotate pairing key?", Width = 430, SizeToContent = SizeToContent.Height,
+            CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Avalonia.Media.Brush.Parse("#181F2B")
+        };
+        var cancel = new Button { Content = "Cancel", MinWidth = 90 };
+        var rotate = new Button { Content = "Rotate key", MinWidth = 110 };
+        rotate.Classes.Add("danger");
+        cancel.Click += (_, _) => dialog.Close(false);
+        rotate.Click += (_, _) => dialog.Close(true);
+        var buttons = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
+        buttons.Children.Add(cancel); buttons.Children.Add(rotate);
+        var body = new StackPanel { Margin = new Avalonia.Thickness(22), Spacing = 16 };
+        body.Children.Add(new TextBlock { Text = "The existing key will stop working. You will need to update the Sunbird plugin settings.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        body.Children.Add(buttons); dialog.Content = body;
+        if (await dialog.ShowDialog<bool>(this)) model.Rotate();
+    }
+    private void CopyLog(object? sender, RoutedEventArgs e)
+    {
+        if (!model.CanStart || string.IsNullOrEmpty(model.FullLog)) return;
+        try { System.Windows.Forms.Clipboard.SetText(model.FullLog); model.Report("Log copied."); }
+        catch (Exception ex) { model.Report("Error: clipboard " + ex.GetType().Name); }
+    }
     private async void StartSession(object? sender, RoutedEventArgs e) => await model.StartAsync();
     private void StopSession(object? sender, RoutedEventArgs e) => model.Stop();
     private void ClearLog(object? sender, RoutedEventArgs e) => model.Clear();

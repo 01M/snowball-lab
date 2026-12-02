@@ -36,3 +36,12 @@ received inventory/balance pairs, break on missing/stale/sequence gaps,
 and label the x-axis as observation order. The log follow toggle allows
 reading earlier output. Smoke tests cover observation history, gaps and
 retention. No changes to the execution contract, Rust or WASM.
+
+## 0.11.3
+Five workspace pages with vertical navigation, dark blue palette, clearer
+button hierarchy, custom snowflake window/executable icon, empty states,
+bounded categorized log (800 entries), filters, and explicit key rotation
+confirmation. Copy log is disabled while the receiver runs to avoid
+changing a staged clipboard. Charts still display only observations.
+The Rust worker, WASM and protocol are unchanged. Minimum layout is
+820x560 DIPs; verify at 100%, 125%, 150% and resized windows.
