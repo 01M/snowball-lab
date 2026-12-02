@@ -19,6 +19,9 @@ internal sealed class SessionOutcome(int? expectedSteps)
     internal void Observe(string line)
     {
         if (line.StartsWith("Error: ", StringComparison.Ordinal)) LastError = line;
+        // A broken sequence cannot be repaired by subsequent log lines.
+        // Preserve the last confirmed prefix for the diagnostic report.
+        if (Faulted) return;
         if (line.StartsWith("Step ", StringComparison.Ordinal))
         {
             var step = Regex.Match(line, @"\AStep ([0-9]+)/([0-9]+|unlimited): matching Tracker event observed \((hit|miss|collected)\)\z");
@@ -48,7 +51,11 @@ internal sealed class SessionOutcome(int? expectedSteps)
             else CompleteMarker = true;
         }
         if (line.StartsWith("Bridge ended by plugin.", StringComparison.Ordinal) && expectedSteps == 0)
-            CompleteMarker = true;
+        {
+            if (CompleteMarker || !Regex.IsMatch(line, @"\ABridge ended by plugin\. Rejected requests: [0-9]+\z"))
+                Faulted = true;
+            else CompleteMarker = true;
+        }
     }
     internal (string State, string Summary) Finish(int exitCode, bool observationsFaulted)
     {

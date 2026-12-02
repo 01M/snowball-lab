@@ -315,6 +315,21 @@ internal static class SmokeTests
             try { SettingsStore.Validate(s with { Templates = [new(null!, template.Hash, template.Metadata)] }); return 87; }
             catch (InvalidDataException) { }
             if (LogEntry.Create("Session: IOException").Level != "ERROR") return 88;
+            var brokenPrefix = new SessionOutcome(3);
+            brokenPrefix.Observe("Step 1/3: matching Tracker event observed (hit)");
+            brokenPrefix.Observe("Step 3/3: matching Tracker event observed (miss)");
+            brokenPrefix.Observe("Step 2/3: matching Tracker event observed (collected)");
+            brokenPrefix.Observe("Step 3/3: matching Tracker event observed (hit)");
+            brokenPrefix.Observe("Plan finished: all 3 steps matched observed outcomes. No further input.");
+            if (!brokenPrefix.Faulted || brokenPrefix.Confirmed != 1 || brokenPrefix.Hits != 1 ||
+                brokenPrefix.Misses != 0 || brokenPrefix.Collects != 0 || brokenPrefix.CompleteMarker) return 89;
+            var malformedEnd = new SessionOutcome(0);
+            malformedEnd.Observe("Bridge ended by plugin. unexpected");
+            if (!malformedEnd.Faulted || malformedEnd.CompleteMarker) return 90;
+            var duplicateEnd = new SessionOutcome(0);
+            duplicateEnd.Observe("Bridge ended by plugin. Rejected requests: 0");
+            duplicateEnd.Observe("Bridge ended by plugin. Rejected requests: 0");
+            if (!duplicateEnd.Faulted || duplicateEnd.Finish(0, false).State != "Error") return 91;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

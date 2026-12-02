@@ -237,3 +237,11 @@ settings writes enforce the same size bound as reads. Preflight errors are
 shown as errors rather than neutral activity. Stop is disabled during final
 cleanup and does not overwrite the already calculated result. No changes to
 command execution, timings, or consent requirements.
+
+### Diagnostic report integrity
+
+Once the completion sequence has faulted, subsequent log lines cannot extend
+its confirmed prefix. Repeated or malformed plugin end markers are rejected.
+A report with an integrity fault describes only the prefix confirmed before
+the fault, not the actual total activity. The worker's execution behavior and
+wire protocol are unchanged.
