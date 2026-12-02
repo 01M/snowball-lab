@@ -1,11 +1,11 @@
 // @description Local personal Snowball statistics observer with native panel; no command execution
-// @version 0.6.1
+// @version 0.7.0
 // @author Snowball Lab
 // @permissions gateway
 (() => {
   'use strict';
   const bot='1572007031743713323', channel='1575194420809048094';
-  const prefix='[Snowball Observer v0.6.1] ';
+  const prefix='[Snowball Observer v0.7.0] ';
   const names=['Bigger Pockets','Snow Shovel','Aim Training','Warm Mittens'];
   const seen=new Map();
   let self=null, state=null, shop=null, latestId=null, stale=false;
@@ -75,7 +75,17 @@
     if(command==='upgrade'){
       const s=parseShop(m);
       if(s){shop=s;log('shop',s);if(state&&(s.coins!==null&&s.coins!==state.coins||names.some(n=>s.items[n].level!==state.upgrades[n].level)))warn('shop differs from last statistics');return;}
-      // Purchase confirmation formats beyond tested snapshots are not inferred.
+      // Only the observed shovel confirmation format is accepted, with a matching shop quote.
+      const purchase=plain(m.content).match(/Snow Shovel is now level (\d+)!\s*(\d+) per collect\s*→\s*(\d+) per collect\.\s*You have (\d+) 🪙 left\./u);
+      if(purchase&&state&&!stale&&shop){
+        const [level,oldScoop,newScoop,remaining]=purchase.slice(1).map(Number);
+        const offer=shop.items['Snow Shovel'], current=state.upgrades['Snow Shovel'];
+        const model=modelInputs(state,shop);
+        if(model&&[level,oldScoop,newScoop,remaining].every(Number.isSafeInteger)&&level===current.level+1&&level<=current.max&&oldScoop===model.base.scoop&&offer.next===newScoop+' per collect'&&Number.isSafeInteger(offer.cost)&&offer.cost>0&&state.coins>=offer.cost&&remaining===state.coins-offer.cost){
+          state={...state,coins:remaining,upgrades:{...state.upgrades,'Snow Shovel':{level,max:current.max}}};
+          shop=null;report('upgrade');return;
+        }
+      }
       shop=null;warn('upgrade response not a shop snapshot; refresh with /stats');return;
     }
     if(!state||stale)return;
