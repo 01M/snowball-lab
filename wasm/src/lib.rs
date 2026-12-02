@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.39.
+//! Snowball Bot observation; local archive 2.1.0-dev.40.
 mod core;
 mod archive;
 mod board;
@@ -34,7 +34,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -87,6 +87,7 @@ thread_local! {
     static BOARD_DETAILS: Cell<bool> = const { Cell::new(false) };
     static SESSION_DETAILS: Cell<bool> = const { Cell::new(false) };
     static ECONOMY_DETAILS: Cell<bool> = const { Cell::new(false) };
+    static DIAGNOSTIC_SECTION: Cell<Hook> = const { Cell::new(Hook::DiagnosticStatus) };
     static JOURNAL_PAGE: Cell<usize> = const { Cell::new(0) };
     static RANK_PAGE: Cell<usize> = const { Cell::new(0) };
     static ARCHIVE_PAGE: Cell<usize> = const { Cell::new(0) };
@@ -247,7 +248,7 @@ fn sync_account()->Option<u64>{
         OWNER_VERIFIED.set(0);OWNER_FOREIGN.set(0);OWNER_UNVERIFIED.set(0);RESTORED_SKIPPED.set(0);
         FRESHNESS.set(ui_state::Freshness::default());
         OBSERVATION_SPAN.set(ui_state::ObservationSpan::default());
-        CHART_SIZE.set(PlotSize::Wide);CHART_TEXT.set(false);BALANCE_SCOPE.set(Hook::BalanceAll);BOARD_DETAILS.set(false);SESSION_DETAILS.set(false);ECONOMY_DETAILS.set(false);
+        CHART_SIZE.set(PlotSize::Wide);CHART_TEXT.set(false);BALANCE_SCOPE.set(Hook::BalanceAll);BOARD_DETAILS.set(false);SESSION_DETAILS.set(false);ECONOMY_DETAILS.set(false);DIAGNOSTIC_SECTION.set(Hook::DiagnosticStatus);
         let mut navigation=LAST_SCREEN.get();navigation.reset();LAST_SCREEN.set(navigation);
         JOURNAL_PAGE.set(0);RANK_PAGE.set(0);ARCHIVE_PAGE.set(0);
         TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);SHOP_STATUS.set("Waiting for shop");*old=user;
@@ -258,7 +259,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.39: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.40: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -319,7 +320,7 @@ fn persist(me:u64,message:u64,time:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.39: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.40: storage error: {e:?}"));}
         }
     });
 }
@@ -481,7 +482,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.39: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.40: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -614,7 +615,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.39: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.40: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -1151,7 +1152,7 @@ fn journal_view(root:&Node)->Result<(),String>{
 }
 fn copy_diagnostics()->Result<(),String>{
     let account=sync_account();
-    if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()&&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account)){return Ok(());}
+    if DIAGNOSTIC_SECTION.get()==Hook::DiagnosticSettings||!PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()&&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account)){return Ok(());}
     let t=TRACKER.with_borrow(|t|t.view());
     let board_counts=BOARD.with_borrow(|b|std::array::from_fn(|i|b[i].as_ref().map_or(0,|b|b.rows.len())));
     let rank_counts=Metric::ALL.map(rank_count);
@@ -1167,10 +1168,8 @@ fn copy_diagnostics()->Result<(),String>{
         ui_errors:UI_ERRORS.get(),composer_registered:QUICK_ENTRY.with_borrow(|q|q.is_some()),
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
-    let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
-    let statuses=[SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
-        boards[0],boards[1],boards[2],ranks[0],ranks[1]];
-    let data=report.render("2.1.0-dev.39",&sunbird_version(),statuses);
+    let statuses=diagnostic_storage_statuses();
+    let data=report.render("2.1.0-dev.40",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1246,65 +1245,104 @@ fn archive_view(root:&Node,archive:Option<&Archive>,save_status:&str)->Result<()
         }else{text(root,save_status,TextStyle::Muted,None)?;text(root,"Saved observation segments unavailable.",TextStyle::Muted,None)?;}
     Ok(())
 }
-fn content(screen: Hook) -> Result<Node,String>{
-    sync_account();
-    let t=TRACKER.with_borrow(|t|t.view());
-    let root=column()?;
-    let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    // The modal title already carries the version. Overview does not
-    // repeat it or insert another divider before the primary figures.
-    if screen!=Hook::Overview{
-        text(&root,if russian(){"2.1.0-dev.39 · Наблюдение · Локальный архив"}else{"2.1.0-dev.39 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
-        divider(&root)?;
+const DIAGNOSTIC_SECTIONS:[(Hook,&str);3]=[(Hook::DiagnosticStatus,"Status"),(Hook::DiagnosticStorage,"Storage"),(Hook::DiagnosticSettings,"Settings")];
+fn diagnostic_storage_statuses()->[&'static str;8]{
+    let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
+    [SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
+        boards[0],boards[1],boards[2],ranks[0],ranks[1]]
+}
+fn diagnostics_status_view(root:&Node,t:&TrackerView)->Result<(),String>{
+    text(root,"Runtime and observation state",TextStyle::Heading,Some(ICE))?;
+    text(root,&lf!("Sunbird host: {} · WASM","Хост Sunbird: {} · WASM",sunbird_version()),TextStyle::Body,None)?;
+    let account=ACCOUNT.with_borrow(|a|a.is_some());
+    let state=if !account{"Waiting for account"}else if t.stale.is_some(){"STALE · Last accepted snapshot; run /stats again"}else if t.state.is_none(){"Waiting for a fresh self /stats"}else{"Accepted snapshot available"};
+    text(root,state,TextStyle::Body,Some(if account&&t.state.is_some()&&t.stale.is_none(){GREEN}else{GOLD}))?;
+    text(root,"Incoming gateway only · Refresh redraws local observations.",TextStyle::Muted,None)?;
+    divider(root)?;freshness_details(root)?;
+    divider(root)?;text(root,"Parser",TextStyle::Heading,Some(ICE))?;
+    let entries=t.seen_len().to_string();let accepted=t.accepted.to_string();let duplicates=t.duplicates.to_string();let rejected=t.rejected.to_string();let cooldowns=t.cooldowns.to_string();
+    grid(root,&[("ACCEPTED",&accepted,GREEN),("REJECTED",&rejected,if t.rejected>0{GOLD}else{ICE}),("DUPLICATES",&duplicates,ICE),("COOLDOWNS",&cooldowns,ICE)])?;
+    text(root,&lf!("Deduplication window: {entries}","Окно дедупликации: {entries}"),TextStyle::Muted,None)?;
+    text(root,t.stale.unwrap_or("No parser warning"),TextStyle::Body,Some(if t.stale.is_some(){GOLD}else{ICE}))?;
+    text(root,t.reconciliation,TextStyle::Muted,None)?;
+    if let Some(reason)=t.last_rejection{let reason=tr(reason);text(root,&lf!("Last rejection (this account session): {reason}","Последнее отклонение (сеанс аккаунта): {reason}"),TextStyle::Body,Some(GOLD))?;}
+    divider(root)?;text(root,"Message updates",TextStyle::Heading,Some(ICE))?;
+    let updates=grid_node(3)?;
+    for (label,n) in [("ROUTED",UPDATE_ROUTED.get()),("IGNORED",UPDATE_IGNORED.get()),("UNCERTAIN",UPDATE_UNCERTAIN.get())]{
+        let col=metric_column()?;text(&col,label,TextStyle::Label,None)?;text(&col,&n.to_string(),TextStyle::Heading,Some(if label=="UNCERTAIN"&&n>0{GOLD}else{ICE}))?;updates.insert(&col,None);
     }
-    if screen==Hook::Diagnostics {
-        root.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
-        text(&root,"Clipboard only · aggregate counts and status labels; no account or message IDs, raw content or paths.",TextStyle::Muted,None)?;
-        text(&root,"Runtime and archive",TextStyle::Heading,Some(ICE))?;
-        text(&root,&lf!("Sunbird host: {}","Хост Sunbird: {}",sunbird_version()),TextStyle::Body,None)?;
-        grid(&root,&[("RUNTIME","WASM",GREEN),("STORAGE",save_status,ICE),("GATEWAY","Incoming only",GREEN),("HISTORY","JS remains separate",ICE)])?;
-        text(&root,&lf!("Archive: {} / 32 segments · schema 1","Архив: {} / 32 сегмента · схема 1",ARCHIVE.with_borrow(|a|a.as_ref().map_or(0,|a|a.records.len()))),TextStyle::Body,None)?;
-        text(&root,"A missing storage result can mean absent data or a read error; queued writes are not disk confirmation.",TextStyle::Muted,None)?;
-        divider(&root)?;freshness_details(&root)?;
-        divider(&root)?;text(&root,"Parser",TextStyle::Heading,Some(ICE))?;
-        let entries=t.seen_len().to_string();let accepted=t.accepted.to_string();let duplicates=t.duplicates.to_string();let rejected=t.rejected.to_string();let cooldowns=t.cooldowns.to_string();
-        grid(&root,&[("ACCEPTED",&accepted,GREEN),("DUPLICATES",&duplicates,ICE),("REJECTED",&rejected,GOLD),("WINDOW",&entries,ICE),("COOLDOWNS",&cooldowns,ICE)])?;
-        text(&root,t.stale.unwrap_or("No parser warning"),TextStyle::Body,Some(if t.stale.is_some(){GOLD}else{GREEN}))?;
-        text(&root,t.reconciliation,TextStyle::Muted,None)?;
-        if let Some(reason)=t.last_rejection{let reason=tr(reason);text(&root,&lf!("Last rejection (this account session): {reason}","Последнее отклонение (сеанс аккаунта): {reason}"),TextStyle::Body,Some(GOLD))?;}
-        text(&root,&lf!("Message updates · routed {} · ignored {} · uncertain {}","Изменения сообщений · обработано {} · пропущено {} · неопределённо {}",UPDATE_ROUTED.get(),UPDATE_IGNORED.get(),UPDATE_UNCERTAIN.get()),TextStyle::Body,None)?;
-        text(&root,"Routed is not accepted. Partial patches are not merged; uncertain known edits require fresh stats.",TextStyle::Muted,None)?;
-        text(&root,&lf!("Stats owner checks · verified {} · foreign {} · unverified {}","Проверки владельца · подтверждено {} · чужих {} · не подтверждено {}",OWNER_VERIFIED.get(),OWNER_FOREIGN.get(),OWNER_UNVERIFIED.get()),TextStyle::Body,None)?;
-        text(&root,"Verified means subject identity matched, not that numeric fields were accepted. No subject IDs are logged.",TextStyle::Muted,None)?;
-        text(&root,&lf!("Saved-history boundary · {} old personal responses skipped","Граница истории · пропущено старых личных ответов: {}",RESTORED_SKIPPED.get()),TextStyle::Body,None)?;
-        text(&root,"On account load, the newer valid archive or journal message sets the boundary. History is not live state; fresh stats are required.",TextStyle::Muted,None)?;
-        divider(&root)?;text(&root,"Leaderboard storage",TextStyle::Heading,Some(ICE))?;
-        text(&root,&lf!("Leaderboard: {} rejected","Рейтинг: отклонено {}",BOARD_REJECTED.with_borrow(|n|*n)),TextStyle::Body,None)?;
-        for metric in Metric::ALL{
-            let count=BOARD.with_borrow(|b|b[metric.index()].as_ref().map_or(0,|b|b.rows.len()));
-            let status=tr(BOARD_STATUS.with_borrow(|s|s[metric.index()]));
-            text(&root,&format!("{}: {count}/{} · {status}",tr(metric.label()),board::LIMIT),TextStyle::Muted,None)?;
-            if metric!=Metric::Hits{text(&root,EXTRA_RANK_STATUS.with_borrow(|s|s[metric.index()-1]),TextStyle::Muted,None)?;}
+    root.insert(&updates,None);
+    text(root,"Routed is not accepted. Partial patches are not merged; uncertain known edits require fresh stats.",TextStyle::Muted,None)?;
+    text(root,"Stats owner checks",TextStyle::Heading,Some(ICE))?;
+    let owners=grid_node(3)?;
+    for (label,n) in [("VERIFIED",OWNER_VERIFIED.get()),("FOREIGN",OWNER_FOREIGN.get()),("UNVERIFIED",OWNER_UNVERIFIED.get())]{
+        let col=metric_column()?;text(&col,label,TextStyle::Label,None)?;text(&col,&n.to_string(),TextStyle::Heading,Some(if label=="UNVERIFIED"&&n>0{GOLD}else{ICE}))?;owners.insert(&col,None);
+    }
+    root.insert(&owners,None);
+    text(root,"Verified means subject identity matched, not that numeric fields were accepted. No subject IDs are logged.",TextStyle::Muted,None)?;
+    text(root,&lf!("Saved-history boundary · {} old personal responses skipped","Граница истории · пропущено старых личных ответов: {}",RESTORED_SKIPPED.get()),TextStyle::Body,None)?;
+    text(root,"On account load, the newer valid archive or journal message sets the boundary. History is not live state; fresh stats are required.",TextStyle::Muted,None)?;
+    divider(root)?;text(root,"UI and storage summary",TextStyle::Heading,Some(ICE))?;
+    let errors=UI_ERRORS.get();
+    text(root,&lf!("UI errors since plugin load: {errors}","Ошибок интерфейса с загрузки: {errors}"),TextStyle::Body,Some(if errors>0{GOLD}else{ICE}))?;
+    let attention=diagnostic_storage_statuses().into_iter().filter(|s|ui_state::storage_display(s).1).count();
+    text(root,&lf!("Storage statuses to inspect: {attention} / 8","Состояний хранилищ для проверки: {attention} / 8"),TextStyle::Body,Some(if attention>0{GOLD}else{ICE}))?;
+    text(root,"See Storage for counts and write status; queued writes are not disk confirmation.",TextStyle::Muted,None)?;
+    Ok(())
+}
+fn diagnostics_storage_view(root:&Node)->Result<(),String>{
+    text(root,"Local storage",TextStyle::Heading,Some(ICE))?;
+    let statuses=diagnostic_storage_statuses();
+    let archive=ARCHIVE.with_borrow(|a|a.as_ref().map(|a|a.records.len()));
+    let journal=JOURNAL.with_borrow(|j|j.as_ref().map(|j|(j.entries.len(),j.cumulative().observations)));
+    let catalog=HISTORY.with_borrow(|h|h.as_ref().map(|h|(h.quotes.len(),h.ranks.len())));
+    let boards:[Option<usize>;3]=BOARD.with_borrow(|b|std::array::from_fn(|i|b[i].as_ref().map(|b|b.rows.len())));
+    let ranks:[Option<usize>;2]=EXTRA_RANK.with_borrow(|r|std::array::from_fn(|i|r[i].as_ref().map(|r|r.ranks.len())));
+    let count=|v:Option<usize>,limit:usize|v.map_or("—".to_owned(),|n|format!("{n} / {limit}"));
+    let labels=["Segment archive","Event journal","Catalog / Hits rank","Hits snapshots","Coins snapshots","Pelted snapshots","Coins rank history","Pelted rank history"];
+    let counts=[
+        count(archive,32),
+        count(journal.map(|(n,_)|n),journal::LIMIT),
+        catalog.map_or("—".to_owned(),|(q,r)|format!("{q} / {r}")),
+        count(boards[0],board::LIMIT),count(boards[1],board::LIMIT),count(boards[2],board::LIMIT),
+        count(ranks[0],128),count(ranks[1],128),
+    ];
+    let table=grid_node(3)?;
+    for label in ["DATA","RETAINED","STATUS"]{cell(&table,label,TextStyle::Label,None)?;}
+    for ((label,n),status) in labels.into_iter().zip(counts).zip(statuses){
+        let (short,attention)=ui_state::storage_display(status);
+        cell(&table,label,TextStyle::Body,None)?;
+        cell(&table,&n,TextStyle::Body,None)?;
+        cell(&table,short,TextStyle::Body,Some(if attention{GOLD}else{ICE}))?;
+    }
+    root.insert(&table,None);
+    text(root,"Catalog / Hits rank shows two record counts, not a capacity ratio. — means unavailable.",TextStyle::Muted,None)?;
+    if let Some((retained,total))=journal{
+        text(root,&lf!("Journal schema 3 · cumulative {total} · retained {retained}","Журнал, схема 3 · накоплено {total} · сохранено {retained}"),TextStyle::Body,None)?;
+    }
+    text(root,"Segment archive schema 1 · original JS history remains separate.",TextStyle::Muted,None)?;
+    for (label,status) in labels.into_iter().zip(statuses){
+        if ui_state::storage_display(status).1{
+            text(root,&format!("{}: {}",tr(label),tr(status)),TextStyle::Muted,Some(GOLD))?;
         }
-        divider(&root)?;text(&root,"Personal observations",TextStyle::Heading,Some(ICE))?;
-        text(&root,SHOP_STATUS.with_borrow(|s|*s),TextStyle::Body,None)?;
-        text(&root,HISTORY_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;
-        text(&root,JOURNAL_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;
-        if let Some((total,retained))=JOURNAL.with_borrow(|j|j.as_ref().map(|j|(j.cumulative().observations,j.entries.len()))){
-            text(&root,&lf!("Journal schema 3 · cumulative {total} · retained {retained}","Журнал, схема 3 · накоплено {total} · сохранено {retained}"),TextStyle::Muted,None)?;
-        }
-        divider(&root)?;text(&root,"UI",TextStyle::Heading,Some(ICE))?;
-        text(&root,&lf!("UI errors since plugin load: {}","Ошибок интерфейса с загрузки: {}",UI_ERRORS.get()),TextStyle::Muted,None)?;
-        text(&root,"Refresh redraws local observations; it does not request new game data.",TextStyle::Muted,None)?;
-        divider(&root)?;text(&root,"Settings · installation preferences",TextStyle::Heading,Some(ICE))?;
+    }
+    text(root,"A missing storage result can mean absent data or a read error; queued writes are not disk confirmation.",TextStyle::Muted,None)?;
+    divider(root)?;text(root,"Observation validation",TextStyle::Heading,Some(ICE))?;
+    text(root,&lf!("Leaderboard: {} rejected","Рейтинг: отклонено {}",BOARD_REJECTED.with_borrow(|n|*n)),TextStyle::Body,None)?;
+    text(root,SHOP_STATUS.with_borrow(|s|*s),TextStyle::Body,None)?;
+    Ok(())
+}
+fn settings_view(root:&Node)->Result<(),String>{
+    text(root,"Settings · installation preferences",TextStyle::Heading,Some(ICE))?;
         let p=PREFERENCES.get();
-        text(&root,"Language",TextStyle::Label,None)?;
+        text(root,"Language",TextStyle::Heading,None)?;
         let languages=row()?;
         languages.insert(&node(Hook::LanguageEnglish,button("English",p.language==Language::English))?,None);
         languages.insert(&node(Hook::LanguageRussian,button("Русский",p.language==Language::Russian))?,None);
         root.insert(&languages,None);
-        text(&root,"Language applies to the interface only; commands and exports stay English.",TextStyle::Muted,None)?;
-        text(&root,QUICK_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;
+        text(root,"Language applies to the interface only; commands and exports stay English.",TextStyle::Muted,None)?;
+        divider(root)?;text(root,"Composer button",TextStyle::Heading,None)?;
+        text(root,QUICK_STATUS.with_borrow(|s|*s),TextStyle::Body,Some(if p.composer&&!QUICK_ENTRY.with_borrow(|q|q.is_some()){GOLD}else{ICE}))?;
         let composer=row()?;
         composer.insert(&node(Hook::ComposerToggle,button(if p.composer{"Disable Composer button"}else{"Enable Composer button"},p.composer))?,None);
         if p.composer&&!QUICK_ENTRY.with_borrow(|q|q.is_some()){
@@ -1312,7 +1350,8 @@ fn content(screen: Hook) -> Result<Node,String>{
         }
         root.insert(&composer,None);
         let enabled=SHORTCUT_HANDLE.with_borrow(|h|h.is_some());
-        text(&root,"Shortcut preset",TextStyle::Label,None)?;
+        divider(root)?;text(root,"Keyboard shortcut",TextStyle::Heading,None)?;
+        text(root,"Shortcut preset",TextStyle::Label,None)?;
         let options=row()?;
         for (preset,tag) in ui_state::ShortcutPreset::ALL.into_iter().zip([Hook::ShortcutSeven,Hook::ShortcutEight,Hook::ShortcutNine]){
             let mut component=button(preset.label(),p.shortcut==preset);
@@ -1322,13 +1361,41 @@ fn content(screen: Hook) -> Result<Node,String>{
         root.insert(&options,None);
         let label=format!("{} {}",tr(if enabled{"Disable"}else{"Enable"}),p.shortcut.label());
         root.insert(&node(Hook::ShortcutToggle,button(&label,enabled))?,None);
-        text(&root,&lf!("{} · callbacks: {}","{} · срабатываний: {}",tr(SHORTCUT_STATUS.with_borrow(|s|*s)),SHORTCUT_PRESSES.get()),TextStyle::Body,None)?;
-        text(&root,"Desktop only · opens the local panel while the client is focused. Disable before changing the preset. The selected preset is saved; interception is off after reload. Conflicts may not be detected.",TextStyle::Muted,None)?;
-        text(&root,PREF_STATUS.get(),TextStyle::Muted,None)?;
+        text(root,&lf!("{} · callbacks: {}","{} · срабатываний: {}",tr(SHORTCUT_STATUS.with_borrow(|s|*s)),SHORTCUT_PRESSES.get()),TextStyle::Body,None)?;
+        text(root,"Desktop only · opens the local panel while the client is focused. Disable before changing the preset. The selected preset is saved; interception is off after reload. Conflicts may not be detected.",TextStyle::Muted,None)?;
+        divider(root)?;text(root,"Saved preferences",TextStyle::Heading,None)?;
+        text(root,PREF_STATUS.get(),TextStyle::Body,None)?;
         root.insert(&node(Hook::PreferencesReset,button("Reset UI preferences",false))?,None);
-        text(&root,"Reset restores the Composer button and Ctrl+Alt+9 preset, turns the shortcut off, and replaces only the UI preference record. Game history is untouched.",TextStyle::Muted,None)?;
-        return Ok(root);
+        text(root,"Reset restores English, the Composer button and Ctrl+Alt+9 preset, turns the shortcut off, and replaces only the UI preference record. Game history is untouched.",TextStyle::Muted,None)?;
+    Ok(())
+}
+fn diagnostics_view(root:&Node,t:&TrackerView)->Result<(),String>{
+    let nav=row()?;
+    for (tag,label) in DIAGNOSTIC_SECTIONS{nav.insert(&node(tag,button(label,DIAGNOSTIC_SECTION.get()==tag))?,None);}
+    root.insert(&nav,None);
+    if DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticSettings{
+        root.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
+        text(root,"Clipboard only · aggregate counts and status labels; no account or message IDs, raw content or paths.",TextStyle::Muted,None)?;
     }
+    divider(root)?;
+    match DIAGNOSTIC_SECTION.get(){
+        Hook::DiagnosticStorage=>diagnostics_storage_view(root),
+        Hook::DiagnosticSettings=>settings_view(root),
+        _=>diagnostics_status_view(root,t),
+    }
+}
+fn content(screen: Hook) -> Result<Node,String>{
+    sync_account();
+    let t=TRACKER.with_borrow(|t|t.view());
+    let root=column()?;
+    let save_status=SAVE_STATUS.with_borrow(|s|*s);
+    // The modal title already carries the version. Overview does not
+    // repeat it or insert another divider before the primary figures.
+    if screen!=Hook::Overview{
+        text(&root,if russian(){"2.1.0-dev.40 · Наблюдение · Локальный архив"}else{"2.1.0-dev.40 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
+        divider(&root)?;
+    }
+    if screen==Hook::Diagnostics{return diagnostics_view(&root,&t);}
     if screen==Hook::Leaderboard{board_view(&root)?;return Ok(root);}
     if screen==Hook::Economy{
         economy_view(&root,&t)?;
@@ -1485,7 +1552,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let body = content(screen)?;
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.39", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.40", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1552,6 +1619,9 @@ fn save_preferences(explicit_reset:bool){
 fn diagnostics_active()->bool{
     PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()))
 }
+fn settings_active()->bool{
+    diagnostics_active()&&DIAGNOSTIC_SECTION.get()==Hook::DiagnosticSettings
+}
 fn unmount_quick_entry(){
     if QUICK_ENTRY.with_borrow(|q|q.is_some()){
         QUICK_ENTRY.set(None);
@@ -1572,7 +1642,7 @@ fn reconcile_composer(){
     }
 }
 fn composer_setting(retry:bool)->Result<(),String>{
-    if !diagnostics_active(){return Ok(());}
+    if !settings_active(){return Ok(());}
     let mut p=PREFERENCES.get();
     if retry{
         if !p.composer{return Ok(());}
@@ -1585,7 +1655,7 @@ fn shortcut_tag(p:ui_state::ShortcutPreset)->Hook{
     match p{ui_state::ShortcutPreset::Seven=>Hook::ShortcutOpenSeven,ui_state::ShortcutPreset::Eight=>Hook::ShortcutOpenEight,ui_state::ShortcutPreset::Nine=>Hook::ShortcutOpen}
 }
 fn shortcut_select(preset:ui_state::ShortcutPreset)->Result<(),String>{
-    if !diagnostics_active()||SHORTCUT_HANDLE.with_borrow(|h|h.is_some()){return Ok(());}
+    if !settings_active()||SHORTCUT_HANDLE.with_borrow(|h|h.is_some()){return Ok(());}
     let mut p=PREFERENCES.get();
     if p.shortcut!=preset{
         p.shortcut=preset;PREFERENCES.set(p);save_preferences(false);
@@ -1600,7 +1670,7 @@ fn language_changed(){
     unmount_quick_entry();reconcile_composer();
 }
 fn select_language(language:Language)->Result<(),String>{
-    if !diagnostics_active(){return Ok(());}
+    if !settings_active(){return Ok(());}
     let mut p=PREFERENCES.get();
     if p.language!=language{
         p.language=language;PREFERENCES.set(p);save_preferences(false);language_changed();
@@ -1608,7 +1678,7 @@ fn select_language(language:Language)->Result<(),String>{
     update(Hook::Diagnostics)
 }
 fn preferences_reset()->Result<(),String>{
-    if !diagnostics_active(){return Ok(());}
+    if !settings_active(){return Ok(());}
     // Reset only this separate preference key, never game history.
     SHORTCUT_HANDLE.set(None);SHORTCUT_STATUS.set("Off (released)");
     let changed=PREFERENCES.get().language!=Language::English;
@@ -1617,7 +1687,7 @@ fn preferences_reset()->Result<(),String>{
     save_preferences(true);update(Hook::Diagnostics)
 }
 fn toggle_shortcut()->Result<(),String>{
-    if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics)){return Ok(());}
+    if !settings_active(){return Ok(());}
     if SHORTCUT_HANDLE.with_borrow(|h|h.is_some()){
         SHORTCUT_HANDLE.set(None);
         SHORTCUT_STATUS.set("Off (released)");
@@ -1681,15 +1751,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.39",
-    version: "2.1.0-dev.39",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.40",
+    version: "2.1.0-dev.40",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.39".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.40".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1703,7 +1773,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.0-dev.39: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.40: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1728,6 +1798,9 @@ impl Plugin for Preview {
             (Hook::ShortcutSeven,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Seven),
             (Hook::ShortcutEight,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Eight),
             (Hook::ShortcutNine,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Nine),
+            (Hook::DiagnosticStatus|Hook::DiagnosticStorage|Hook::DiagnosticSettings,Event::Press)=>{
+                if diagnostics_active(){DIAGNOSTIC_SECTION.set(tag);update(Hook::Diagnostics)}else{Ok(())}
+            },
             (Hook::PreferencesReset,Event::Press)=>preferences_reset(),
             (Hook::LanguageEnglish,Event::Press)=>select_language(Language::English),
             (Hook::LanguageRussian,Event::Press)=>select_language(Language::Russian),
@@ -1827,7 +1900,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.39: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.40: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

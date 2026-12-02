@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.40 — Diagnostics and Settings (UI Polish 2.0, step 5)
+
+- Separate Status, Storage and Settings inside Diagnostics. Group parser, update and owner counters, preserve freshness and safety caveats.
+- Eight storage records in a labeled status table, explicit unavailable counts, queued writes unconfirmed; shared status source with unchanged diagnostics v1 export.
+- Compact preference sections and require active Settings for preference actions; language, Composer, shortcut policy and persisted format unchanged. Reset explanation includes English default.
+- One presentation regression test added (151 expected); native and host validation pending.
+
 ## 2.1.0-dev.39 — Economy visual polish (UI Polish 2.0, step 4)
 
 - Compact shop and catalog effects, clear price/affordability and missing coins; preserve full receipt timestamps.

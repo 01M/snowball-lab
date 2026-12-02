@@ -199,6 +199,20 @@ pub fn storage_label(status:&str)->&'static str{
         _=>"unknown",
     }
 }
+/// UI-only storage presentation. Loaded and queued are not durability claims.
+pub fn storage_display(status:&str)->(&'static str,bool){
+    match storage_label(status){
+        "not_loaded"=>("Not loaded",false),
+        "loaded"=>("Loaded",false),
+        "legacy_loaded"=>("Legacy loaded",false),
+        "write_queued_not_confirmed"=>("Queued · unconfirmed",false),
+        "absent_or_read_error"=>("Absent / read error",true),
+        "invalid_writes_blocked"=>("Invalid · writes blocked",true),
+        "storage_error"=>("Storage error",true),
+        "record_rejected"=>("Record rejected",true),
+        _=>("Unknown status",true),
+    }
+}
 /// The known host version format is a date/build plus short hex revision.
 /// Unrecognized formats are omitted, not echoed.
 pub fn host_version_label(value:&str)->&str{
@@ -254,6 +268,19 @@ pub fn best_positive(values:impl Iterator<Item=i64>)->Option<i64>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn diagnostic_storage_presentation_preserves_uncertainty(){
+        for (status,label,warning) in [
+            ("Waiting for account","Not loaded",false),
+            ("Saved journal loaded","Loaded",false),
+            ("Legacy hits loaded; original retained","Legacy loaded",false),
+            ("Rank correction queued by host","Queued · unconfirmed",false),
+            ("Journal v3 not returned (absent or read error)","Absent / read error",true),
+            ("Invalid board archive; writes blocked","Invalid · writes blocked",true),
+            ("Host storage error; disk not confirmed","Storage error",true),
+            ("Archive rejected non-increasing record","Record rejected",true),
+            ("unexpected host status","Unknown status",true),
+        ]{assert_eq!(storage_display(status),(label,warning));}
+    }
     #[test]fn signed_deltas_and_positive_max_at_display_precision(){
         assert_eq!(delta_label(delta_tenths(-0.02)),"0.0");
         assert_eq!(delta_label(delta_tenths(28.84)),"+28.8");
