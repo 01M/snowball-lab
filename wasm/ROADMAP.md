@@ -12,7 +12,7 @@ This is the implementation backlog; [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)
 Gate: reproducible baseline and evidence ledger; missing log remains open, not a reason to erase existing state.
 
 ## 1. Storage and reliability
-- [ ] 1.1 Inspect pinned Sunbird storage contract, desktop host limits, queue semantics and possible record/total quotas; distinguish source facts from empirical limits.
+- [x] 1.1 Inspect pinned Sunbird storage contract, desktop host limits, queue semantics and possible record/total quotas; distinguish source facts from empirical limits. Static findings: [STORAGE_RESEARCH.md](STORAGE_RESEARCH.md); empirical capacity and durability remain open.
 - [ ] 1.2 Inventory codecs, keys, size bounds, memory/copy costs and existing fixtures.
 - [ ] 1.3 Choose journal expansion strategy based on verified constraints.
 - [ ] 1.4 Evaluate archive expansion and other limits; avoid arbitrary increases.

@@ -132,3 +132,8 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [x] Economy visible Comparison baseline values agree with arithmetic (720/360/238 throws at 74%, 8.18 expected coins per throw); visible A/B simulation results and next offers reviewed. This is not a new Monte Carlo execution or comprehensive functional validation.
 - [x] Consolidated visual/functional backlog in [ROADMAP.md](ROADMAP.md), retaining all earlier unchecked gates. Rank history summary, storage retention, model selection objective, sampling robustness, payback, chart readability, dynamic locale and settings are proposed improvements, not shipped features.
 - [ ] Exact dev.43 native test output (155 expected), build log and component hash not supplied. Running UI confirms installation, not test execution. Active segment four-column metrics, lower Simulation C output, dev.43 Russian localization, normal restart, actual storage write durability, negative cases and host measurements remain open. No user-local files inspected or changed.
+
+## 8. Storage research (roadmap 1.1)
+
+- [x] Static review at pinned Sunbird 3c0869f: WIT, shared WASM write-behind map, full-file JSON serialization, atomic replacement, previous-failure reporting and memory/CPU configuration. No explicit byte/key quota in inspected storage paths. See [STORAGE_RESEARCH.md](STORAGE_RESEARCH.md).
+- [ ] Empirical storage capacity, migration/rollback, expanded fixture benchmarks and normal restart verification remain open. No runtime changes or tests in this documentation commit.
