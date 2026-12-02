@@ -644,9 +644,10 @@ fn observe(tag:Hook,payload:&Payload){
             .filter(|cost|*cost>0).and_then(|cost|u8::try_from(p.index).ok().map(|index|journal::Event::Purchase{index,cost}))
     }else{journal::Event::from_response(&result,&command)};
     let is_purchase=matches!(&result,Response::Purchase(_));
+    let needs_quote=is_purchase||matches!(&result,Response::InsufficientCoins{..});
     let quote=if let Response::ShopQuote(s)=&result{Some(s.clone())}else{None};
     let outcome=TRACKER.with_borrow_mut(|t|{
-        if is_purchase{SHOP.with_borrow(|q|t.apply_with_shop(message,key,result,q.as_ref()))}
+        if needs_quote{SHOP.with_borrow(|q|t.apply_with_shop(message,key,result,q.as_ref()))}
         else{t.apply(message,key,result)}
     });
     if is_purchase&&outcome=="event accepted"{

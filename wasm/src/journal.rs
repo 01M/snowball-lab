@@ -407,6 +407,24 @@ mod tests{
         assert_eq!(j.entries.len(),4);assert_eq!(j.entries[2].event,Event::ThrowCooldown);
         assert_eq!(j.entries[3].event,Event::CollectCooldown);assert_eq!(j.entries[3].coins,489);
     }
+    #[test]fn new_refusals_do_not_enter_journal_or_change_totals(){
+        let mut t=Tracker::default();let mut j=Journal::new(42);
+        let mut s=stats();s.balls=s.capacity;s.upgrades[1]=(5,5);
+        assert!(apply(&mut t,&mut j,1,"stats",Response::Stats(s)));
+        let before=j.encode();
+        for (i,(command,r)) in [
+            ("throw",Response::SelfTarget),("throw",Response::ImmuneTarget),
+            ("collect",Response::InventoryFull{balls:20,capacity:20}),
+            ("upgrade",Response::UpgradeMaxed{index:1}),
+            ("upgrade",Response::InsufficientCoins{index:2,cost:500,balance:486,missing:14}),
+        ].into_iter().enumerate(){
+            assert!(Event::from_response(&r,command).is_none());
+            assert!(!apply(&mut t,&mut j,i as u64+2,command,r));
+            assert!(t.stale.is_none());
+        }
+        assert_eq!(j.encode(),before);
+        assert_eq!(j.entries.len(),1);
+    }
     #[test]fn bounded_and_ordered(){
         let mut j=Journal::new(42);
         for message in 1..=LIMIT as u64+72{assert!(j.push(Entry{message,time:message,segment:1,event:Event::Snapshot,balls:0,capacity:5,coins:0,chance:50}));}

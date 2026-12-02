@@ -19,7 +19,8 @@ Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; h
 | Snow Shovel | I | 1 → 2 per collect | 30 | Purchased |
 | Snow Shovel | II | 2 → 3 | 54 | Purchased |
 | Snow Shovel | III | 3 → 4 | 97 | Purchased |
-| Snow Shovel | IV | 4 → 5 | 175 | Shop quote |
+| Snow Shovel | IV | 4 → 5 | 175 | Purchased |
+| Snow Shovel | V | 5 → 6 | 315 | Purchased; maxed |
 | Aim Training | I | 50% → 54% hit chance | 25 | Purchased |
 | Aim Training | II | 54% → 58% | 40 | Purchased |
 | Aim Training | III | 58% → 62% | 64 | Purchased |
@@ -36,7 +37,7 @@ Observed maximum levels: Bigger Pockets 10, Snow Shovel 5, Aim Training 10, Warm
 
 The observed capacity sequence matches 5 + 3 × level through level V. The observed Pockets prices match rounded 20 × 1.5^(level − 1) through level V; the 152-coin level VI extrapolation was subsequently confirmed by the Beta 4 shop screen. Price growth of 1.8 for shovel is a hypothesis, not a confirmed general rule. Later levels should be verified from actual shop responses.
 
-Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The confirmed table now contains 21 of 30 upgrade levels, including unpurchased quotes.
+Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The confirmed table now contains 22 of 30 upgrade levels, including unpurchased quotes.
 
 Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40 − 64 − 102 = 99 coins. The observed effects through the level VII quote increase listed hit chance by four percentage points per level. Prices 25, 40, 64, 102, 164, 262 and 419 are consistent with rounding 25 × 1.6^(level − 1) to the nearest integer; levels VIII–X remain unverified. Level VI was purchased for 262 coins in dev.23; level VII is a quote only.
 
@@ -58,3 +59,11 @@ Small samples cannot establish whether the listed hit chance is accurate; sessio
 ### Additional leaderboard categories (observed rendered output, 2026-12-02)
 
 `/leaderboard by:Most hits` → Top Snipers (hits); `by:Most coins` → Richest Snowballers (coins); `by:Most pelted` → Most Pelted (times hit). Observed personal outputs: #44 (102 hits), #29 (351 coins), #1316 (2 times hit). Raw JSON for the latter two categories has not been supplied; the parser assumes the existing mention-shaped embed rows with the observed title and unit. No timestamp inferred for these pasted snapshots; they are not imported as archived observations.
+
+## Normal command refusals (observed 2026-12-02)
+
+- /throw at self: “You could throw a snowball at yourself, but that’s just sad.” /throw at a bot: “Bots are immune to snowballs.” Both were reported by the user to consume no snowball, count no hit/throw and trigger no throw cooldown. Rendered screenshots, not raw gateway traces; no independently captured before/after stats pair.
+- /collect at capacity: “Your pockets are full (20/20). Go /throw some, or upgrade Bigger Pockets.”
+- /upgrade Snow Shovel at level V: “Snow Shovel is already maxed out!”
+- /upgrade Aim Training with 318 coins: “Aim Training costs 419 🪙. You have 318, so you need 101 more. Go hit someone!” Deficit arithmetic verified.
+- Snow Shovel IV and V purchases reconcile 808 − 175 = 633 and 633 − 315 = 318 coins. The final shop displays level 5/5, 6 per collect, MAXED. Level III price remains the previously verified 97, not a rounded estimate.

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — reliability follow-up (planned 2.1.1)
+
+- Recognize observed self/bot target refusals, full inventory, maxed upgrades and insufficient coins. Preserve verified state for consistent refusals; contradictory numeric or upgrade evidence still requires fresh stats. Deduplication and changed-response protections remain in place. These five no-op responses are not added to the journal, do not advance freshness or change hit/coin/cooldown counters; journal schema unchanged.
+- Confirm Snow Shovel IV/V purchases and maximum effect of six per collect. Add focused regression cases; CI and live host validation pending. Published v2.1.0 remains unchanged.
+
 ## 2.1.0 — Beyond the Snowball
 
 - Expanded local event history (1024) and segment archive (256), with cumulative journal totals after eviction, v3-to-v4 in-place reading, conservative initial-write protection and no deleted legacy history import.
