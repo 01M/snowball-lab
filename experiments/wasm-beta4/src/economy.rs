@@ -1,0 +1,156 @@
+//! Offline-only finite horizon model. No host calls, timers or outgoing actions.
+use crate::core::{Stats,NAMES};
+pub const INTERVALS:[u32;3]=[5,10,15];
+const HORIZON:u32=3600;
+const GAP:u32=2;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Offer{pub index:usize,pub value:u32,pub cost:u32}
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct Shop{pub coins:u32,pub levels:[(u32,u32);4],pub current:[u32;4],pub offers:Vec<Offer>}
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct Input{pub current:[u32;4],pub balls:u32,pub coins:u32,pub offers:Vec<Offer>}
+fn plain(s:&str)->String{s.replace("**","").replace(['\u{fe0e}','\u{fe0f}'],"")}
+fn num(s:&str)->Option<u32>{let s=s.trim();if s.is_empty()||!s.bytes().all(|b|b.is_ascii_digit()){return None;}s.parse().ok()}
+pub fn effect(i:usize,v:u32)->String{
+    match i{0=>format!("{v} max snowballs"),1=>format!("{v} per collect"),2=>format!("{v}% hit chance"),_=>format!("{v}s collect cooldown")}
+}
+fn value(i:usize,s:&str)->Option<u32>{
+    let s=s.trim();let suffix=[" max snowballs"," per collect","% hit chance","s collect cooldown"][i];
+    let n=num(s.strip_suffix(suffix)?)?;
+    (n<=100_000&&(if i==2{n<=100}else{n>0})).then_some(n)
+}
+pub fn parse_shop(fields:&[(String,String)],footer:&str)->Option<Shop>{
+    if fields.len()!=4||footer.len()>2048{return None;}
+    let footer=plain(footer);let coins=num(footer.trim().strip_prefix("You have ")?.split_once(" coins")?.0)?;
+    let mut shop=Shop{coins,levels:[(0,0);4],current:[0;4],offers:Vec::new()};
+    for (i,name) in NAMES.iter().enumerate(){
+        let mut f=fields.iter().filter(|(k,_)|k.contains(*name));
+        let (key,body)=f.next()?;if f.next().is_some()||key.len()>512||body.len()>2048{return None;}
+        let key=plain(key);let tail=key.split_once(*name)?.1.trim().strip_prefix("(Lv")?.trim().strip_suffix(')')?;
+        let (a,b)=tail.split_once('/')?;let (n,m)=(num(a)?,num(b)?);
+        if m==0||m>10||n>m{return None;}
+        shop.levels[i]=(n,m);
+        let body=plain(body);let mut now=body.lines().filter_map(|l|l.trim().strip_prefix("Now:"));
+        let a=value(i,now.next()?)?;if now.next().is_some(){return None;}shop.current[i]=a;
+        let mut next=body.lines().filter_map(|l|l.trim().strip_prefix("Next:"));
+        if n==m{if next.next().is_some(){return None;}continue;}
+        let (v,c)=next.next()?.trim().rsplit_once(" for ")?;
+        if next.next().is_some(){return None;}
+        let v=value(i,v)?;let cost=num(c.trim().strip_suffix('🪙')?)?;
+        if cost==0||(if i==3{v>=a}else{v<=a}){return None;}
+        shop.offers.push(Offer{index:i,value:v,cost});
+    }
+    Some(shop)
+}
+impl Shop{
+    pub fn input(&self,s:&Stats)->Option<Input>{
+        if self.levels!=s.upgrades||self.current[0]!=s.capacity||self.current[2]!=s.chance||self.current[3]!=s.cooldown||s.balls>s.capacity{return None;}
+        Some(Input{current:self.current,balls:s.balls,coins:s.coins,offers:self.offers.clone()})
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct Projection{pub throws:u32,pub hits:f64,pub earned:f64}
+pub fn project(p:[u32;4],mut balls:u32,interval:u32)->Projection{
+    let (mut time,mut collect_at,mut throw_at,mut throws)=(0,0,0,0);
+    while time<HORIZON{
+        let c=if balls<p[0]{time.max(collect_at)}else{u32::MAX};
+        let t=if balls>0{time.max(throw_at)}else{u32::MAX};
+        let at=c.min(t);if at>=HORIZON{break;}
+        if t<=c{balls-=1;throws+=1;throw_at=at+interval;}
+        else{balls+=p[1].min(p[0]-balls);collect_at=at+p[3];}
+        time=at+GAP;
+    }
+    let chance=f64::from(p[2])/100.0;
+    Projection{throws,hits:f64::from(throws)*chance,earned:f64::from(throws)*(3.0+7.0*chance)}
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Trial{pub hits:u32,pub misses:u32,pub coins:u64,pub purchases:usize,pub balls:u32,pub earned:u64,pub spent:u64,pub gathered:u32}
+fn trial(input:&Input,seq:&[Offer],interval:u32,mut seed:u32)->Trial{
+    let mut p=input.current;let (mut time,mut collect_at,mut throw_at)=(0,0,0);
+    let mut r=Trial{hits:0,misses:0,coins:u64::from(input.coins),purchases:0,balls:input.balls,earned:0,spent:0,gathered:0};
+    while time<HORIZON{
+        if let Some(o)=seq.get(r.purchases).filter(|o|r.coins>=u64::from(o.cost)){
+            r.coins-=u64::from(o.cost);r.spent+=u64::from(o.cost);p[o.index]=o.value;
+            r.purchases+=1;time+=GAP;continue;
+        }
+        let c=if r.balls<p[0]{time.max(collect_at)}else{u32::MAX};
+        let t=if r.balls>0{time.max(throw_at)}else{u32::MAX};
+        let at=c.min(t);if at>=HORIZON{break;}
+        if t<=c{
+            r.balls-=1;seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let hit=f64::from(seed)/4294967296.0<f64::from(p[2])/100.0;
+            let reward=if hit{r.hits+=1;10}else{r.misses+=1;3};
+            r.coins+=reward;r.earned+=reward;throw_at=at+interval;
+        }else{let add=p[1].min(p[0]-r.balls);r.balls+=add;r.gathered+=add;collect_at=at+p[3];}
+        time=at+GAP;
+    }
+    r
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Sample{pub hits:u64,pub coins:u64,pub p10:u32,pub p90:u32,pub completed:u32,pub count:u32}
+impl Sample{
+    pub fn mean_hits(&self)->f64{self.hits as f64/f64::from(self.count)}
+    pub fn mean_coins(&self)->f64{self.coins as f64/f64::from(self.count)}
+}
+fn samples(i:&Input,seq:&[Offer],interval:u32,count:u32,offset:u32)->Sample{
+    let mut s=Sample{hits:0,coins:0,p10:0,p90:0,completed:0,count};
+    let mut hits=Vec::with_capacity(count as usize);
+    for j in 0..count{
+        let r=trial(i,seq,interval,(offset+j+1).wrapping_mul(2654435761));
+        s.hits+=u64::from(r.hits);s.coins+=r.coins;hits.push(r.hits);
+        s.completed+=u32::from(r.purchases==seq.len());
+    }
+    hits.sort_unstable();s.p10=hits[((count-1)/10) as usize];s.p90=hits[((count-1)*9/10) as usize];s
+}
+fn orders(offers:&[Offer])->Vec<Vec<Offer>>{
+    fn visit(prefix:&mut Vec<Offer>,remaining:&[Offer],out:&mut Vec<Vec<Offer>>){
+        for j in 0..remaining.len(){
+            prefix.push(remaining[j]);out.push(prefix.clone());
+            let rest:Vec<_>=remaining.iter().enumerate().filter(|(k,_)|*k!=j).map(|(_,x)|*x).collect();
+            visit(prefix,&rest,out);prefix.pop();
+        }
+    }
+    let mut out=vec![vec![]];visit(&mut Vec::new(),offers,&mut out);out
+}
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct Multi{pub sequence:Vec<Offer>,pub baseline:Sample,pub result:Sample}
+pub fn multi(i:&Input)->[Multi;3]{
+    let sequences=orders(&i.offers);
+    INTERVALS.map(|interval|{
+        let mut best=&sequences[0];let mut score=samples(i,best,interval,16,0);
+        for seq in &sequences[1..]{
+            let s=samples(i,seq,interval,16,0);
+            if (s.hits,s.coins,std::cmp::Reverse(seq.len()))>(score.hits,score.coins,std::cmp::Reverse(best.len())){best=seq;score=s;}
+        }
+        Multi{sequence:best.clone(),baseline:samples(i,&[],interval,64,100000),result:samples(i,best,interval,64,100000)}
+    })
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn fields()->Vec<(String,String)>{
+        [("🎒 Bigger Pockets (Lv 5/10)","Carry\nNow: 20 max snowballs\nNext: 23 max snowballs for **152** 🪙"),
+         ("🪣 Snow Shovel (Lv 3/5)","Scoop\nNow: 4 per collect\nNext: 5 per collect for **175** 🪙"),
+         ("🎯 Aim Training (Lv 1/10)","Hit\nNow: 54% hit chance\nNext: 58% hit chance for **40** 🪙"),
+         ("🧤 Warm Mittens (Lv 0/5)","Collect\nNow: 30s collect cooldown\nNext: 26s collect cooldown for **40** 🪙")]
+        .into_iter().map(|(k,v)|(k.into(),v.into())).collect()
+    }
+    fn stats()->Stats{Stats{balls:8,capacity:20,coins:216,hits:53,misses:52,times_hit:2,collected:110,chance:54,cooldown:30,upgrades:[(5,10),(3,5),(1,10),(0,5)]}}
+    fn shop()->Shop{parse_shop(&fields(),"You have 216 coins · Buy with /upgrade item:...").unwrap()}
+    fn input()->Input{shop().input(&stats()).unwrap()}
+    #[test]fn shop_fixture(){let s=shop();assert_eq!(s.current,[20,4,54,30]);assert_eq!(s.offers.len(),4);assert_eq!(s.coins,216);}
+    #[test]fn invalid_shop(){let mut f=fields();f[3].1=f[3].1.replace("26s","35s");assert!(parse_shop(&f,"You have 216 coins").is_none());let mut f=fields();f[0].1=f[0].1.replace("152","0");assert!(parse_shop(&f,"You have 216 coins").is_none());}
+    #[test]fn mismatch(){let mut s=stats();s.capacity=23;assert!(shop().input(&s).is_none());s=stats();s.coins=250;assert_eq!(shop().input(&s).unwrap().coins,250);}
+    #[test]fn maxed(){let mut f=fields();f[0]=("Bigger Pockets (Lv 10/10)".into(),"Now: 35 max snowballs\nMAX".into());assert_eq!(parse_shop(&f,"You have 216 coins").unwrap().offers.len(),3);}
+    #[test]fn order_count(){let i=input();assert_eq!(orders(&i.offers).len(),65);assert_eq!(orders(&[]).len(),1);}
+    #[test]fn js_projection(){let i=input();let r=INTERVALS.map(|t|project(i.current,i.balls,t));assert_eq!(r.map(|p|p.throws),[488,360,240]);assert!((r[0].earned-3308.64).abs()<1e-8);}
+    #[test]fn js_monte_carlo(){let r=multi(&input());assert_eq!(r[0].sequence.iter().map(|o|o.index).collect::<Vec<_>>(),vec![1,2,0,3]);assert_eq!(r[1].sequence[0].index,2);assert_eq!(r[2].sequence[0].index,2);
+        assert_eq!(r.each_ref().map(|x|x.result.hits),[25647,13331,8903]);
+        assert_eq!(r.each_ref().map(|x|x.baseline.hits),[16812,12389,8263]);
+        assert_eq!(r.each_ref().map(|x|x.result.coins),[300376,173701,119665]);
+        assert_eq!(r.each_ref().map(|x|(x.result.p10,x.result.p90)),[(384,416),(197,218),(128,149)]);
+        assert!(r.iter().all(|x|x.result.completed==64));
+    }
+    #[test]fn conservation(){let i=input();for seq in orders(&i.offers){for interval in INTERVALS{for seed in [0,1,42,u32::MAX]{let r=trial(&i,&seq,interval,seed);assert_eq!(u64::from(i.coins)+r.earned,r.coins+r.spent);assert_eq!(i.balls+r.gathered,r.balls+r.hits+r.misses);assert!(r.purchases<=seq.len());}}}}
+    #[test]fn empty_offers(){let mut i=input();i.offers.clear();for r in multi(&i){assert!(r.sequence.is_empty());assert_eq!(r.baseline,r.result);}}
+}
