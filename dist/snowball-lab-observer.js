@@ -1,0 +1,207 @@
+// @description Local personal Snowball statistics observer with native panel; no command execution
+// @version 0.6.1
+// @author Snowball Lab
+// @permissions gateway
+(() => {
+  'use strict';
+  const bot='1572007031743713323', channel='1575194420809048094';
+  const prefix='[Snowball Observer v0.6.1] ';
+  const names=['Bigger Pockets','Snow Shovel','Aim Training','Warm Mittens'];
+  const seen=new Map();
+  let self=null, state=null, shop=null, latestId=null, stale=false;
+  const storageKey='last-personal-snapshot-v1';
+  let saved=null, storageAvailable=false, storageFailed=false;
+  function validSaved(x){
+    const s=x?.state;
+    if(x?.schema!==1||typeof x.savedAt!=='string'||!Number.isFinite(Date.parse(x.savedAt))||!s)return false;
+    if(!['snowballs','capacity','coins','hits','misses','timesHit','collected','chance','cooldown'].every(k=>Number.isSafeInteger(s[k])&&s[k]>=0))return false;
+    return s.capacity>0&&s.snowballs<=s.capacity&&s.chance<=100&&s.cooldown>0&&names.every(n=>{const u=s.upgrades?.[n];return u&&Number.isSafeInteger(u.level)&&Number.isSafeInteger(u.max)&&u.level>=0&&u.max>0&&u.level<=u.max;});
+  }
+  try{
+    storageAvailable=typeof phoenix.storage?.get==='function'&&typeof phoenix.storage?.set==='function';
+    if(storageAvailable){const record=phoenix.storage.get(storageKey);if(validSaved(record))saved=record;}
+  }catch(_){storageFailed=true;}
+  function persist(){
+    if(!state||stale||!storageAvailable)return;
+    try{
+      const record={schema:1,savedAt:new Date().toISOString(),state:JSON.parse(JSON.stringify(state))};
+      phoenix.storage.set(storageKey,record);saved=record;storageFailed=false;
+    }catch(_){storageFailed=true;}
+  }
+  const log=(kind, data)=>phoenix.log.info(prefix+JSON.stringify({kind,...data}));
+  const warn=reason=>{stale=true;log('needs_stats',{reason});};
+  const str=x=>typeof x==='string'?x:'';
+  const plain=x=>str(x).replace(/\*\*/g,'');
+  const num=(x,re)=>{const a=plain(x).match(re); if(!a)return null;const n=Number(a[1]);return Number.isSafeInteger(n)&&n>=0?n:null;};
+  const pair=x=>{const a=plain(x).match(/^\s*(\d+)\s*\/\s*(\d+)\s*$/);if(!a)return null;const p=[Number(a[1]),Number(a[2])];return p.every(Number.isSafeInteger)&&p[0]>=0&&p[1]>0&&p[0]<=p[1]?p:null;};
+  const levels=x=>{const r={};for(const n of names){const m=str(x).match(new RegExp(n+':\\s*Lv\\s*(\\d+)\\/(\\d+)'));if(!m)return null;const p=pair(m[1]+'/'+m[2]);if(!p)return null;r[n]={level:p[0],max:p[1]};}return r;};
+  const fieldMap=e=>{const map=new Map();if(!Array.isArray(e?.fields))return map;for(const f of e.fields){if(typeof f?.name==='string'&&typeof f?.value==='string')map.set(f.name.trim(),f.value);}return map;};
+  function stats(m){
+    const e=(m.embeds||[]).find(e=>str(e?.title).includes('Snowball Stats')); const f=fieldMap(e);
+    const inventory=pair(f.get('Snowballs')); const upgrades=levels(f.get('Upgrades'));
+    const coins=num(f.get('Coins'),/^\s*(\d+)\s*(?:🪙)?\s*$/u), hits=num(f.get('Hits'),/^\s*(\d+)\s*$/), misses=num(f.get('Misses'),/^\s*(\d+)\s*$/), timesHit=num(f.get('Times hit'),/^\s*(\d+)\s*$/), collected=num(f.get('Snowballs collected'),/^\s*(\d+)\s*$/), chance=num(f.get('Hit chance'),/^\s*(\d+)\s*%\s*$/), cooldown=num(f.get('Collect cooldown'),/^\s*(\d+)\s*s\s*$/);
+    if(!inventory||!upgrades||[coins,hits,misses,timesHit,collected,chance,cooldown].includes(null)||chance>100||cooldown===0)return null;
+    return {snowballs:inventory[0],capacity:inventory[1],coins,hits,misses,timesHit,collected,chance,cooldown,upgrades};
+  }
+  function parseShop(m){
+    const e=(m.embeds||[]).find(e=>str(e?.title).includes('Upgrade Shop'));if(!e||!Array.isArray(e.fields))return null;
+    const items={};for(const n of names){const f=e.fields.find(f=>str(f?.name).includes(n));if(!f)return null;const match=str(f.name).match(/\(Lv\s*(\d+)\/(\d+)\)/);if(!match)return null;const p=pair(match[1]+'/'+match[2]);if(!p)return null;const current=str(f.value).match(/^Now:\s*([^\n]+)$/m);const next=plain(f.value).match(/^Next:\s*(.*?)\s+for\s+(\d+)\s*🪙\s*$/mu);if(!current||(!next&&p[0]!==p[1]))return null;const cost=next?Number(next[2]):null;if(cost!==null&&!Number.isSafeInteger(cost))return null;items[n]={level:p[0],max:p[1],current:current[1],next:next?next[1]:null,cost};}
+    const coins=num(e.footer?.text,/You have\s+(\d+)\s+coins/);return {coins,items};
+  }
+  function report(source){persist();const total=state.hits+state.misses;log('state',{source,status:stale?'needs_stats':'observed',...state,accuracy:total?Math.round(state.hits/total*10000)/100:0,timesHitAsOfStats:true,shopKnown:!!shop});}
+  // Discord IDs are decimal strings, never converted to unsafe JS numbers.
+  const cmp=(a,b)=>a.length-b.length||(a<b?-1:a>b?1:0);
+  function observe(event,m){
+    if(!m||m.channel_id!==channel||m.author?.id!==bot)return;
+    const command=m.interaction_metadata?.name??m.interaction?.name;
+    const user=m.interaction_metadata?.user?.id??m.interaction?.user?.id;
+    const interaction=m.interaction_metadata?.id??m.interaction?.id;
+    const ephemeral=typeof m.flags==='number'&&(m.flags&64)!==0;
+    if(!['stats','upgrade','collect','throw'].includes(command)||typeof user!=='string')return;
+    if(self===null){if(command!=='stats'||!ephemeral||!stats(m))return;self=user;}
+    if(user!==self)return;
+    if(command!=='throw'&&!ephemeral)return;
+    if(typeof m.id!=='string'||!/^\d+$/.test(m.id))return;
+    const key=typeof interaction==='string'?interaction:m.id;
+    const body=JSON.stringify([command,m.content??'',m.embeds??[]]);
+    if(seen.has(key)){if(seen.get(key)!==body)warn('changed response; refresh with /stats');return;}
+    seen.set(key,body); // No eviction in this session: repeated events cannot be counted again.
+    if(seen.size>20000){warn('session limit reached; reload observer and run /stats');return;}
+    if(latestId!==null&&cmp(m.id,latestId)<0){warn('out of order response');return;}
+    latestId=m.id;
+    if(command==='stats'){
+      const s=stats(m);if(!s){warn('unrecognized stats');return;}state=s;stale=false;if(shop&&names.some(n=>shop.items[n].level!==s.upgrades[n].level))shop=null;report('stats');return;
+    }
+    if(command==='upgrade'){
+      const s=parseShop(m);
+      if(s){shop=s;log('shop',s);if(state&&(s.coins!==null&&s.coins!==state.coins||names.some(n=>s.items[n].level!==state.upgrades[n].level)))warn('shop differs from last statistics');return;}
+      // Purchase confirmation formats beyond tested snapshots are not inferred.
+      shop=null;warn('upgrade response not a shop snapshot; refresh with /stats');return;
+    }
+    if(!state||stale)return;
+    const content=plain(m.content);
+    if(command==='collect'){
+      const a=content.match(/You scooped up (\d+) snowballs?!\s*You now have\s*(\d+)\/(\d+)\./i);
+      if(!a){if(/hands are still frozen/i.test(content)){log('unapplied',{command,reason:'cooldown'});return;}warn('unrecognized collection response');return;}
+      const [g,b,c]=a.slice(1).map(Number);if(![g,b,c].every(Number.isSafeInteger)||g<1||c!==state.capacity||b>c||state.snowballs+g!==b){warn('collection inventory mismatch');return;}
+      state={...state,snowballs:b,collected:state.collected+g};report('collect');return;
+    }
+    if(command==='throw'){
+      const hit=/^#\s*🎯\s*HIT!/u.test(content), miss=/^#\s*💨\s*Miss\.{3}/iu.test(content);
+      const a=content.match(/\+(\d+)\s*🪙\s*coins\s*·\s*(\d+)\s*snowballs? left/u);
+      if(!a||hit===miss){if(/Still winding up/i.test(content)){log('unapplied',{command,reason:'cooldown'});return;}if(/out of snowballs/i.test(content)&&state.snowballs===0){log('unapplied',{command,reason:'empty inventory'});return;}warn('unrecognized or inconsistent throw response');return;}
+      const [coins,b]=a.slice(1).map(Number);if(coins!==(hit?10:3)||b!==state.snowballs-1||b<0){warn('throw inventory or reward mismatch');return;}
+      state={...state,snowballs:b,coins:state.coins+coins,hits:state.hits+(hit?1:0),misses:state.misses+(miss?1:0)};report('throw');
+    }
+  }
+  // Pure offline projection, no timers, no client actions, no network.
+  const modelRules={
+    'Bigger Pockets':{key:'capacity',re:/^(\d+) max snowballs$/i,improve:(a,b)=>b>a},
+    'Snow Shovel':{key:'scoop',re:/^(\d+) per collect$/i,improve:(a,b)=>b>a},
+    'Aim Training':{key:'chance',re:/^(\d+)% hit chance$/i,improve:(a,b)=>b>a&&b<=100},
+    'Warm Mittens':{key:'cooldown',re:/^(\d+)s collect cooldown$/i,improve:(a,b)=>b<a&&b>0}
+  };
+  function modelInputs(s,sh){
+    if(!s||!sh||!sh.items)return null;
+    const base={}, offers=[];
+    for(const n of names){
+      const it=sh.items[n], r=modelRules[n];
+      if(!it||!s.upgrades[n]||it.level!==s.upgrades[n].level||it.max!==s.upgrades[n].max)return null;
+      const a=num(it.current,r.re);
+      if(a===null||a>100000||(r.key==='chance'?a>100:a<=0))return null;
+      base[r.key]=a;
+      if(it.level<it.max){
+        const b=num(it.next,r.re);
+        if(b===null||b>100000||!r.improve(a,b)||!Number.isSafeInteger(it.cost)||it.cost<=0)return null;
+        offers.push({name:n,key:r.key,value:b,cost:it.cost});
+      }
+    }
+    if(base.capacity!==s.capacity||base.chance!==s.chance||base.cooldown!==s.cooldown)return null;
+    return {base,offers};
+  }
+  // A bounded one-hour hypothetical activity window. Actions are instantaneous
+  // at completion, spaced by a manual interaction interval; cooldowns independent.
+  // No real-world scheduler, command generation, input handling, or target choice.
+  function project(p,initialBalls,seconds,throwInterval,actionGap){
+    const ints=[p.capacity,p.scoop,p.chance,p.cooldown,initialBalls,seconds,throwInterval,actionGap];
+    if(!ints.every(Number.isSafeInteger)||p.capacity<1||p.scoop<1||p.chance<0||p.chance>100||p.cooldown<1||initialBalls<0||initialBalls>p.capacity||seconds<1||seconds>86400||throwInterval<1||actionGap<1)throw Error('invalid projection input');
+    let t=0,b=initialBalls,nextCollect=0,nextThrow=0,throws=0,collects=0,gathered=0,wasted=0;
+    while(t<seconds){
+      const c=b<p.capacity?Math.max(t,nextCollect):Infinity;
+      const r=b>0?Math.max(t,nextThrow):Infinity;
+      const at=Math.min(c,r);
+      if(at>=seconds)break;
+      // Fixed comparison convention: spend stock first when both are eligible.
+      if(r<=c){b--;throws++;nextThrow=at+throwInterval;}
+      else{const add=Math.min(p.scoop,p.capacity-b);b+=add;gathered+=add;wasted+=p.scoop-add;collects++;nextCollect=at+p.cooldown;}
+      t=at+actionGap;
+    }
+    const probability=p.chance/100;
+    return {throws,collects,gathered,wasted,endingBalls:b,hits:throws*probability,earned:throws*(3+7*probability),sd:Math.sqrt(throws*probability*(1-probability))};
+  }
+  function economy(s,sh){
+    const model=modelInputs(s,sh);if(!model)return null;
+    const scenarios=[5,10,15], horizon=3600,gap=2;
+    const baselines=scenarios.map(i=>project(model.base,s.snowballs,horizon,i,gap));
+    const rows=model.offers.map(o=>{
+      const params={...model.base,[o.key]:o.value};
+      const comparisons=scenarios.map((i,j)=>{const a=project(params,s.snowballs,horizon,i,gap), b=baselines[j];return {hits:a.hits,deltaHits:a.hits-b.hits,deltaNet:a.earned-b.earned-o.cost,throws:a.throws};});
+      return {name:o.name,cost:o.cost,affordable:s.coins>=o.cost,comparisons};
+    });
+    return {scenarios,horizon,gap,baselines,rows};
+  }
+  function economyText(s,sh){
+    const e=economy(s,sh);if(!e)return ['','MODEL — shop and stats do not match or effect unknown.'];
+    const signed=x=>(x>=0?'+':'')+x.toFixed(1);
+    const lines=['','OFFLINE WHAT-IF — 1 hour of hypothetical active play',
+      'Throw cooldown UNKNOWN: 5 / 10 / 15s (assumed).',
+      'Independent cooldowns; 2s action gap; no interruptions.',
+      'Baseline hits: '+e.baselines.map(x=>x.hits.toFixed(1)).join(' / '),
+      'Baseline gross coins: '+e.baselines.map(x=>x.earned.toFixed(1)).join(' / '),
+      'Per row: extra hits | extra net coins (same scenario order).'];
+    for(const row of e.rows){
+      lines.push(`${row.name} — ${row.cost} coins${row.affordable?'':' (not affordable)'}`,
+        '  Hits '+row.comparisons.map(x=>signed(x.deltaHits)).join(' / ')+' | Coins '+row.comparisons.map(x=>signed(x.deltaNet)).join(' / '));
+    }
+    lines.push('Single hypothetical upfront purchase. No future levels assumed.');
+    return lines;
+  }
+  // Native, local snapshot viewer. Never invokes a Discord command.
+  let viewerOpen=false;
+  function panelText(){
+    if(!state){
+      if(saved){const s=saved.state;return ['SAVED HISTORY — not current, account not verified',`Saved at: ${saved.savedAt}`,`Coins: ${s.coins}`,`Snowballs: ${s.snowballs}/${s.capacity}`,`Hits: ${s.hits} | Misses: ${s.misses}`,'','Run /stats manually to start a fresh session.'].join('\n');}
+      return 'No personal snapshot yet. Run /stats manually in the Snowball channel.';
+    }
+    const total=state.hits+state.misses;
+    const rows=[stale?'STALE — run /stats manually':'Observed session snapshot',
+      '',`Coins: ${state.coins}`,`Snowballs: ${state.snowballs}/${state.capacity}`,
+      `Hits: ${state.hits} | Misses: ${state.misses} | Accuracy: ${total?(state.hits/total*100).toFixed(2):'0.00'}%`,
+      `Times hit (last /stats): ${state.timesHit} | Collected: ${state.collected}`,
+      `Hit chance: ${state.chance}% | Collect cooldown: ${state.cooldown}s`, '', 'UPGRADES'];
+    for(const n of names){const u=state.upgrades[n];let line=`${n}: ${u.level}/${u.max}`;
+      if(!stale && shop && shop.items[n].level===u.level){const item=shop.items[n];if(item.cost!==null)line+=` | Next: ${item.next} — ${item.cost} coins`;} rows.push(line);}
+    if(!shop||stale)rows.push('', 'Shop snapshot unavailable or stale.');
+    else rows.push(...economyText(state,shop));
+    rows.push('', storageFailed?'Local storage error — snapshot not saved.':storageAvailable?'Last valid statistics saved locally.':'Local storage unavailable; session only.','Local snapshot at opening. Reopen to see newer observations.');
+    return rows.join('\n');
+  }
+  async function showPanel(){
+    if(viewerOpen)return;
+    viewerOpen=true;
+    try{await phoenix.ui.showSheet({title:'Snowball Lab',text:panelText(),monospace:false,highlight:false});}
+    catch(_){phoenix.log.warn(prefix+'native viewer unavailable');}
+    finally{viewerOpen=false;}
+  }
+  try{
+    if(typeof phoenix.ui?.addHeaderButton==='function'&&typeof phoenix.ui?.showSheet==='function'){
+      phoenix.ui.addHeaderButton({icon:'res://ic_mana_panel_open',label:'Snowball Lab — local statistics',onPress:()=>{void showPanel();}});
+      phoenix.log.info(prefix+'UI registered');
+    }
+  }catch(_){phoenix.log.warn(prefix+'native header registration failed; logs still available');}
+  let count=0;
+  for(const event of ['messageCreate','messageUpdate']){
+    try{const h=phoenix.gateway?.[event];if(!h||typeof phoenix.on!=='function')continue;phoenix.on(h,m=>{try{observe(event,m);}catch(_){warn('invalid event payload');}});count++;}catch(_){phoenix.log.warn(prefix+'registration failed: '+event);}
+  }
+  phoenix.log.info(prefix+'READY listeners='+count+'; manually run /stats; local historical snapshots; fresh stats required after reload');
+})();
