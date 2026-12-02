@@ -1,0 +1,194 @@
+//! Host-independent, bounded, passive event validation. No I/O.
+use std::collections::BTreeMap;
+
+pub const NAMES: [&str; 4] = ["Bigger Pockets", "Snow Shovel", "Aim Training", "Warm Mittens"];
+const MAX_SEEN: usize = 4096;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stats {
+    pub balls: u32, pub capacity: u32, pub coins: u32, pub hits: u32,
+    pub misses: u32, pub times_hit: u32, pub collected: u32,
+    pub chance: u32, pub cooldown: u32, pub upgrades: [(u32,u32);4],
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Response {
+    Stats(Stats), Collect { gained:u32, left:u32, capacity:u32 },
+    Throw { hit:bool, reward:u32, left:u32 }, Cooldown,
+    Empty, Shop, Invalid(&'static str),
+}
+#[derive(Clone, Debug, Default)]
+pub struct Review { pub hits:u32, pub misses:u32, pub coins:u32 }
+#[derive(Clone, Debug)]
+pub struct Tracker {
+    pub state: Option<Stats>, pub review: Review, pub stale: Option<&'static str>,
+    pub reconciliation: &'static str, pub accepted:u32, pub duplicates:u32,
+    pub rejected:u32, pub cooldowns:u32,
+    latest:u64, checkpoint:u64, seen:BTreeMap<u64,(u64,Response)>,
+}
+impl Default for Tracker {
+    fn default() -> Self {
+        Self { state:None, review:Review::default(), stale:None,
+            reconciliation:"Waiting for /stats", accepted:0, duplicates:0,
+            rejected:0, cooldowns:0, latest:0, checkpoint:0, seen:BTreeMap::new() }
+    }
+}
+fn plain(s:&str)->String { s.replace("**","").replace(['\u{fe0e}','\u{fe0f}'],"") }
+fn number(s:&str)->Option<u32> {
+    let s=s.trim(); if s.is_empty() || !s.bytes().all(|b|b.is_ascii_digit()) {return None;}
+    s.parse().ok()
+}
+fn pair(s:&str)->Option<(u32,u32)> {
+    let (a,b)=s.split_once('/')?;
+    let (a,b)=(number(a)?,number(b)?);
+    (b>0 && a<=b).then_some((a,b))
+}
+pub fn parse_stats(fields:&[(String,String)])->Option<Stats> {
+    let field=|key:&str|->Option<String>{
+        let mut f=fields.iter().filter(|(k,_)|k.trim()==key);
+        let v=plain(&f.next()?.1);
+        if f.next().is_some(){None}else{Some(v)}
+    };
+    let (balls,capacity)=pair(&field("Snowballs")?)?;
+    let coins=number(field("Coins")?.trim().trim_end_matches('🪙'))?;
+    let hits=number(&field("Hits")?)?;
+    let misses=number(&field("Misses")?)?;
+    hits.checked_add(misses)?;
+    let times_hit=number(&field("Times hit")?)?;
+    let collected=number(&field("Snowballs collected")?)?;
+    let chance=number(field("Hit chance")?.trim().strip_suffix('%')?)?;
+    let cooldown=number(field("Collect cooldown")?.trim().strip_suffix('s')?)?;
+    if chance>100||cooldown==0 {return None;}
+    let levels=field("Upgrades")?;
+    let mut upgrades=[(0,0);4];
+    for (i,name) in NAMES.iter().enumerate(){
+        let mut lines=levels.lines().filter_map(|line|line.trim().strip_prefix(*name)?.strip_prefix(':'));
+        let v=lines.next()?.trim().strip_prefix("Lv")?;
+        upgrades[i]=pair(v.trim())?;
+        if lines.next().is_some(){return None;}
+        if upgrades[i].1>10{return None;}
+    }
+    Some(Stats{balls,capacity,coins,hits,misses,times_hit,collected,chance,cooldown,upgrades})
+}
+fn collect(s:&str)->Option<Response>{
+    let (_,tail)=s.split_once("You scooped up ")?;
+    let (g,tail)=tail.split_once(" snowball")?;
+    let tail=tail.strip_prefix('s').unwrap_or(tail);
+    let tail=tail.strip_prefix('!')?.trim_start().strip_prefix("You now have")?.trim_start();
+    let (b,c)=pair(tail.strip_suffix('.')?)?;
+    Some(Response::Collect{gained:number(g)?,left:b,capacity:c})
+}
+fn throw_result(s:&str)->Option<Response>{
+    let head=s.lines().next()?.trim().strip_prefix('#')?.trim();
+    let hit=if head=="🎯 HIT!" {true}
+        else if head.eq_ignore_ascii_case("💨 Miss...")||head.eq_ignore_ascii_case("💨 Miss…"){false}
+        else{return None;};
+    let mut lines=s.lines().filter_map(|l|l.trim().strip_prefix("-#")).map(str::trim);
+    let line=lines.next()?;
+    if lines.next().is_some(){return None;}
+    let (reward,rest)=line.strip_prefix('+')?.split_once('🪙')?;
+    let rest=rest.trim().strip_prefix("coins")?.trim().strip_prefix('·')?.trim();
+    let left=rest.strip_suffix(" snowballs left").or_else(||rest.strip_suffix(" snowball left"))?;
+    Some(Response::Throw{hit,reward:number(reward)?,left:number(left)?})
+}
+pub fn parse_content(command:&str,body:&str)->Response {
+    let s=plain(body);let s=s.trim();
+    match command {
+        "collect"=>collect(s).unwrap_or_else(|| if s.to_ascii_lowercase().contains("hands are still frozen"){Response::Cooldown}else{Response::Invalid("unrecognized collect")}),
+        "throw"=>throw_result(s).unwrap_or_else(|| if s.to_ascii_lowercase().contains("still winding up"){Response::Cooldown}else if s.to_ascii_lowercase().contains("out of snowballs"){Response::Empty}else{Response::Invalid("unrecognized throw")}),
+        "upgrade"=>Response::Invalid("upgrade or unknown shop response; refresh stats"),
+        _=>Response::Invalid("unsupported command"),
+    }
+}
+impl Tracker {
+    fn reject(&mut self,reason:&'static str)->&'static str {
+        self.stale=Some(reason);self.rejected=self.rejected.saturating_add(1);reason
+    }
+    pub fn apply(&mut self,id:u64,key:u64,response:Response)->&'static str {
+        if id==0||key==0||id<self.checkpoint{return "ignored old response";}
+        if let Some((old_id,old))=self.seen.get(&key){
+            if *old_id==id && *old==response {
+                self.duplicates=self.duplicates.saturating_add(1);return "duplicate";
+            }
+            return self.reject("changed response; refresh stats");
+        }
+        if id<=self.latest{return self.reject("out of order; refresh stats");}
+        if self.seen.len()>=MAX_SEEN {
+            if !matches!(&response,Response::Stats(_)){return self.reject("window full; refresh stats");}
+            self.seen.clear();self.checkpoint=id;
+        }
+        self.latest=id;self.seen.insert(key,(id,response.clone()));
+        if let Response::Stats(fresh)=response {
+            let matched=self.state.as_ref().is_some_and(|s| {
+                let mut old=s.clone();old.times_hit=fresh.times_hit;old==fresh
+            });
+            self.reconciliation=if self.state.is_none(){"initial snapshot"}
+                else if self.stale.is_some(){"recovered from stale"}
+                else if matched{"matched"}else{"snapshot differs"};
+            if !matched||self.stale.is_some(){self.review=Review::default();}
+            self.state=Some(fresh);self.stale=None;
+            self.accepted=self.accepted.saturating_add(1);return "stats accepted";
+        }
+        if let Response::Invalid(reason)=response {return self.reject(reason);}
+        if matches!(response,Response::Shop){return "shop observed; not imported";}
+        if self.stale.is_some()||self.state.is_none(){return "waiting for fresh stats";}
+        let mut s=self.state.clone().expect("checked above");
+        let mut review=self.review.clone();
+        match response {
+            Response::Cooldown=>{self.cooldowns=self.cooldowns.saturating_add(1);return "cooldown; unchanged";}
+            Response::Empty if s.balls==0=>return "empty; unchanged",
+            Response::Collect{gained,left,capacity}=>{
+                if gained==0||capacity!=s.capacity||left>capacity||s.balls.checked_add(gained)!=Some(left){return self.reject("collection inventory mismatch");}
+                let Some(n)=s.collected.checked_add(gained) else{return self.reject("collection overflow");};
+                s.balls=left;s.collected=n;
+            }
+            Response::Throw{hit,reward,left}=>{
+                if reward!=if hit{10}else{3}||s.balls.checked_sub(1)!=Some(left){return self.reject("throw inventory or reward mismatch");}
+                let Some(coins)=s.coins.checked_add(reward) else{return self.reject("coin overflow");};
+                let Some(earned)=review.coins.checked_add(reward) else{return self.reject("review overflow");};
+                let (Some(h),Some(m))=(s.hits.checked_add(u32::from(hit)),s.misses.checked_add(u32::from(!hit))) else{return self.reject("throw count overflow");};
+                if h.checked_add(m).is_none(){return self.reject("total throw overflow");}
+                s.balls=left;s.coins=coins;s.hits=h;s.misses=m;
+                review.hits=review.hits.saturating_add(u32::from(hit));
+                review.misses=review.misses.saturating_add(u32::from(!hit));review.coins=earned;
+            }
+            _=>return self.reject("unexpected response; refresh stats"),
+        }
+        self.state=Some(s);self.review=review;self.accepted=self.accepted.saturating_add(1);
+        "event accepted"
+    }
+    pub fn seen_len(&self)->usize {self.seen.len()}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fields()->Vec<(String,String)>{
+        [("Snowballs","2/8"),("Coins","254 🪙"),("Hits","36"),("Misses","40"),
+         ("Times hit","2"),("Snowballs collected","75"),("Hit chance","54%"),
+         ("Collect cooldown","30s"),("Upgrades","Bigger Pockets: Lv 1/10\nSnow Shovel: Lv 3/5\nAim Training: Lv 1/10\nWarm Mittens: Lv 0/5")]
+        .into_iter().map(|(k,v)|(k.into(),v.into())).collect()
+    }
+    fn seeded()->Tracker {let mut t=Tracker::default();t.apply(1,1,Response::Stats(parse_stats(&fields()).unwrap()));t}
+    #[test]fn stats_valid(){let s=parse_stats(&fields()).unwrap();assert_eq!((s.coins,s.balls,s.chance),(254,2,54));}
+    #[test]fn bad_stats(){let mut f=fields();f[0].1="9/8".into();assert!(parse_stats(&f).is_none());f=fields();f[6].1="101%".into();assert!(parse_stats(&f).is_none());}
+    #[test]fn replay_known_session(){
+        let mut t=seeded();
+        let events=[("collect","❄️ You scooped up 4 snowballs! You now have **6/8**."),
+        ("throw","# 💨 Miss...\n-# +3 🪙 coins · 5 snowballs left"),
+        ("throw","Still winding up"),("throw","# 💨 Miss…\n-# +3 🪙 coins · 4 snowballs left"),
+        ("throw","# 💨️ Miss...\n-# +3 🪙 coins · 3 snowballs left"),
+        ("collect","You scooped up 4 snowballs! You now have 7/8."),
+        ("throw","# 💨 Miss...\n-# +3 🪙 coins · 6 snowballs left"),
+        ("throw","# 💨 Miss...\n-# +3 🪙 coins · 5 snowballs left"),
+        ("throw","# 🎯 HIT!\n-# +10 🪙 coins · 4 snowballs left"),
+        ("throw","# 🎯 HIT!\n-# +10 🪙 coins · 3 snowballs left")];
+        for (i,(c,b)) in events.into_iter().enumerate(){t.apply(i as u64+2,i as u64+2,parse_content(c,b));assert!(t.stale.is_none());}
+        let s=t.state.clone().unwrap();assert_eq!((s.balls,s.coins,s.hits,s.misses,s.collected),(3,289,38,45,83));
+        assert_eq!((t.review.hits,t.review.misses,t.review.coins,t.cooldowns),(2,5,35,1));
+        t.apply(12,12,Response::Stats(s));assert_eq!(t.reconciliation,"matched");
+    }
+    #[test]fn duplicates_and_edits(){let mut t=seeded();let r=Response::Throw{hit:true,reward:10,left:1};t.apply(2,2,r.clone());t.apply(2,2,r);assert_eq!(t.state.as_ref().unwrap().coins,264);assert_eq!(t.duplicates,1);t.apply(2,2,Response::Cooldown);assert!(t.stale.is_some());}
+    #[test]fn mismatch_recovery(){let mut t=seeded();t.apply(2,2,Response::Throw{hit:true,reward:3,left:1});assert_eq!(t.state.as_ref().unwrap().coins,254);assert!(t.stale.is_some());t.apply(3,3,Response::Stats(parse_stats(&fields()).unwrap()));assert!(t.stale.is_none());assert_eq!(t.reconciliation,"recovered from stale");}
+    #[test]fn malformed(){assert!(matches!(parse_content("throw","# 🎯 HIT!\n-# +10 🪙 coins / 4 snowballs left"),Response::Invalid(_)));assert!(matches!(parse_content("collect","unknown"),Response::Invalid(_)));}
+    #[test]fn bounded(){let mut t=seeded();for i in 2..=4096{t.apply(i,i,Response::Shop);}assert_eq!(t.seen_len(),4096);t.apply(4097,4097,Response::Shop);assert!(t.stale.is_some());t.apply(4098,4098,Response::Stats(parse_stats(&fields()).unwrap()));assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());t.apply(2,2,Response::Shop);assert_eq!(t.seen_len(),1);}
+}
