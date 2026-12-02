@@ -4,7 +4,7 @@ The recommended installation is the ready-made [stable WASM release](https://git
 
 ## Development status
 
-The main branch contains **2.1.0-dev.2**. Dev.1 timing controls and table updates were reported working in Phoenix. Dev.2 separates the shop, comparisons, simulation and timing settings into dedicated subviews. Its build and UI check are pending. Stable v2.0.0 remains unchanged.
+The main branch contains **2.1.0-dev.3**. Dev.1 timing controls and table updates were reported working in Phoenix. Dev.2 separates the shop, comparisons, simulation and timing settings into dedicated subviews. Dev.3 adds a saved upgrade catalog and personal rank history. Both builds await combined validation. Stable v2.0.0 remains unchanged.
 
 ## Prerequisites (Windows)
 
@@ -26,18 +26,18 @@ cd snowball-lab
 For an existing checkout, use `git pull --ff-only`.
 
 ```powershell
-$test = Join-Path $env:TEMP "snowball-dev2-tests.exe"
+$test = Join-Path $env:TEMP "snowball-dev3-tests.exe"
 rustc --edition=2024 --test .\wasm\src\tests.rs -o $test
 if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
 & $test
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
-pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev2
+pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev3
 if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
-explorer .\wasm\out\dev2
+explorer .\wasm\out\dev3
 ```
 
-The development suite contains 41 tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script refuses conflicting existing sources or output files.
+The development suite contains 45 tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script refuses conflicting existing sources or output files.
 
 To build the released 2.0.0 source rather than development main, check out tag `v2.0.0` in a separate checkout and follow its build instructions.
 

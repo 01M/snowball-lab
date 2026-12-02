@@ -23,7 +23,7 @@ if ($head -ne $commit) { throw "Unexpected SDK revision: $head" }
 # Stable plugin identity. A dedicated pinned SDK checkout may be reused.
 $plugin = Join-Path $WorkDir 'plugins/snowball-lab'
 if (Test-Path -LiteralPath $plugin) {
-    foreach ($rel in @('Cargo.toml','src/lib.rs','src/core.rs','src/archive.rs','src/tests.rs','src/board.rs','src/economy.rs')) {
+    foreach ($rel in @('Cargo.toml','src/lib.rs','src/core.rs','src/archive.rs','src/tests.rs','src/board.rs','src/economy.rs','src/history.rs')) {
         $existing = Join-Path $plugin $rel
         if ((Test-Path -LiteralPath $existing) -and ((Get-FileHash -LiteralPath $existing).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $rel)).Hash)) { throw "Different existing source: $existing" }
     }
@@ -36,6 +36,7 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/archive.rs') -Destination (
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/tests.rs') -Destination (Join-Path $plugin 'src/tests.rs')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/board.rs') -Destination (Join-Path $plugin 'src/board.rs')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/economy.rs') -Destination (Join-Path $plugin 'src/economy.rs')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/history.rs') -Destination (Join-Path $plugin 'src/history.rs')
 $manifest = Join-Path $WorkDir 'plugins/Cargo.toml'
 $original = Get-Content -LiteralPath $manifest -Raw
 $anchor = 'members  = ['

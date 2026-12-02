@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.3 — Saved observations
+
+- Save latest validated shop quote per observed upgrade level and account, separately from current shop data.
+- Save up to 128 personal rank observations per account, with a separate optional history view.
+- New checksummed archive blocks writes if invalid; existing personal and public archives remain unchanged. No inferred levels, history migration or other player identifiers.
+- Four additional host-independent tests; dev.2 and dev.3 are awaiting combined local validation.
+
 ## 2.1.0-dev.2 — Economy layout
 
 - Split Economy into Shop, Comparison, Simulation and Timing subviews. Shop is the default when opening the panel.
