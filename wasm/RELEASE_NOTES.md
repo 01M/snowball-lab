@@ -16,4 +16,4 @@ JavaScript 1.2.1 remains available separately. Its history has not been migrated
 
 ## Validation
 
-RC 1 passed 38 Rust tests and the Phoenix integration checklist on Windows. The 2.0.0 source adds one regression test and retains the same runtime behavior. The final binary should be published only after the 39-test suite, successful component packing and local smoke check. The checksum asset verifies the downloaded component's bytes.
+RC 1 passed 38 Rust tests and the Phoenix integration checklist on Windows. The 2.0.0 source adds one regression test and retains the same runtime behavior. The 2.0.0 component build, installation and Phoenix smoke check were reported successful on Windows. The final suite contains 39 tests; run it before publishing the binary if not already done. The checksum asset verifies the downloaded component's bytes.

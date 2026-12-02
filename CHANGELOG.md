@@ -1,11 +1,11 @@
 # Changelog
 
-## 2.0.0 — Stable-version source
+## 2.0.0 — Stable
 
 - Promote verified RC 1 to canonical wasm/ source.
 - Adopt the stable plugin identity snowball-lab and output snowball-lab.wasm. Start with separate storage; retain previous archives without migration. Preserve archive formats, UI and model behavior.
 - Compile two test-only helpers only in tests; add a regression covering shop quote deduplication and display helpers.
-- Final 39-test run, component packing and smoke check pending before binary publication.
+- Component build, installation and Phoenix smoke check reported passed on Windows. The final suite contains 39 tests; its console result has not been recorded. Binary publication remains pending.
 
 ## 2.0.0-rc.1 — Candidate
 

@@ -6,7 +6,7 @@ Local personal Snowball statistics observer for Sunbird / Discord Phoenix. Nativ
 
 | Implementation | Version | Status |
 | --- | --- | --- |
-| Rust / WebAssembly | 2.0.0 | Stable-version source based on verified RC 1; final component build and release asset pending. |
+| Rust / WebAssembly | 2.0.0 | Stable version; component built and Phoenix smoke check passed (user report). Release asset pending. |
 | JavaScript / QuickJS | 1.2.1 | Existing observer and comparison baseline; native panel and storage verified in Phoenix. |
 
 The WASM build provides five native screens: **Overview**, **Leaderboard**, **Session**, **Economy**, and **Diagnostics**. Refresh redraws local observations. Leaderboard history and personal archives are stored separately. Historical values remain distinct from fresh statistics.
@@ -81,7 +81,7 @@ The Rust tests cover the parser, archive, leaderboard and economy, including num
 | [Beta 3](experiments/wasm-beta3/README.md) | Leaderboard and history | User reported checklist passed |
 | [Beta 4](experiments/wasm-beta4/README.md) | Economy and Monte Carlo | 37/37 core tests passed; Economy screen verified |
 | [RC 1](experiments/wasm-rc1/README.md) | Lightweight UI snapshot and reproducible benchmarks | 38/38 tests, build and user integration checklist passed |
-| [2.0.0](wasm/README.md) | Stable-version source | Final build and 39-test suite pending |
+| [2.0.0](wasm/README.md) | Stable version | Build and smoke check reported passed; final 39-test console result not recorded |
 
 More: [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Game mechanics](GAME_MECHANICS.md).
 
