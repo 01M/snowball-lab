@@ -30,7 +30,14 @@ pub struct Tracker {
     pub reconciliation: &'static str, pub accepted:u32, pub duplicates:u32,
     pub segment:u64,
     pub rejected:u32, pub cooldowns:u32,
-    latest:u64, checkpoint:u64, seen:BTreeMap<u64,(u64,Response)>,
+    // Highest observed message, including rejected responses. A recovery
+    // snapshot must be strictly newer, not merely newer than the last success.
+    latest:u64,
+    // Message boundary and conservative interaction-key watermark from a
+    // retired deduplication window. Discord IDs are snowflakes, not a proof
+    // of execution order; delayed responses may require another snapshot.
+    checkpoint:u64, highest_key:u64, retired_key_max:u64,
+    seen:BTreeMap<u64,(u64,Response)>,
 }
 /// A small, owned presentation snapshot; never copies the deduplication map.
 #[derive(Clone, Debug)]
@@ -46,7 +53,7 @@ impl Default for Tracker {
     fn default() -> Self {
         Self { state:None, review:Review::default(), stale:None, last_rejection:None,
             reconciliation:"Waiting for /stats", accepted:0, duplicates:0, segment:0,
-            rejected:0, cooldowns:0, latest:0, checkpoint:0, seen:BTreeMap::new() }
+            rejected:0, cooldowns:0, latest:0, checkpoint:0, highest_key:0, retired_key_max:0, seen:BTreeMap::new() }
     }
 }
 fn plain(s:&str)->String { s.replace("**","").replace(['\u{fe0e}','\u{fe0f}'],"") }
@@ -163,18 +170,26 @@ impl Tracker {
     /// Caller supplies an already validated observed quote. Duplicate detection precedes quote checking.
     pub fn apply_with_shop(&mut self,id:u64,key:u64,response:Response,shop:Option<&crate::economy::Shop>)->&'static str {
         if id==0||key==0||id<self.checkpoint{return "ignored old response";}
+        let previous_latest=self.latest;
+        let previous_highest_key=self.highest_key;
+        self.latest=self.latest.max(id);
+        self.highest_key=self.highest_key.max(key);
         if let Some((old_id,old))=self.seen.get(&key){
             if *old_id==id && *old==response {
                 self.duplicates=self.duplicates.saturating_add(1);return "duplicate";
             }
             return self.reject("changed response; refresh stats");
         }
-        if id<=self.latest{return self.reject("out of order; refresh stats");}
+        if id<=previous_latest{return self.reject("out of order; refresh stats");}
+        if key<=self.retired_key_max{
+            return self.reject("interaction key predates retired window; refresh stats");
+        }
         if self.seen.len()>=MAX_SEEN {
             if !matches!(&response,Response::Stats(_)){return self.reject("window full; refresh stats");}
             self.seen.clear();self.checkpoint=id;
+            self.retired_key_max=self.retired_key_max.max(previous_highest_key);
         }
-        self.latest=id;self.seen.insert(key,(id,response.clone()));
+        self.seen.insert(key,(id,response.clone()));
         if let Response::Stats(fresh)=response {
             let matched=self.state.as_ref().is_some_and(|s| {
                 let mut old=s.clone();old.times_hit=fresh.times_hit;old==fresh
@@ -289,6 +304,67 @@ mod tests {
     #[test]fn mismatch_recovery(){let mut t=seeded();t.apply(2,2,Response::Throw{hit:true,reward:3,left:1});assert_eq!(t.state.as_ref().unwrap().coins,254);assert!(t.stale.is_some());t.apply(3,3,Response::Stats(parse_stats(&fields()).unwrap()));assert!(t.stale.is_none());assert_eq!(t.reconciliation,"recovered from stale");}
     #[test]fn malformed(){assert!(matches!(parse_content("throw","# 🎯 HIT!\n-# +10 🪙 coins / 4 snowballs left"),Response::Invalid(_)));assert!(matches!(parse_content("collect","unknown"),Response::Invalid(_)));}
     #[test]fn bounded(){let mut t=seeded();for i in 2..=4096{t.apply(i,i,Response::Shop);}assert_eq!(t.seen_len(),4096);t.apply(4097,4097,Response::Shop);assert!(t.stale.is_some());t.apply(4098,4098,Response::Stats(parse_stats(&fields()).unwrap()));assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());t.apply(2,2,Response::Shop);assert_eq!(t.seen_len(),1);}
+    fn full_window()->Tracker{
+        let mut t=seeded();
+        for id in 2..=MAX_SEEN as u64{assert_eq!(t.apply(id,id,Response::Shop),"shop observed; not imported");}
+        assert_eq!(t.seen_len(),MAX_SEEN);t
+    }
+    #[test]fn full_window_recovery_must_follow_rejected_observation(){
+        let mut t=full_window();let n=MAX_SEEN as u64;let before=t.state.clone().unwrap();
+        assert_eq!(t.apply(n+3,n+3,Response::Throw{hit:true,reward:10,left:1}),"window full; refresh stats");
+        assert_eq!(t.apply(n+2,n+2,Response::Stats(before.clone())),"out of order; refresh stats");
+        assert_eq!(t.state,Some(before.clone()));assert!(t.stale.is_some());
+        assert_eq!(t.seen_len(),MAX_SEEN);assert_eq!(t.review.coins,0);
+        let mut fresh=before;fresh.balls=1;fresh.hits+=1;fresh.coins+=10;
+        assert_eq!(t.apply(n+4,n+4,Response::Stats(fresh.clone())),"stats accepted");
+        assert_eq!(t.state,Some(fresh));assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());
+        assert_eq!(t.reconciliation,"recovered from stale");assert_eq!(t.review.coins,0);
+    }
+    #[test]fn retired_window_cannot_reapply_known_or_overflowed_keys(){
+        for old_key in [2,MAX_SEEN as u64+1]{
+            let mut t=full_window();let n=MAX_SEEN as u64;
+            let fresh=t.state.clone().unwrap();
+            assert_eq!(t.apply(n+1,n+1,Response::Shop),"window full; refresh stats");
+            assert_eq!(t.apply(n+2,n+2,Response::Stats(fresh.clone())),"stats accepted");
+            let r=Response::Throw{hit:true,reward:10,left:1};
+            assert_eq!(t.apply(2,2,r.clone()),"ignored old response");assert!(t.stale.is_none());
+            assert_eq!(t.apply(n+3,old_key,r),"interaction key predates retired window; refresh stats");
+            assert_eq!(t.state,Some(fresh.clone()));assert_eq!(t.review.coins,0);assert!(t.stale.is_some());
+            assert_eq!(t.apply(n+4,n+4,Response::Stats(fresh)),"stats accepted");
+            assert_eq!(t.apply(n+5,n+5,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
+            assert_eq!(t.review.coins,10);assert_eq!(t.state.as_ref().unwrap().coins,264);
+        }
+    }
+    #[test]fn changed_key_advances_recovery_boundary(){
+        let mut t=seeded();let r=Response::Throw{hit:true,reward:10,left:1};
+        assert_eq!(t.apply(3,2,r.clone()),"event accepted");
+        assert_eq!(t.apply(6,2,r.clone()),"changed response; refresh stats");
+        let s=t.state.clone().unwrap();
+        assert_eq!(t.apply(5,5,Response::Stats(s.clone())),"out of order; refresh stats");
+        assert_eq!(t.apply(3,2,r),"duplicate");assert!(t.stale.is_some());
+        assert_eq!(t.apply(7,7,Response::Stats(s)),"stats accepted");assert!(t.stale.is_none());
+        assert_eq!(t.review.coins,0);
+    }
+    #[test]fn normal_rotation_preserves_review_and_current_key(){
+        let mut t=seeded();
+        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
+        for id in 3..=MAX_SEEN as u64{t.apply(id,id,Response::Shop);}
+        let n=MAX_SEEN as u64;let s=t.state.clone().unwrap();
+        // A delayed but unseen stats key may be below the previous maximum
+        // at the moment of rotation. Its exact duplicate is still recognized.
+        let key=n-1;
+        // Use a gap in interaction keys by rebuilding with larger message IDs.
+        let mut delayed=seeded();
+        for id in 2..=n{delayed.apply(id*2,id*2,Response::Shop);}
+        let old=delayed.state.clone().unwrap();
+        assert_eq!(delayed.apply(n*2+1,n*2-1,Response::Stats(old.clone())),"stats accepted");
+        assert_eq!(delayed.apply(n*2+1,n*2-1,Response::Stats(old)),"duplicate");
+        assert_eq!(delayed.seen_len(),1);assert!(delayed.stale.is_none());
+        assert_eq!(t.apply(n+1,n+1,Response::Stats(s)),"stats accepted");
+        assert_eq!(t.reconciliation,"matched");assert_eq!(t.review.coins,10);
+        assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());
+        assert!(key<t.retired_key_max);
+    }
     #[test]fn formatted_upgrades(){
         let mut f=fields();
         f[0].1="**2/20**".into();

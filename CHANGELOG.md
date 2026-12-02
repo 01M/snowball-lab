@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.12 — Deduplication recovery hardening (audit step 1)
+
+- Track the highest observed response message ID even if the response is rejected. Recovery requires a newer stats snapshot. An exact known duplicate still does not apply twice or clear a stale state.
+- When the bounded 4,096-key map is retired on a fresh stats snapshot, retain its conservative interaction-key watermark (including rejected overflow observations). Ignore pre-checkpoint messages; reject new messages carrying retired-range keys without applying them. A delayed interaction can fall below that watermark; fail closed and require another fresh snapshot, not inferred ordering.
+- Preserve the existing storage formats, observation scope, accepted event accounting and matched-segment review on ordinary rotation. Four additional core regression tests (70 expected). Compilation and live validation pending.
+
 ## 2.1.0-dev.11 — Navigation and optional panel shortcut
 
 - Separate leaderboard Scores, Trends and personal rank history; separate current segment, saved analytics and event journal. Wider twelve-tile elapsed-time trend plots include position #2, common scale and explicit span. No additional outgoing activity or grants.
