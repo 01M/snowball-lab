@@ -1,11 +1,19 @@
 # Changelog
 
+## 2.0.0 — Stable-version source
+
+- Promote verified RC 1 to canonical wasm/ source.
+- Preserve plugin identity, archives, UI and model behavior.
+- Compile two test-only helpers only in tests; add a regression covering shop quote deduplication and display helpers.
+- Final 39-test run, component packing and smoke check pending before binary publication.
+
 ## 2.0.0-rc.1 — Candidate
 
 - Replace full tracker clones in native UI with a compact presentation snapshot.
 - Defer personal archive clones until needed; retain storage and model behavior.
 - Add reproducible native Rust and Node benchmarks with parity fixtures.
-- Candidate tests and runtime measurements pending.
+- 38/38 tests passed; WASM packed successfully (121,766 bytes); user reported integration checklist passed.
+- Native Rust and Node model fixture measured 4.71 ms and 26.42 ms mean respectively on the developer's Windows machine; not a runtime comparison.
 
 ## Unreleased — documentation
 

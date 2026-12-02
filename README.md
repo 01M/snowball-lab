@@ -6,12 +6,14 @@ Local personal Snowball statistics observer for Sunbird / Discord Phoenix. Nativ
 
 | Implementation | Version | Status |
 | --- | --- | --- |
-| Rust / WebAssembly | 2.0.0-beta.4 | Current development build; 37/37 host-independent Rust tests passed on Windows. Phoenix Economy screen verified; RC 1 under validation. |
+| Rust / WebAssembly | 2.0.0 | Stable-version source based on verified RC 1; final component build and release asset pending. |
 | JavaScript / QuickJS | 1.2.1 | Existing observer and comparison baseline; native panel and storage verified in Phoenix. |
 
 The WASM build provides five native screens: **Overview**, **Leaderboard**, **Session**, **Economy**, and **Diagnostics**. Refresh redraws local observations. Leaderboard history and personal archives are stored separately. Historical values remain distinct from fresh statistics.
 
 ## Install WASM (Windows)
+
+Published binaries, once available, are listed under [GitHub Releases](https://github.com/01M/snowball-lab/releases). Until the 2.0.0 asset is published, build from source using the following instructions.
 
 Prerequisites: PowerShell 7, Git, Rust via rustup, Windows Rust linker (MSVC Build Tools where required), and Binaryen's wasm-opt on PATH. The build script pins Sunbird SDK revision 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20.
 
@@ -27,22 +29,22 @@ From an existing synchronized checkout, run git pull --ff-only instead of clonin
 Run the core tests and build:
 
 ```powershell
-$test = Join-Path $env:TEMP "snowball-beta4-tests.exe"
-rustc --edition=2024 --test .\experiments\wasm-beta4\src\tests.rs -o $test
+$test = Join-Path $env:TEMP "snowball-2.0.0-tests.exe"
+rustc --edition=2024 --test .\wasm\src\tests.rs -o $test
 if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
 & $test
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
-pwsh -File .\experiments\wasm-beta4\build.ps1
+pwsh -File .\wasm\build.ps1
 if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
-explorer .\experiments\wasm-beta4\out
+explorer .\wasm\out
 ```
 
-Install snowball-lab-beta2.wasm through the Sunbird local plugin installer. The filename is intentional: Beta 2–4 share a plugin identity so existing archives remain available. The internal version is 2.0.0-beta.4. Update the existing WASM plugin without removing its storage; retain the earlier binary for rollback. Use a fresh SDK checkout for each different version. If the output already exists, specify a new -OutputDir rather than overwriting it.
+Install snowball-lab-beta2.wasm through the Sunbird local plugin installer. The filename is intentional: Beta 2 through 2.0.0 share a plugin identity so existing archives remain available. The internal version is 2.0.0. Update the existing WASM plugin without removing its storage; retain the earlier binary for rollback. Use a fresh SDK checkout for each different version. If the output already exists, specify a new -OutputDir rather than overwriting it.
 
-Run self /stats and /upgrade, then open Snowball Lab in the channel header. Keep the JavaScript observer as a comparison baseline.
+Run self /stats and /upgrade, then open Snowball Lab in the channel header. The JavaScript observer remains available as a separate fallback.
 
-See [Beta 4 notes](experiments/wasm-beta4/README.md) for model assumptions and validation.
+See [WASM source notes](wasm/README.md) for validation and [game mechanics](GAME_MECHANICS.md) for model assumptions.
 
 ## Install JavaScript (QuickJS)
 
@@ -78,7 +80,8 @@ The Rust tests cover the parser, archive, leaderboard and economy, including num
 | [Beta 2](experiments/wasm-beta2/README.md) | Persistent archives | Normal restart recovery passed |
 | [Beta 3](experiments/wasm-beta3/README.md) | Leaderboard and history | User reported checklist passed |
 | [Beta 4](experiments/wasm-beta4/README.md) | Economy and Monte Carlo | 37/37 core tests passed; Economy screen verified |
-| [RC 1](experiments/wasm-rc1/README.md) | Lightweight UI snapshot and reproducible benchmarks | Candidate; validation pending |
+| [RC 1](experiments/wasm-rc1/README.md) | Lightweight UI snapshot and reproducible benchmarks | 38/38 tests, build and user integration checklist passed |
+| [2.0.0](wasm/README.md) | Stable-version source | Final build and 39-test suite pending |
 
 More: [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Game mechanics](GAME_MECHANICS.md).
 
@@ -86,4 +89,4 @@ Do not commit personal logs, credentials or generated local binaries.
 
 ## Release candidate benchmarks
 
-See [RC 1 benchmark protocol](benchmarks/README.md). Beta 4 remains the verified baseline; RC 1 is a separate candidate and has not yet been built in Phoenix.
+See [RC 1 benchmark protocol](benchmarks/README.md). RC 1 passed the integration checklist on Windows. Native measurements are historical; they are not QuickJS/WASM runtime benchmarks. Further performance work is optional if a practical issue arises.

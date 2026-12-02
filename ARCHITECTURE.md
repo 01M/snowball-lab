@@ -2,7 +2,7 @@
 
 The single-file Sunbird JavaScript bundle observes incoming local events, filters to the game channel and personal interactions, parses snapshots and incremental results, stores historical statistics locally, and renders a native page or sheet. Unknown or inconsistent data requires a fresh stats snapshot. Offline projections are hypothetical, not live forecasts.
 
-The current Rust/WASM implementation lives in [experiments/wasm-beta4](experiments/wasm-beta4). Earlier experiments preserve development checkpoints.
+The current Rust/WASM implementation lives in [wasm](wasm), based on the verified RC 1. Earlier experiments preserve development checkpoints.
 
 ```text
 Incoming gateway events
@@ -42,7 +42,7 @@ The WASM observer and JS request the gateway grant. The prototype UI stages use 
 | WASM | snowball-archive-v1-{account} | Personal archive |
 | WASM | snowball-board-v1 | Public history |
 
-Beta 2, 3 and 4 deliberately share the package and directory identity snowball-lab-beta2. Do not remove plugin storage during an upgrade. Separate JS identity means its data has not been migrated. Sunbird writes are queued by the host; success is not a guarantee of disk durability after an abrupt exit.
+Beta 2, 3, 4, RC 1 and 2.0.0 deliberately share the package and directory identity snowball-lab-beta2. Do not remove plugin storage during an upgrade. Separate JS identity means its data has not been migrated. Sunbird writes are queued by the host; success is not a guarantee of disk durability after an abrupt exit.
 
 ## Model and rendering
 
@@ -52,6 +52,6 @@ The pinned GPUI renderer uses fixed font and icon sizes. Inline SVG icons, segme
 
 ## Validation and next work
 
-37 host-independent Rust tests passed on Windows in Beta 4 before the latest text-only update. Beta 3's integration checklist was reported passed. Beta 4 Economy rendered actual shop and model results in Phoenix; tab switching was reported instantaneous. RC 1 is a separate candidate that replaces full tracker clones with an owned presentation snapshot. Comparable QuickJS/WASM runtime benchmarks remain pending.
+37 host-independent Rust tests passed on Windows in Beta 4 before the latest text-only update. Beta 3's integration checklist was reported passed. Beta 4 Economy rendered actual shop and model results in Phoenix; tab switching was reported instantaneous. RC 1 replaces full tracker clones with an owned presentation snapshot; 38/38 Rust tests, packing and the user integration checklist passed. The 2.0.0 source preserves that behavior and adds a test for shop quotes and display helpers. Final 39-test build and smoke check remain pending. Native Rust/Node benchmarks are not QuickJS/WASM runtime measurements; further profiling is optional.
 
 Future refactoring should preserve the tested baseline and separate parsing, state, storage, and offline modeling. Never commit personal logs or credentials.
