@@ -313,3 +313,18 @@ briefly, switch to another application without minimizing Discord, minimize it,
 then restore it manually. Compare the three summary rows. Availability of a UIA
 read is not evidence that a command can be sent in the background. The active
 executor and all focus checks remain unchanged.
+
+### Isolated local UIA fixture
+
+```powershell
+pwsh -NoProfile -STA -File .\companion\tests\local-uia-fixture.ps1
+```
+
+This launches a disposable WPF window owned by the test. Follow the three
+console prompts (foreground, background, minimized). The driver checks
+ValuePattern readback and InvokePattern receipt on its own child process only.
+It does not accept an external target, use SendInput, interact with Discord,
+modify the clipboard, or access the network. The focus check compares the
+foreground window before and after the operation, not a continuous focus trace.
+A passed fixture test only establishes behavior of standard WPF controls.
+CI parses the script; interactive execution must be verified locally.

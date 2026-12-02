@@ -107,6 +107,14 @@ jobs:
           rustup toolchain install nightly-2026-11-20 --profile minimal
           if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed' }
 
+      - name: Parse standalone local accessibility fixture
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './companion/tests/local-uia-fixture.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+
       - name: Run Companion regression and loopback tests
         shell: pwsh
         run: |
