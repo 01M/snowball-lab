@@ -4,7 +4,7 @@ The recommended installation is the ready-made [stable WASM release](https://git
 
 ## Source status
 
-**main: 2.1.1 release candidate** — five normal command refusals now handled without invalidating consistent state. Initial and final versioned push CI passed (173/173); exact draft artifact and host check pending. Published stable remains v2.1.0 until release approval.
+**main: 2.1.1** — five normal command refusals now handled without invalidating consistent state. Push and tag CI passed (173/173); WASM digests matched. Stable v2.1.1 is published and automatic distribution succeeded. Repeat host smoke test omitted by user decision for this patch.
 
 The 2.1 update adds expanded local history, cumulative journal analytics, three leaderboard categories, retained history filters, JSON/CSV export, offline upgrade comparison/simulation, English/Russian UI, optional Composer quick actions and shortcut, and redacted diagnostics. See [release notes](RELEASE_NOTES.md) and [architecture](../ARCHITECTURE.md). Detailed development history is preserved in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -49,9 +49,9 @@ if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
 explorer .\wasm\out\v2.1.1
 ```
 
-The 2.1.1 candidate contains 173 expected native tests (166 prior + seven new); exact count and final packaging are verified by the candidate CI. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary and pre-upgrade storage backup; do not silently downgrade after v4 writes. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The pinned script passed a clean dev.47 build with all 12 source files plus Cargo.toml verified. Build the final source afresh.
+The 2.1.1 release passed 173 native tests (166 prior + seven new) and final WASM packaging in both push and tag CI. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary and pre-upgrade storage backup; do not silently downgrade after v4 writes. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The pinned script passed a clean dev.47 build with all 12 source files plus Cargo.toml verified. Build the final source afresh.
 
-To build a previous release rather than the current candidate, check out its tag (`v2.1.0` or `v2.0.0`) in a separate checkout and follow its build instructions.
+To build a previous release rather than the current source, check out its tag (`v2.1.0` or `v2.0.0`) in a separate checkout and follow its build instructions.
 
 ## Journal export
 
@@ -102,7 +102,7 @@ For a new stable release, update the Cargo version, plugin manifest/UI version a
 
 Publishing a stable Latest release triggers distribution. It downloads the two actual release assets, verifies the checksum and GitHub asset digests, and updates only the WASM file on the existing distribution branch, using the previous blob SHA as a conflict guard. Older/non-Latest releases and prereleases do not replace the stable URL. If needed, manually dispatch Stable distribution from main; the run is a no-op when the identical blob is already installed. No rebuild or tag movement occurs. The distribution branch must already contain the WASM file. Publishing from another workflow using GITHUB_TOKEN does not reliably trigger another workflow; manual publication is intentional.
 
-The first workflow execution must be verified before relying on CI or future publishing. No change to the already published v2.1.0 binary, tag or distribution is required.
+The initial end-to-end release workflow was verified with v2.1.1: CI, automatic draft, manual publication, and automatic stable distribution all succeeded. See the release checklist for exact evidence.
 
 ## Release-specific notices (v2.1.1)
 

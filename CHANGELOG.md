@@ -1,9 +1,9 @@
 # Changelog
 
-## 2.1.1 — Reliability Update (release candidate)
+## 2.1.1 — Reliability Update
 
 - Recognize observed self/bot target refusals, full inventory, maxed upgrades and insufficient coins. Preserve verified state for consistent refusals; contradictory numeric or upgrade evidence still requires fresh stats. Deduplication and changed-response protections remain in place. These five no-op responses are not added to the journal, do not advance freshness or change hit/coin/cooldown counters; journal schema unchanged.
-- Confirm Snow Shovel IV/V purchases and maximum effect of six per collect. Seven focused regression tests added; initial CI #5 on 787bf81 succeeded (3m 14s, user screenshot). Final versioned push CI run 46919348914 passed (173/173, optimized WASM 306440 bytes); draft artifact and live host validation pending. Published v2.1.0 remains unchanged.
+- Confirm Snow Shovel IV/V purchases and maximum effect of six per collect. Seven focused regression tests added; initial CI #5 on 787bf81 succeeded (3m 14s, user screenshot). Final versioned push CI run 46919348914 passed (173/173, optimized WASM 306440 bytes); tag CI and draft run 46957171586 reproduced the same digest, and publication triggered successful distribution run 46959979921. Release published as Latest on 2026-12-02 with WASM, checksum and third-party notice archive. Repeat live host smoke tests omitted by user decision.
 
 ## 2.1.0 — Beyond the Snowball
 
