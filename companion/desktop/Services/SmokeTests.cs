@@ -175,6 +175,11 @@ internal static class SmokeTests
             recovered = ClipboardRecovery.RunAsync(() => { attempts++; return RestoreResult.Busy; },
                 () => Task.CompletedTask).GetAwaiter().GetResult();
             if (recovered != RestoreResult.Busy || attempts != 3) return 48;
+            var automaticTiming = SessionRequest.Create(2, "", "8", "Self", "Example", "unused", template, true);
+            if (automaticTiming.Arguments.Contains("--gap-seconds") || automaticTiming.ExpectedSteps != 8) return 49;
+            var explicitTiming = SessionRequest.Create(1, "collect", "", "", "", "7", null, true);
+            var gapIndex = Array.IndexOf(explicitTiming.Arguments, "--gap-seconds");
+            if (gapIndex < 0 || explicitTiming.Arguments[gapIndex + 1] != "7") return 50;
             return 0;
         }
         catch { return 5; }

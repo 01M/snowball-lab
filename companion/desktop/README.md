@@ -110,3 +110,12 @@ clipboard transaction or crash recovery. Session results now count
 confirmed hits, misses and collects. Observation integrity failures
 request worker termination rather than continuing with an invalid
 dashboard. Synthetic recovery tests use no actual clipboard.
+
+Test setup preserves the initial five-second handoff, then waits up to
+ten seconds for the user to focus the same empty composer. Two ready
+reads are required, and a foreground change, different composer,
+non-empty draft, ambiguous composer, or unexpected Tracker update
+aborts without input. No automatic focus or draft clearing. Cycle mode
+no longer passes an unused explicit gap setting; fixed safety intervals
+and game cooldowns are unchanged. This is readiness handling, not
+randomized timing or human-behavior imitation.

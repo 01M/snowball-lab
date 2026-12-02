@@ -1,5 +1,5 @@
 use crate::model::{argument_like, is_command_label, ArgumentList, Command, Snapshot, Suggestion};
-use crate::prepare::{Action, Outcome, Phase, Preparation};
+use crate::prepare::{Action, Outcome, Phase, Preparation, SetupReadiness, setup_readiness};
 use std::{thread, time::{Duration, Instant}};
 use windows::{
     core::{Interface, Result},
@@ -555,7 +555,8 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             break f;
         }
     };
-    println!("Fresh stats observed. Focus the empty composer within 5 seconds.");
+    println!("Fresh stats observed. Return to the authorized test channel within 5 seconds; then focus its empty composer.");
+    // Preserve the initial user handoff. Do not select or activate windows.
     thread::sleep(Duration::from_secs(5));
     if bridge.poll()?.is_some(){return Err("unexpected Tracker update during setup".into());}
     let _apartment=Apartment::new()?;
@@ -565,14 +566,34 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     if len<=0||!String::from_utf16_lossy(&title[..len as usize]).ends_with("Discord"){return Err("foreground window is not Discord".into());}
     let root=unsafe{automation.ElementFromHandle(hwnd)?};
     let initial=snapshot(&automation,&root,true)?.ok_or("no unique visible composer")?;
-    if unsafe{GetForegroundWindow()}!=hwnd||!initial.focused||initial.read_only
-        ||!initial.value.is_empty()||initial.document.as_ref()!=Some(&initial.value)
-        ||!initial.suggestions.is_empty()||!initial.argument_lists.is_empty(){
-        return Err("cannot bind: focus the empty composer in the authorized test channel".into());
-    }
-    let bound_label=initial.composer_name;
+    if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during setup".into());}
+    let bound_label=initial.composer_name.clone();
     if bound_label.trim().is_empty()||requested_label.is_some_and(|s|s!=bound_label.as_str()){
         return Err("composer label missing or differs from configured channel".into());
+    }
+    // Readiness wait is limited to the already observed window and label.
+    // No action is sent during this wait; existing drafts are left untouched.
+    let ready_deadline=Instant::now()+Duration::from_secs(10);
+    let mut sample=initial;
+    let mut stable=false;
+    let mut prompted=false;
+    loop{
+        if Instant::now()>=ready_deadline{return Err("composer readiness timed out; no input".into());}
+        if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during readiness wait".into());}
+        if bridge.poll()?.is_some(){return Err("Tracker changed during readiness wait; no input".into());}
+        match setup_readiness(&sample,&bound_label){
+            SetupReadiness::Stop=>return Err("composer not safe or changed; no input".into()),
+            SetupReadiness::Ready if stable=>break,
+            SetupReadiness::Ready=>stable=true,
+            SetupReadiness::Wait=>{
+                stable=false;
+                if !prompted{println!("Fresh stats observed. Waiting for you to focus the same empty composer.");prompted=true;}
+            }
+        }
+        thread::sleep(Duration::from_millis(250));
+        if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during readiness wait".into());}
+        let root=unsafe{automation.ElementFromHandle(hwnd)?};
+        sample=snapshot(&automation,&root,true)?.ok_or("composer no longer unique during readiness wait")?;
     }
     let label=bound_label.as_str();
     println!("Bound composer: {label}");

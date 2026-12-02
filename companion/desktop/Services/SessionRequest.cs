@@ -36,8 +36,9 @@ internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Templat
         if (template is not null && Normalize(template.Display) == Normalize(own))
             throw new InvalidDataException("Template does not match the test plan.");
         var argv = new List<string> { "--run-plan", actions, "--allow-submit", "--capture-composer",
-            "--self-display", own, "--target-display", target, "--gap-seconds", seconds.ToString(CultureInfo.InvariantCulture) };
+            "--self-display", own, "--target-display", target };
         if (cycle) { argv.Add("--cycle-steps"); argv.Add(count.ToString(CultureInfo.InvariantCulture)); }
+        else { argv.Add("--gap-seconds"); argv.Add(seconds.ToString(CultureInfo.InvariantCulture)); }
         if (hasThrow) argv.Add(template is null ? "--confirm-target" : "--clipboard-template");
         return new(argv.ToArray(), template, cycle ? count : list.Length);
     }

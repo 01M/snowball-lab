@@ -35,6 +35,21 @@ pub enum Outcome {
     Inactive,
 }
 
+// Read-only setup readiness. Never changes focus, clears a draft, or
+// accepts a different composer. Two consecutive ready samples are
+// required before the test may bind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupReadiness { Wait, Ready, Stop }
+
+pub fn setup_readiness(s: &Snapshot, expected: &str) -> SetupReadiness {
+    if expected.trim().is_empty() || s.composer_name != expected ||
+        s.read_only || s.document.as_ref() != Some(&s.value) ||
+        !s.value.is_empty() || !s.suggestions.is_empty() || !s.argument_lists.is_empty() {
+        return SetupReadiness::Stop;
+    }
+    if s.focused { SetupReadiness::Ready } else { SetupReadiness::Wait }
+}
+
 pub struct Preparation {
     pub command: Command,
     pub phase: Phase,
@@ -218,6 +233,23 @@ mod tests {
         assert_eq!(p.observe(&menu(command, true), "test"), Outcome::Act(Action::Accept));
         p.action_result(Action::Accept, true);
         p
+    }
+
+    #[test]
+    fn setup_readiness_is_read_only_and_refuses_unsafe_state() {
+        let mut s = sample("");
+        assert_eq!(setup_readiness(&s, "test"), SetupReadiness::Ready);
+        s.focused = false;
+        assert_eq!(setup_readiness(&s, "test"), SetupReadiness::Wait);
+        s.focused = true;
+        assert_eq!(setup_readiness(&s, "other"), SetupReadiness::Stop);
+        assert_eq!(setup_readiness(&s, ""), SetupReadiness::Stop);
+        s.document = None;
+        assert_eq!(setup_readiness(&s, "test"), SetupReadiness::Stop);
+        assert_eq!(setup_readiness(&sample("existing draft"), "test"), SetupReadiness::Stop);
+        let mut s = sample("");
+        s.argument_lists.push(ArgumentList { container: "members".into(), visible_items: 1, selected_items: 1 });
+        assert_eq!(setup_readiness(&s, "test"), SetupReadiness::Stop);
     }
 
     #[test]
