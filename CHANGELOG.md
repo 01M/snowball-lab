@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.27 — Retained history pagination (polish step 3)
+
+- Show all retained journal entries, personal rank records in each category and saved observation segments in ten-row newest-first pages. Add Newest/Newer/Older/Oldest controls, range labels and disabled boundary buttons.
+- Keep separate page indices; clamp to current retained length, reset on account change, panel reopen and rank category change. Ignore page actions for the wrong section and redraw on detected account change. Pages are relative to the newest retained record and may shift when observations arrive.
+- Export still copies all retained journal rows regardless of current page. No changes to retention limits, schemas, keys, grants or game behavior. Four added host-independent tests (116 expected); compilation and live verification pending.
+
 ## 2.1.0-dev.26 — Navigation and chart layout (polish step 2)
 
 - Place top-level navigation and Refresh outside a dedicated 520px bounded scroll body; wrap main navigation when needed. Preserve redraw recovery in the body container. The host can still scroll the outer modal on very short windows. Remove redundant Back to shop.

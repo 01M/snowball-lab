@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.26: cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
+Status at dev.27: cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -50,7 +50,7 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 ### P2 — complete originally proposed usability improvements
 
-- [ ] Paginate all retained journal entries (128), all personal rank records (128/category), and consider navigation through the 32 saved segments instead of only latest rows. Clamp pages on account/category change and storage updates.
+- [x] Paginate all retained journal entries (128), all personal rank records (128/category), and consider navigation through the 32 saved segments instead of only latest rows. Clamp pages on account/category change and storage updates. Implemented in dev.27: 10 newest-first rows, Newest/Newer/Older/Oldest controls, bounded indices and separate page state; live verification pending.
 - [ ] Preserve selected tab/subview on reopen within the same account session; reset account-scoped state appropriately.
 - [ ] Display quote receipt time in Catalog; distinguish observed prices from unobserved ones.
 - [ ] Add explicit user-triggered redacted Copy diagnostics; exclude account/message/target IDs, raw content, credentials and personal paths. Verify actual clipboard output.
@@ -59,9 +59,11 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 ### Verification before final build/release
 
+- [ ] Verify dev.27 journal, rank history (all categories) and archive paging: empty/single/multiple pages, boundary buttons, first/last rows, refresh with new observations, category/account reset and full exports from an older page. Verify controls and scrolling in Phoenix; native tests cover full retained limits.
+
 - [ ] Verify dev.26 nested scrolling in Phoenix: top-level tabs and Refresh remain reachable at normal window size; scroll to bottom, switch tabs, refresh, recover from redraw errors. Try a short/narrow window and confirm compact charts fit. Verify tile seams, same-time balance changes, flat series and segment breaks visually. Compare render latency with dev.23.
 
-- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 112 expected native tests (update count if further added).
+- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 116 expected native tests (update count if further added).
 
 - [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
 - [ ] Measure full-capacity serialization cost and repeated panel opening/closing in a controlled test; distinguish native timings from Phoenix measurements. Check graph behavior at multiple window sizes and document the host's limits.
