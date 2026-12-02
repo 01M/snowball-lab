@@ -1,0 +1,115 @@
+using System.Runtime.InteropServices;
+using Forms = System.Windows.Forms;
+
+namespace Snowball.Desktop.Services;
+
+// The WinForms dependency is solely the Windows OLE clipboard adapter;
+// no WinForms windows are created. GPUI hash is copied, never synthesized.
+internal static class TemplateClipboard
+{
+    private const string HashFormat = "GPUI internal text hash";
+    private const string MetaFormat = "GPUI internal metadata";
+    private static readonly HashSet<string> Supported = new(StringComparer.Ordinal)
+    { "UnicodeText", "System.String", "Text", "Locale", "OEMText", HashFormat, MetaFormat };
+    [DllImport("user32.dll")] private static extern uint GetClipboardSequenceNumber();
+    private static uint Sequence => GetClipboardSequenceNumber();
+
+    private static byte[] Bytes(object? value)
+    {
+        if (value is byte[] data && data.Length <= 1024) return (byte[])data.Clone();
+        if (value is Stream stream && stream.CanSeek && stream.Length <= 1024)
+        {
+            stream.Position = 0;
+            using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+            return reader.ReadBytes(checked((int)stream.Length));
+        }
+        throw new InvalidDataException("Unsupported Phoenix clipboard format.");
+    }
+    internal static ThrowTemplate Read()
+    {
+        var before = Sequence;
+        var data = Forms.Clipboard.GetDataObject() ?? throw new InvalidDataException("Clipboard empty.");
+        var result = Read(data);
+        if (before == 0 || Sequence != before) throw new InvalidDataException("Clipboard changed during import.");
+        return result;
+    }
+    private static ThrowTemplate Read(Forms.IDataObject data)
+    {
+        var text = data.GetData("UnicodeText", false) as string ?? throw new InvalidDataException("No copied command.");
+        return ThrowTemplate.Parse(text, Bytes(data.GetData(HashFormat, false)), Bytes(data.GetData(MetaFormat, false)));
+    }
+    internal static void CopyKey(string key) => Forms.Clipboard.SetText(key);
+    private sealed record Backup(string? Text, ThrowTemplate? Template, bool Empty, uint Sequence);
+    private static Backup Capture()
+    {
+        var seq = Sequence;
+        var data = Forms.Clipboard.GetDataObject();
+        var formats = data?.GetFormats(false) ?? Array.Empty<string>();
+        if (seq == 0 || Sequence != seq) throw new InvalidDataException("Clipboard changed.");
+        if (formats.Length == 0) return new(null, null, true, seq);
+        if (formats.Any(f => !Supported.Contains(f)))
+            throw new InvalidDataException("Clipboard contains unsupported data. Copy plain text before starting.");
+        if (formats.Contains(HashFormat) || formats.Contains(MetaFormat))
+        {
+            var template = Read(data!);
+            if (Sequence != seq) throw new InvalidDataException("Clipboard changed.");
+            return new(null, template, false, seq);
+        }
+        var text = data!.GetData("UnicodeText", true) as string ??
+            throw new InvalidDataException("Clipboard is not plain text.");
+        if (Sequence != seq) throw new InvalidDataException("Clipboard changed.");
+        return new(text, null, false, seq);
+    }
+    private static uint Write(ThrowTemplate template)
+    {
+        var data = new Forms.DataObject();
+        using var hash = new MemoryStream(template.HashBytes, false);
+        using var meta = new MemoryStream(template.MetaBytes, false);
+        data.SetData("UnicodeText", false, template.Text);
+        data.SetData(HashFormat, false, hash);
+        data.SetData(MetaFormat, false, meta);
+        Forms.Clipboard.SetDataObject(data, true, 5, 50);
+        return Sequence;
+    }
+    internal sealed class Lease
+    {
+        private readonly Backup backup;
+        private readonly ThrowTemplate staged;
+        private readonly uint sequence;
+        private bool restored;
+        private Lease(Backup backup, ThrowTemplate staged, uint sequence)
+            => (this.backup, this.staged, this.sequence) = (backup, staged, sequence);
+
+        internal string Restore()
+        {
+            if (restored) return "Clipboard lease closed.";
+            restored = true;
+            try
+            {
+                if (sequence == 0 || Sequence != sequence ||
+                    !Read().SamePayload(staged) || Sequence != sequence)
+                    return "Clipboard changed; current contents preserved.";
+                if (backup.Empty) Forms.Clipboard.Clear();
+                else if (backup.Template is not null) Write(backup.Template);
+                else if (string.IsNullOrEmpty(backup.Text)) Forms.Clipboard.Clear();
+                else Forms.Clipboard.SetText(backup.Text);
+                return "Previous clipboard restored.";
+            }
+            catch { return "Clipboard could not be restored safely; current contents left as-is where possible."; }
+        }
+        internal static Lease Stage(ThrowTemplate template)
+        {
+            var backup = Capture();
+            if (Sequence != backup.Sequence) throw new InvalidDataException("Clipboard changed before staging.");
+            var sequence = Write(template);
+            var lease = new Lease(backup, template, sequence);
+            try
+            {
+                if (sequence == 0 || !Read().SamePayload(template) || Sequence != sequence)
+                    throw new InvalidDataException("Staged template verification failed.");
+                return lease;
+            }
+            catch { lease.Restore(); throw; }
+        }
+    }
+}

@@ -14,3 +14,16 @@ and a DPAPI self-test are checked in CI; actual UI/DPI behavior is a
 Windows integration test. Start receiver, start diagnostic stream in
 Sunbird and manually run /stats. Stop stops the owned local receiver only;
 stop the plugin stream separately. Rotate key explicitly only if needed.
+
+## 0.11.1
+Session, Templates and Connection tabs. Existing bounded test-plan and
+cycle options are exposed via the exact native CLI contract. Windows Forms
+is referenced solely for the proven OLE clipboard format handling, not UI.
+Imported templates and session preferences are encrypted with CurrentUser
+DPAPI and saved atomically in desktop-settings.dpapi. Consent is never
+stored. The selected template is staged for a session, and the previous
+supported clipboard contents are restored only if unchanged. Diagnostics
+do not modify the clipboard. No changes to Rust, WASM or wire protocol.
+The WPF launcher remains available. CI tests settings, template validation
+and argument constraints; Windows clipboard interoperability and visual
+behavior still need integration testing.

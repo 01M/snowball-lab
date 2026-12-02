@@ -10,6 +10,9 @@ internal static class Program
     {
         if (args.SequenceEqual(new[] { "--self-test" }))
             return SmokeTests.Run();
+        // Prevent concurrent desktop instances from competing for local settings/clipboard.
+        using var instance = new Mutex(true, @"Local\SnowballLab.Desktop", out var first);
+        if (!first) return 2;
         return AppBuilder.Configure<App>().UsePlatformDetect()
             .StartWithClassicDesktopLifetime(args);
     }

@@ -269,3 +269,9 @@ A separate C#/.NET 10 Avalonia desktop application lives in
 `companion/desktop`. The initial preview is a diagnostic frontend, not
 a replacement for the existing authorized test-cycle WPF launcher.
 Both artifacts remain available. No Rust or WASM behavior changes.
+
+### Avalonia 0.11.1
+The desktop app now includes the existing bounded test-plan and cycle
+controls, encrypted local template library, persisted session settings,
+and clipboard staging/restoration. Authorization is never persisted and
+is cleared on configuration changes. The WPF launcher remains available.

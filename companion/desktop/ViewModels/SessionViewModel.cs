@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
@@ -13,7 +14,52 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private string key = PairingStore.Generate();
     private string state = "Idle", pairStatus = "", inventory = "—", coins = "—",
         cooldown = "—", counters = "No counters received", activity = "Ready to connect", log = "";
-    private bool running;
+    private bool running, consent, settingsWritable = true;
+    private readonly SettingsStore settingsStore = SettingsStore.Default();
+    private int modeIndex;
+    private string own = "", target = "", actions = "collect,throw", steps = "8", gap = "5";
+    private ThrowTemplate? selectedTemplate;
+    private string progress = "—", channel = "Not bound", batch = "—";
+    public string[] Modes { get; } = ["Diagnostic stream", "Explicit test plan", "Bounded cooldown test cycle"];
+    public ObservableCollection<ThrowTemplate> Templates { get; } = new();
+    public int ModeIndex
+    {
+        get => modeIndex;
+        set
+        {
+            if (running || value is < 0 or > 2 || value == modeIndex) return;
+            Consent = false;
+            Set(ref modeIndex, value);
+            Changed(nameof(IsTest)); Changed(nameof(IsCycle)); Changed(nameof(IsPlan));
+        }
+    }
+    public bool IsTest => ModeIndex > 0;
+    public bool IsCycle => ModeIndex == 2;
+    public bool IsPlan => ModeIndex == 1;
+    public string Own { get => own; set { if (running || own == (value ?? "")) return; Consent = false; Set(ref own, value ?? ""); } }
+    public string Target { get => target; set { if (running || target == (value ?? "")) return; Consent = false; Set(ref target, value ?? ""); } }
+    public string Actions { get => actions; set { if (running || actions == (value ?? "")) return; Consent = false; Set(ref actions, value ?? ""); } }
+    public string Steps { get => steps; set { if (running || steps == (value ?? "")) return; Consent = false; Set(ref steps, value ?? ""); } }
+    public string Gap { get => gap; set { if (running || gap == (value ?? "")) return; Consent = false; Set(ref gap, value ?? ""); } }
+    public bool Consent { get => consent; set => Set(ref consent, value); }
+    public ThrowTemplate? SelectedTemplate
+    {
+        get => selectedTemplate;
+        set
+        {
+            if (running || ReferenceEquals(selectedTemplate, value)) return;
+            if (value is not null && !Templates.Contains(value)) return;
+            Consent = false;
+            Set(ref selectedTemplate, value);
+            if (value is not null) Target = value.Display;
+            Changed(nameof(TemplateStatus));
+        }
+    }
+    public string TemplateStatus => SelectedTemplate is null ? "No template selected · manual picker in explicit plan" :
+        "Selected: @" + SelectedTemplate.Display;
+    public string Progress { get => progress; private set => Set(ref progress, value); }
+    public string Channel { get => channel; private set => Set(ref channel, value); }
+    public string Batch { get => batch; private set => Set(ref batch, value); }
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
     {
@@ -54,6 +100,62 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             PairStatus = "Key file unavailable; copy this session key. Existing file preserved.";
         }
+        try
+        {
+            var s = settingsStore.Read();
+            var loaded = SettingsStore.Validate(s);
+            ModeIndex = s.Mode; Own = s.Own; Target = s.Target;
+            Actions = s.Actions; Steps = s.Steps; Gap = s.Gap;
+            foreach (var t in loaded) Templates.Add(t);
+            SelectedTemplate = loaded.FirstOrDefault(t => t.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == s.SelectedId);
+            Target = s.Target;
+        }
+        catch
+        {
+            settingsWritable = false;
+            Report("Saved settings could not be validated. Existing file preserved; changes are session-only.");
+        }
+    }
+    internal void SaveSettings(bool announce = false)
+    {
+        if (!settingsWritable) { if (announce) Report("Settings are session-only; existing file preserved."); return; }
+        try
+        {
+            settingsStore.Write(new DesktopSettings(1, ModeIndex, Own, Target, Actions, Steps, Gap,
+                SelectedTemplate?.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), Templates.Select(t => new StoredTemplate(t.Text, t.Hash, t.Metadata)).ToArray()));
+            if (announce) Report("Settings saved locally.");
+        }
+        catch { Report("Settings could not be saved; changes remain in memory."); }
+    }
+    internal void ImportTemplate()
+    {
+        if (running) return;
+        try
+        {
+            var t = TemplateClipboard.Read();
+            var existing = Templates.FirstOrDefault(x => x.Id == t.Id);
+            if (existing is not null) { SelectedTemplate = existing; Report("Participant already imported; selected existing template."); return; }
+            if (Templates.Count >= 16) throw new InvalidDataException("Template library limit: 16.");
+            Templates.Add(t); SelectedTemplate = t;
+            if (string.IsNullOrWhiteSpace(Target)) Target = t.Display;
+            Report("Template imported. Confirm the visible participant before the next test."); SaveSettings();
+        }
+        catch (Exception ex) { Report(ex is InvalidDataException ? ex.Message : "Template import failed: " + ex.GetType().Name); }
+    }
+    internal void RemoveTemplate()
+    {
+        if (running || SelectedTemplate is null) return;
+        Templates.Remove(SelectedTemplate);
+        SelectedTemplate = null;
+        Report("Selected template removed.");
+        SaveSettings();
+    }
+    internal void UseManualPicker() { if (!running) { SelectedTemplate = null; SaveSettings(); } }
+    internal void CopyKey()
+    {
+        if (running) return;
+        try { TemplateClipboard.CopyKey(key); KeyCopied(); }
+        catch (Exception ex) { Report("Clipboard: " + ex.GetType().Name); }
     }
     internal void KeyCopied() { PairStatus = "Key copied. Paste into Sunbird settings."; Report("Pairing key copied."); }
     internal void Rotate()
@@ -67,17 +169,34 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     {
         if (running) return;
         if (!worker.Available) { Report(WorkerStatus); return; }
-        Clear(); Inventory = Coins = Cooldown = "—"; Counters = "Waiting for observation";
+        SessionRequest request;
+        try { request = SessionRequest.Create(ModeIndex, Actions, Steps, Own, Target, Gap, SelectedTemplate, Consent); }
+        catch (Exception ex) { Report(ex.Message); return; }
+        Clear(); Inventory = Coins = Cooldown = Batch = Progress = "—"; Channel = "Not bound"; Counters = "Waiting for observation";
         SetRunning(true); State = "Connecting";
+        TemplateClipboard.Lease? lease = null;
         try
         {
-            var exitCode = await worker.RunAsync(key);
+            SaveSettings();
+            if (request.Template is { } template)
+            {
+                lease = TemplateClipboard.Lease.Stage(template);
+                Report("Template staged. Do not copy other content during the session.");
+            }
+            Report(IsTest ? "Start plugin stream, run /stats; if asked, run /upgrade without arguments. Focus empty composer."
+                : "Start plugin diagnostic stream, then manually run /stats.");
+            var exitCode = await worker.RunAsync(key, request);
             while (Drain()) { }
             State = exitCode == 0 ? "Completed" : "Stopped";
             Report($"Worker exited: {exitCode}. Stop the plugin stream before restarting.");
         }
-        catch (Exception ex) { State = "Error"; Report("Worker: " + ex.GetType().Name); }
-        finally { SetRunning(false); }
+        catch (Exception ex) { State = "Error"; Report(ex is InvalidDataException ? ex.Message : "Worker: " + ex.GetType().Name); }
+        finally
+        {
+            if (lease is not null) Report(lease.Restore());
+            Consent = false;
+            SetRunning(false);
+        }
     }
     internal void Stop()
     {
@@ -113,12 +232,18 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     {
         if (line.StartsWith("Bridge v3 listening")) { State = "Listening"; Activity = line; }
         if (line.StartsWith("#")) { State = "Receiving"; Activity = line; }
-        if (line.Contains(" end |")) { Inventory = Coins = Cooldown = "—"; Counters = "Stream ended"; }
-        if (line.StartsWith("inventory: unavailable")) { Inventory = Coins = Cooldown = "—"; }
+        if (line.Contains(" end |")) { Inventory = Coins = Cooldown = Batch = "—"; Counters = "Stream ended"; }
+        if (line.StartsWith("inventory: unavailable")) { Inventory = Coins = Cooldown = Batch = "—"; }
         var inv = Regex.Match(line, @"^inventory: (\d+/\d+) \| coins: (\d+)$");
-        if (inv.Success) { Inventory = inv.Groups[1].Value; Coins = inv.Groups[2].Value; Cooldown = "—"; }
+        if (inv.Success) { Inventory = inv.Groups[1].Value; Coins = inv.Groups[2].Value; Cooldown = Batch = "—"; }
         var time = Regex.Match(line, @"^collect cooldown: (\d+)s \| refill threshold: (\d+)$");
-        if (time.Success) Cooldown = time.Groups[1].Value + "s";
+        if (time.Success) { Cooldown = time.Groups[1].Value + "s"; Batch = time.Groups[2].Value; }
+        if (line.StartsWith("Bound composer: ")) Channel = line["Bound composer: ".Length..];
+        var step = Regex.Match(line, @"^Step (\d+)/(\d+): matching Tracker");
+        if (step.Success) Progress = step.Groups[1].Value + " / " + step.Groups[2].Value;
+        if (line.StartsWith("Fresh stats") || line.StartsWith("Validated shop") || line.StartsWith("Plan step") ||
+            line.StartsWith("Cycle waiting") || line.StartsWith("Cycle timing") || line.StartsWith("Step "))
+            Activity = line;
         if (line.StartsWith("accepted:")) Counters = line;
         if (line.StartsWith("Rejected bridge request") || line.StartsWith("Error:")) Activity = line;
         if (line.Contains("pairing key mismatch")) PairStatus = "Key mismatch. Stop, copy the key and update Sunbird.";

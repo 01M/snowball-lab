@@ -2,49 +2,85 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:vm="using:Snowball.Desktop.ViewModels"
  x:Class="Snowball.Desktop.MainWindow" x:DataType="vm:SessionViewModel"
- Title="Snowball Companion · Avalonia preview" Width="1060" Height="740" MinWidth="780" MinHeight="560"
+ Title="Snowball Companion" Width="1120" Height="800" MinWidth="920" MinHeight="600"
  Background="#11151D" Foreground="#E8EDF6" WindowStartupLocation="CenterScreen">
  <Grid Margin="24" RowDefinitions="Auto,*,Auto" RowSpacing="18">
   <Grid ColumnDefinitions="*,Auto">
    <StackPanel Spacing="4">
     <TextBlock Classes="eyebrow" Text="SNOWBALL LAB / DESKTOP"/>
     <TextBlock Text="Companion" FontSize="34" FontWeight="SemiBold"/>
-    <TextBlock Classes="muted" Text="Avalonia preview · Local diagnostics"/>
+    <TextBlock Classes="muted" Text="Local diagnostics and authorized test sessions"/>
    </StackPanel>
    <Border Grid.Column="1" Classes="panel" Padding="16,10" VerticalAlignment="Center">
-    <StackPanel Spacing="4"><TextBlock Text="{Binding State}" FontSize="17" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="Bridge v3 · 0.11.0"/></StackPanel>
+    <StackPanel Spacing="4"><TextBlock Text="{Binding State}" FontSize="17" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="Bridge v3 · 0.11.1"/></StackPanel>
    </Border>
   </Grid>
-  <Grid Grid.Row="1" ColumnDefinitions="300,*" ColumnSpacing="16">
-   <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="12">
-     <Border Classes="panel">
-      <StackPanel Spacing="12">
-       <TextBlock Text="Connection" FontSize="18" FontWeight="SemiBold"/>
+  <Grid Grid.Row="1" ColumnDefinitions="350,*" ColumnSpacing="16">
+   <Border Classes="panel" Padding="16">
+    <TabControl>
+     <TabItem Header="Session">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+       <StackPanel Spacing="11" Margin="0,12,0,0" IsEnabled="{Binding CanStart}">
+        <TextBlock Text="Mode" Classes="muted"/>
+        <ComboBox ItemsSource="{Binding Modes}" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
+        <StackPanel Spacing="9" IsVisible="{Binding IsTest}">
+         <StackPanel Spacing="5" IsVisible="{Binding IsCycle}">
+          <TextBlock Text="Step limit (1–16)" Classes="muted"/><TextBox Text="{Binding Steps}" MaxLength="3"/>
+         </StackPanel>
+         <StackPanel Spacing="5" IsVisible="{Binding IsPlan}">
+          <TextBlock Text="Actions (1–8)" Classes="muted"/><TextBox Text="{Binding Actions}" MaxLength="128"/>
+          <TextBlock Text="Gap in seconds" Classes="muted"/><TextBox Text="{Binding Gap}" MaxLength="3"/>
+         </StackPanel>
+         <TextBlock Text="Your display name" Classes="muted"/><TextBox Text="{Binding Own}" MaxLength="256"/>
+         <TextBlock Text="Approved participant" Classes="muted"/><TextBox Text="{Binding Target}" MaxLength="256"/>
+         <TextBlock Text="Throw template" Classes="muted"/>
+         <ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding SelectedTemplate, Mode=TwoWay}" HorizontalAlignment="Stretch" PlaceholderText="Choose imported template"/>
+         <TextBlock Text="{Binding TemplateStatus}" Classes="muted" TextWrapping="Wrap"/>
+         <CheckBox IsChecked="{Binding Consent, Mode=TwoWay}"><TextBlock Text="Authorized test; participant approved." TextWrapping="Wrap" MaxWidth="235"/></CheckBox>
+         <TextBlock Text="Consent resets when test parameters change or a session ends. See Templates to import a copied draft." Classes="muted" TextWrapping="Wrap"/>
+        </StackPanel>
+        <TextBlock Text="{Binding WorkerStatus}" Classes="muted" TextWrapping="Wrap"/>
+        <Button Content="Save settings" Click="SaveSettings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+       </StackPanel>
+      </ScrollViewer>
+     </TabItem>
+     <TabItem Header="Templates">
+      <StackPanel Spacing="12" Margin="0,12,0,0" IsEnabled="{Binding CanStart}">
+       <TextBlock Text="Template library" FontSize="18" FontWeight="SemiBold"/>
+       <TextBlock Classes="muted" Text="Copy a complete, verified Phoenix throw draft. Import stores its exact GPUI bytes locally in your Windows profile." TextWrapping="Wrap"/>
+       <ListBox ItemsSource="{Binding Templates}" SelectedItem="{Binding SelectedTemplate, Mode=TwoWay}" MinHeight="120" MaxHeight="220"/>
+       <TextBlock Text="{Binding TemplateStatus}" Classes="muted" TextWrapping="Wrap"/>
+       <Button Content="Import from clipboard" Click="ImportTemplate" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+       <Button Content="Remove selected" Click="RemoveTemplate" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+       <Button Content="Use manual picker" Click="ManualPicker" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+       <TextBlock Classes="muted" Text="Maximum 16 templates. Import and removal save encrypted settings automatically." TextWrapping="Wrap"/>
+      </StackPanel>
+     </TabItem>
+     <TabItem Header="Connection">
+      <StackPanel Spacing="12" Margin="0,12,0,0">
+       <TextBlock Text="Pairing" FontSize="18" FontWeight="SemiBold"/>
        <TextBlock Classes="muted" Text="{Binding PairStatus}" TextWrapping="Wrap"/>
        <Button Content="Copy pairing key" Click="CopyKey" IsEnabled="{Binding CanStart}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
        <Button Content="Rotate key" Click="RotateKey" IsEnabled="{Binding CanStart}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
-       <TextBlock Classes="muted" Text="Key stays encrypted in your Windows profile. Rotate only when necessary." TextWrapping="Wrap"/>
+       <TextBlock Classes="muted" Text="The same protected key is reused across restarts. Rotate only when necessary." TextWrapping="Wrap"/>
       </StackPanel>
-     </Border>
-     <Border Classes="panel">
-      <StackPanel Spacing="10">
-       <TextBlock Text="Session" FontSize="18" FontWeight="SemiBold"/>
-       <TextBlock Classes="eyebrow" Text="DIAGNOSTIC STREAM"/>
-       <TextBlock Classes="muted" Text="Start the receiver, then start the diagnostic stream in Sunbird. Run /stats manually to refresh the observation." TextWrapping="Wrap"/>
-       <TextBlock Classes="muted" Text="This preview does not submit commands. Keep the existing WPF launcher for the authorized test plan." TextWrapping="Wrap"/>
-       <TextBlock Classes="muted" Text="{Binding WorkerStatus}" TextWrapping="Wrap"/>
-      </StackPanel>
-     </Border>
-    </StackPanel>
-   </ScrollViewer>
-   <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="12">
+     </TabItem>
+    </TabControl>
+   </Border>
+   <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" RowSpacing="12">
     <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
      <Border Classes="panel" Padding="14"><StackPanel Spacing="5"><TextBlock Classes="muted" Text="Inventory"/><TextBlock Classes="metric" Text="{Binding Inventory}"/></StackPanel></Border>
      <Border Grid.Column="1" Classes="panel" Padding="14"><StackPanel Spacing="5"><TextBlock Classes="muted" Text="Coins"/><TextBlock Classes="metric" Text="{Binding Coins}"/></StackPanel></Border>
      <Border Grid.Column="2" Classes="panel" Padding="14"><StackPanel Spacing="5"><TextBlock Classes="muted" Text="Collect cooldown"/><TextBlock Classes="metric" Text="{Binding Cooldown}"/></StackPanel></Border>
     </Grid>
-    <Border Grid.Row="1" Classes="panel">
+    <Border Grid.Row="1" Classes="panel" Padding="14">
+     <Grid ColumnDefinitions="*,*,2*" ColumnSpacing="10">
+      <StackPanel Spacing="4"><TextBlock Classes="muted" Text="Refill batch"/><TextBlock Text="{Binding Batch}" FontSize="19" FontWeight="SemiBold"/></StackPanel>
+      <StackPanel Grid.Column="1" Spacing="4"><TextBlock Classes="muted" Text="Progress"/><TextBlock Text="{Binding Progress}" FontSize="19" FontWeight="SemiBold"/></StackPanel>
+      <StackPanel Grid.Column="2" Spacing="4"><TextBlock Classes="muted" Text="Bound channel"/><TextBlock Text="{Binding Channel}" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Channel}"/></StackPanel>
+     </Grid>
+    </Border>
+    <Border Grid.Row="2" Classes="panel">
      <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="9">
       <Grid ColumnDefinitions="*,Auto">
        <TextBlock Text="Session activity" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>

@@ -1,0 +1,42 @@
+using System.Globalization;
+
+namespace Snowball.Desktop.Services;
+
+// Only the existing bounded CLI contract is exposed. No arbitrary shell,
+// network command, or unattended/repeating launch is accepted here.
+internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Template)
+{
+    internal static SessionRequest Diagnostic => new(["--bridge"], null);
+    internal static SessionRequest Create(int mode, string actions, string steps, string own, string target,
+        string gap, ThrowTemplate? template, bool consent)
+    {
+        if (mode == 0) return Diagnostic;
+        if (mode is < 1 or > 2 || !consent) throw new InvalidDataException("Confirm the authorized test before starting.");
+        bool cycle = mode == 2;
+        int count = 0, seconds = 5;
+        if (cycle)
+        {
+            if (!int.TryParse(steps, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count is < 1 or > 16 || template is null)
+                throw new InvalidDataException("Cycle requires a selected template and a 1–16 step limit.");
+            actions = "throw";
+        }
+        else if (!int.TryParse(gap, NumberStyles.None, CultureInfo.InvariantCulture, out seconds) || seconds is < 1 or > 60)
+            throw new InvalidDataException("Gap must be 1–60 seconds.");
+        var list = actions.Split(',');
+        if (list.Length is < 1 or > 8 || list.Any(c => c is not ("collect" or "throw")))
+            throw new InvalidDataException("Use 1–8 comma-separated collect/throw actions.");
+        var hasThrow = list.Contains("throw");
+        static string Normalize(string s) => s.Trim().TrimStart('@').Replace("\uFE0E", "").Replace("\uFE0F", "").ToLowerInvariant();
+        if (hasThrow && (string.IsNullOrWhiteSpace(Normalize(own)) || string.IsNullOrWhiteSpace(Normalize(target)) ||
+            Normalize(own) == Normalize(target) || own.Length > 256 || target.Length > 256 ||
+            own.Any(char.IsControl) || target.Any(char.IsControl)))
+            throw new InvalidDataException("Specify distinct own and approved participant display names.");
+        if (template is not null && (!hasThrow || Normalize(template.Display) == Normalize(own)))
+            throw new InvalidDataException("Template does not match the test plan.");
+        var argv = new List<string> { "--run-plan", actions, "--allow-submit", "--capture-composer",
+            "--self-display", own, "--target-display", target, "--gap-seconds", seconds.ToString(CultureInfo.InvariantCulture) };
+        if (cycle) { argv.Add("--cycle-steps"); argv.Add(count.ToString(CultureInfo.InvariantCulture)); }
+        argv.Add(template is null ? "--confirm-target" : "--clipboard-template");
+        return new(argv.ToArray(), template);
+    }
+}

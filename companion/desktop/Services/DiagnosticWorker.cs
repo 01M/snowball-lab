@@ -31,7 +31,7 @@ internal sealed class DiagnosticWorker(string executable)
             yield return line;
         }
     }
-    internal async Task<int> RunAsync(string key)
+    internal async Task<int> RunAsync(string key, SessionRequest request)
     {
         if (process is not null) throw new InvalidOperationException("Worker already running");
         if (!Available) throw new FileNotFoundException("Native diagnostic worker not found");
@@ -42,10 +42,16 @@ internal sealed class DiagnosticWorker(string executable)
             RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
-        info.ArgumentList.Add("--bridge");
+        foreach (var argument in request.Arguments) info.ArgumentList.Add(argument);
         info.Environment["SNOWBALL_BRIDGE_KEY"] = key;
         foreach (var name in new[] { "SNOWBALL_TEMPLATE_TEXT", "SNOWBALL_TEMPLATE_HASH", "SNOWBALL_TEMPLATE_METADATA" })
             info.Environment.Remove(name);
+        if (request.Template is { } template)
+        {
+            info.Environment["SNOWBALL_TEMPLATE_TEXT"] = template.Text;
+            info.Environment["SNOWBALL_TEMPLATE_HASH"] = template.Hash;
+            info.Environment["SNOWBALL_TEMPLATE_METADATA"] = template.Decoded;
+        }
         using var child = new Process { StartInfo = info };
         if (!child.Start()) throw new InvalidOperationException("Worker failed to start");
         process = child;

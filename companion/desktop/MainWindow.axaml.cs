@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Snowball.Desktop.ViewModels;
 
@@ -24,18 +23,13 @@ public partial class MainWindow : Window
         };
         timer.Start();
         Closing += OnWindowClosing;
-        Closed += (_, _) => timer.Stop();
+        Closed += (_, _) => { timer.Stop(); model.SaveSettings(); };
     }
-    private async void CopyKey(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            if (Clipboard is null) throw new InvalidOperationException("Clipboard unavailable");
-            await Clipboard.SetTextAsync(model.Key);
-            model.KeyCopied();
-        }
-        catch (Exception ex) { model.Report("Clipboard: " + ex.GetType().Name); }
-    }
+    private void CopyKey(object? sender, RoutedEventArgs e) => model.CopyKey();
+    private void ImportTemplate(object? sender, RoutedEventArgs e) => model.ImportTemplate();
+    private void RemoveTemplate(object? sender, RoutedEventArgs e) => model.RemoveTemplate();
+    private void ManualPicker(object? sender, RoutedEventArgs e) => model.UseManualPicker();
+    private void SaveSettings(object? sender, RoutedEventArgs e) => model.SaveSettings(true);
     private void RotateKey(object? sender, RoutedEventArgs e) => model.Rotate();
     private async void StartSession(object? sender, RoutedEventArgs e) => await model.StartAsync();
     private void StopSession(object? sender, RoutedEventArgs e) => model.Stop();
