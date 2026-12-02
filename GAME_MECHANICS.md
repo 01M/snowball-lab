@@ -4,7 +4,7 @@ Observations from Snowball Bot responses and shop snapshots, as of 2026-12-02. V
 
 ## Confirmed baseline
 
-Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; hit earns 10 coins, miss 3. Leaderboard counts hits. Collection is capped by available inventory. An accepted throw consumes one snowball; a cooldown rejection does not. Repeated throws at the same target were accepted. Exact throw cooldown remains unknown.
+Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; hit earns 10 coins, miss 3. Leaderboard counts hits. Collection is capped by available inventory. An accepted throw consumes one snowball; a cooldown rejection does not. Repeated throws at the same target were accepted. On 2026-12-02 the user manually observed a three-second throw cooldown and reported that collect and throw did not block each other. These are manual observations, not an official server specification or a precisely timed server trace.
 
 ## Observed upgrade levels and quotes
 
@@ -35,6 +35,6 @@ The observed capacity sequence matches 5 + 3 × level through level V. The obser
 
 ## Model assumptions and unknowns
 
-Throw intervals of 5/10/15 seconds are hypothetical scenarios, not measured cooldowns. Collect/throw cooldown independence and a two-second interaction gap are assumptions. Channel slow mode interaction is unknown. The simulation assumes independent hit outcomes, uses a one-hour horizon, and evaluates each currently observed offer at most once. It does not establish future prices or guaranteed outcomes.
+Throw intervals of 5/10/15 seconds in v2.0.0 are hypothetical scenarios, not measured cooldowns. The 2.1 development version retains these defaults but allows each hypothetical interval to be adjusted from 3 to 60 seconds. Both offline tables share the same timing settings. The observed three-second throw cooldown and observed separation of collect/throw cooldowns are distinct from the assumed two-second interaction gap. Channel slow mode interaction and network delay remain unknown. The simulation assumes independent hit outcomes, uses a one-hour horizon, and evaluates each currently observed offer at most once. It does not establish future prices or guaranteed outcomes.
 
 Small samples cannot establish whether the listed hit chance is accurate; session review uses a Wilson interval to show uncertainty.

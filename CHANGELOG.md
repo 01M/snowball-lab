@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.1 — Economy timing
+
+- Label the manually observed three-second throw cooldown separately from hypothetical action intervals and the reported collect cooldown.
+- Share scenario timing between both offline tables; add independent interval controls and reset, preserving 5/10/15-second defaults and existing model behavior at defaults.
+- Include timing in the model cache key; settings are session-local. No new grants, outgoing actions or storage migration.
+- Add two regression tests; compilation and runtime validation pending. Stable v2.0.0 remains published.
+
 ## 2.0.0 — Stable
 
 - Promote verified RC 1 to canonical wasm/ source.

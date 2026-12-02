@@ -1,8 +1,26 @@
 //! Offline-only finite horizon model. No host calls, timers or outgoing actions.
 use crate::core::{Stats,NAMES};
-pub const INTERVALS:[u32;3]=[5,10,15];
-const HORIZON:u32=3600;
-const GAP:u32=2;
+/// Manual observation, not an official server specification.
+pub const OBSERVED_THROW_COOLDOWN:u32=3;
+pub const HORIZON:u32=3600;
+pub const GAP:u32=2;
+pub const MAX_INTERVAL:u32=60;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Timing { intervals:[u32;3] }
+impl Timing {
+    pub const DEFAULT:Self=Self{intervals:[5,10,15]};
+    pub fn intervals(self)->[u32;3]{self.intervals}
+    pub fn adjust(&mut self,index:usize,delta:i32){
+        if let Some(value)=self.intervals.get_mut(index){
+            *value=value.saturating_add_signed(delta).clamp(OBSERVED_THROW_COOLDOWN,MAX_INTERVAL);
+        }
+    }
+    pub fn scenarios(self)->[Scenario;3]{
+        self.intervals.map(|interval|Scenario{interval,horizon:HORIZON,gap:GAP})
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Scenario{interval:u32,horizon:u32,gap:u32}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Offer{pub index:usize,pub value:u32,pub cost:u32}
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -50,39 +68,39 @@ impl Shop{
 }
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Projection{pub throws:u32,pub hits:f64,pub earned:f64}
-pub fn project(p:[u32;4],mut balls:u32,interval:u32)->Projection{
+pub fn project(p:[u32;4],mut balls:u32,scenario:Scenario)->Projection{
     let (mut time,mut collect_at,mut throw_at,mut throws)=(0,0,0,0);
-    while time<HORIZON{
+    while time<scenario.horizon{
         let c=if balls<p[0]{time.max(collect_at)}else{u32::MAX};
         let t=if balls>0{time.max(throw_at)}else{u32::MAX};
-        let at=c.min(t);if at>=HORIZON{break;}
-        if t<=c{balls-=1;throws+=1;throw_at=at+interval;}
+        let at=c.min(t);if at>=scenario.horizon{break;}
+        if t<=c{balls-=1;throws+=1;throw_at=at+scenario.interval;}
         else{balls+=p[1].min(p[0]-balls);collect_at=at+p[3];}
-        time=at+GAP;
+        time=at+scenario.gap;
     }
     let chance=f64::from(p[2])/100.0;
     Projection{throws,hits:f64::from(throws)*chance,earned:f64::from(throws)*(3.0+7.0*chance)}
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Trial{pub hits:u32,pub misses:u32,pub coins:u64,pub purchases:usize,pub balls:u32,pub earned:u64,pub spent:u64,pub gathered:u32}
-fn trial(input:&Input,seq:&[Offer],interval:u32,mut seed:u32)->Trial{
+fn trial(input:&Input,seq:&[Offer],scenario:Scenario,mut seed:u32)->Trial{
     let mut p=input.current;let (mut time,mut collect_at,mut throw_at)=(0,0,0);
     let mut r=Trial{hits:0,misses:0,coins:u64::from(input.coins),purchases:0,balls:input.balls,earned:0,spent:0,gathered:0};
-    while time<HORIZON{
+    while time<scenario.horizon{
         if let Some(o)=seq.get(r.purchases).filter(|o|r.coins>=u64::from(o.cost)){
             r.coins-=u64::from(o.cost);r.spent+=u64::from(o.cost);p[o.index]=o.value;
-            r.purchases+=1;time+=GAP;continue;
+            r.purchases+=1;time+=scenario.gap;continue;
         }
         let c=if r.balls<p[0]{time.max(collect_at)}else{u32::MAX};
         let t=if r.balls>0{time.max(throw_at)}else{u32::MAX};
-        let at=c.min(t);if at>=HORIZON{break;}
+        let at=c.min(t);if at>=scenario.horizon{break;}
         if t<=c{
             r.balls-=1;seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);
             let hit=f64::from(seed)/4294967296.0<f64::from(p[2])/100.0;
             let reward=if hit{r.hits+=1;10}else{r.misses+=1;3};
-            r.coins+=reward;r.earned+=reward;throw_at=at+interval;
+            r.coins+=reward;r.earned+=reward;throw_at=at+scenario.interval;
         }else{let add=p[1].min(p[0]-r.balls);r.balls+=add;r.gathered+=add;collect_at=at+p[3];}
-        time=at+GAP;
+        time=at+scenario.gap;
     }
     r
 }
@@ -92,11 +110,11 @@ impl Sample{
     pub fn mean_hits(&self)->f64{self.hits as f64/f64::from(self.count)}
     pub fn mean_coins(&self)->f64{self.coins as f64/f64::from(self.count)}
 }
-fn samples(i:&Input,seq:&[Offer],interval:u32,count:u32,offset:u32)->Sample{
+fn samples(i:&Input,seq:&[Offer],scenario:Scenario,count:u32,offset:u32)->Sample{
     let mut s=Sample{hits:0,coins:0,p10:0,p90:0,completed:0,count};
     let mut hits=Vec::with_capacity(count as usize);
     for j in 0..count{
-        let r=trial(i,seq,interval,(offset+j+1).wrapping_mul(2654435761));
+        let r=trial(i,seq,scenario,(offset+j+1).wrapping_mul(2654435761));
         s.hits+=u64::from(r.hits);s.coins+=r.coins;hits.push(r.hits);
         s.completed+=u32::from(r.purchases==seq.len());
     }
@@ -114,15 +132,15 @@ fn orders(offers:&[Offer])->Vec<Vec<Offer>>{
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Multi{pub sequence:Vec<Offer>,pub baseline:Sample,pub result:Sample}
-pub fn multi(i:&Input)->[Multi;3]{
+pub fn multi(i:&Input,timing:Timing)->[Multi;3]{
     let sequences=orders(&i.offers);
-    INTERVALS.map(|interval|{
-        let mut best=&sequences[0];let mut score=samples(i,best,interval,16,0);
+    timing.scenarios().map(|scenario|{
+        let mut best=&sequences[0];let mut score=samples(i,best,scenario,16,0);
         for seq in &sequences[1..]{
-            let s=samples(i,seq,interval,16,0);
+            let s=samples(i,seq,scenario,16,0);
             if (s.hits,s.coins,std::cmp::Reverse(seq.len()))>(score.hits,score.coins,std::cmp::Reverse(best.len())){best=seq;score=s;}
         }
-        Multi{sequence:best.clone(),baseline:samples(i,&[],interval,64,100000),result:samples(i,best,interval,64,100000)}
+        Multi{sequence:best.clone(),baseline:samples(i,&[],scenario,64,100000),result:samples(i,best,scenario,64,100000)}
     })
 }
 #[cfg(test)]
@@ -159,14 +177,36 @@ mod tests{
     #[test]fn mismatch(){let mut s=stats();s.capacity=23;assert!(shop().input(&s).is_none());s=stats();s.coins=250;assert_eq!(shop().input(&s).unwrap().coins,250);}
     #[test]fn maxed(){let mut f=fields();f[0]=("Bigger Pockets (Lv 10/10)".into(),"Now: 35 max snowballs\nMAX".into());assert_eq!(parse_shop(&f,"You have 216 coins").unwrap().offers.len(),3);}
     #[test]fn order_count(){let i=input();assert_eq!(orders(&i.offers).len(),65);assert_eq!(orders(&[]).len(),1);}
-    #[test]fn js_projection(){let i=input();let r=INTERVALS.map(|t|project(i.current,i.balls,t));assert_eq!(r.map(|p|p.throws),[488,360,240]);assert!((r[0].earned-3308.64).abs()<1e-8);}
-    #[test]fn js_monte_carlo(){let r=multi(&input());assert_eq!(r[0].sequence.iter().map(|o|o.index).collect::<Vec<_>>(),vec![1,2,0,3]);assert_eq!(r[1].sequence[0].index,2);assert_eq!(r[2].sequence[0].index,2);
+    #[test]fn js_projection(){let i=input();let r=Timing::DEFAULT.scenarios().map(|t|project(i.current,i.balls,t));assert_eq!(r.map(|p|p.throws),[488,360,240]);assert!((r[0].earned-3308.64).abs()<1e-8);}
+    #[test]fn js_monte_carlo(){let r=multi(&input(),Timing::DEFAULT);assert_eq!(r[0].sequence.iter().map(|o|o.index).collect::<Vec<_>>(),vec![1,2,0,3]);assert_eq!(r[1].sequence[0].index,2);assert_eq!(r[2].sequence[0].index,2);
         assert_eq!(r.each_ref().map(|x|x.result.hits),[25647,13331,8903]);
         assert_eq!(r.each_ref().map(|x|x.baseline.hits),[16812,12389,8263]);
         assert_eq!(r.each_ref().map(|x|x.result.coins),[300376,173701,119665]);
         assert_eq!(r.each_ref().map(|x|(x.result.p10,x.result.p90)),[(384,416),(197,218),(128,149)]);
         assert!(r.iter().all(|x|x.result.completed==64));
     }
-    #[test]fn conservation(){let i=input();for seq in orders(&i.offers){for interval in INTERVALS{for seed in [0,1,42,u32::MAX]{let r=trial(&i,&seq,interval,seed);assert_eq!(u64::from(i.coins)+r.earned,r.coins+r.spent);assert_eq!(i.balls+r.gathered,r.balls+r.hits+r.misses);assert!(r.purchases<=seq.len());}}}}
-    #[test]fn empty_offers(){let mut i=input();i.offers.clear();for r in multi(&i){assert!(r.sequence.is_empty());assert_eq!(r.baseline,r.result);}}
+    #[test]fn conservation(){let i=input();for seq in orders(&i.offers){for scenario in Timing::DEFAULT.scenarios(){for seed in [0,1,42,u32::MAX]{let r=trial(&i,&seq,scenario,seed);assert_eq!(u64::from(i.coins)+r.earned,r.coins+r.spent);assert_eq!(i.balls+r.gathered,r.balls+r.hits+r.misses);assert!(r.purchases<=seq.len());}}}}
+    #[test]fn timing_bounds_and_independent_columns(){
+        let mut timing=Timing::DEFAULT;
+        timing.adjust(0,i32::MIN);timing.adjust(2,i32::MAX);timing.adjust(3,1);
+        assert_eq!(timing.intervals(),[3,10,60]);
+        timing.adjust(1,1);assert_eq!(timing.intervals(),[3,11,60]);
+        assert_eq!(Timing::DEFAULT.intervals(),[5,10,15]);
+    }
+    #[test]fn custom_timing_shared_by_both_models(){
+        let mut i=input();i.offers.clear();let mut timing=Timing::DEFAULT;
+        timing.adjust(0,2);timing.adjust(1,1);timing.adjust(2,5);
+        let results=multi(&i,timing);
+        for (j,scenario) in timing.scenarios().into_iter().enumerate(){
+            let expected=project(i.current,i.balls,scenario).throws;
+            for seed in [0,42,u32::MAX]{
+                let r=trial(&i,&[],scenario,seed);
+                assert_eq!(expected,r.hits+r.misses);
+                assert_eq!(i.balls+r.gathered,r.balls+r.hits+r.misses);
+            }
+            assert_eq!(results[j].baseline,samples(&i,&[],scenario,64,100000));
+            assert_eq!(results[j].baseline,results[j].result);
+        }
+    }
+    #[test]fn empty_offers(){let mut i=input();i.offers.clear();for r in multi(&i,Timing::DEFAULT){assert!(r.sequence.is_empty());assert_eq!(r.baseline,r.result);}}
 }

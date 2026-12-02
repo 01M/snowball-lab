@@ -11,11 +11,13 @@ Local personal Snowball statistics observer for Sunbird / Discord Phoenix. Nativ
 
 The WASM build provides five native screens: **Overview**, **Leaderboard**, **Session**, **Economy**, and **Diagnostics**. Refresh redraws local observations. Leaderboard history and personal archives are stored separately. Historical values remain distinct from fresh statistics.
 
+The main branch also contains **2.1.0-dev.1**, an unvalidated development build with shared Economy timing settings. The v2.0.0 release remains the stable download. See [WASM source notes](wasm/README.md) for development build instructions.
+
 ## Install WASM (Windows)
 
 Download [snowball-lab.wasm](https://github.com/01M/snowball-lab/releases/download/v2.0.0/snowball-lab.wasm) from [v2.0.0](https://github.com/01M/snowball-lab/releases/tag/v2.0.0). The [SHA-256 checksum](https://github.com/01M/snowball-lab/releases/download/v2.0.0/SHA256SUMS.txt) is included in the release. Disable earlier observers and install the component through the Sunbird local plugin installer. No compiler is required for the released binary.
 
-### Build from source (optional)
+### Build the development version from source (optional)
 
 Prerequisites: PowerShell 7, Git, Rust via rustup, Windows Rust linker (MSVC Build Tools where required), and Binaryen's wasm-opt on PATH. The build script pins Sunbird SDK revision 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20.
 
@@ -31,18 +33,18 @@ From an existing synchronized checkout, run git pull --ff-only instead of clonin
 Run the core tests and build:
 
 ```powershell
-$test = Join-Path $env:TEMP "snowball-2.0.0-tests.exe"
+$test = Join-Path $env:TEMP "snowball-dev1-tests.exe"
 rustc --edition=2024 --test .\wasm\src\tests.rs -o $test
 if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
 & $test
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
-pwsh -File .\wasm\build.ps1
+pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev1
 if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
-explorer .\wasm\out
+explorer .\wasm\out\dev1
 ```
 
-Install snowball-lab.wasm through the Sunbird local plugin installer. Version 2.0.0 has a new stable identity, snowball-lab, and starts with separate local storage. Disable the previous beta/RC observer and retain its binary and storage for rollback. Old archives are not migrated or deleted. A dedicated SDK checkout at the pinned revision can be reused with -Reuse and -WorkDir; the build script refuses mismatched existing sources. If the output already exists, specify a new -OutputDir rather than overwriting it.
+Install snowball-lab.wasm through the Sunbird local plugin installer. Version 2.0.0 introduced the stable identity snowball-lab and separate local storage from beta/RC. Development version 2.1.0-dev.1 keeps that identity and storage. Disable the previous beta/RC observer and retain its binary and storage for rollback. Old archives are not migrated or deleted. A dedicated SDK checkout at the pinned revision can be reused with -Reuse and -WorkDir; the build script refuses mismatched existing sources. If the output already exists, specify a new -OutputDir rather than overwriting it.
 
 Run self /stats and /upgrade, then open Snowball Lab in the channel header. The JavaScript observer remains available as a separate fallback.
 
@@ -67,7 +69,7 @@ node tests/mock-executor.mjs 60
 
 The timed Node.js test targets 100 synthetic events per second. It does not measure native UI, actual storage, or prove absence of memory leaks. The workload ends with a deliberately malformed event; its reported truth refers to the last valid state.
 
-The Rust tests cover the parser, archive, leaderboard and economy, including numerical parity with the JS model on a fixed synthetic shop. The offline model uses hypothetical throw intervals (5/10/15 seconds), independent cooldowns and a two-second action gap.
+The Rust tests cover the parser, archive, leaderboard and economy, including numerical parity with the JS model on a fixed synthetic shop. The offline model defaults to hypothetical throw intervals (5/10/15 seconds), separate cooldowns and a two-second action gap assumption. Development version 2.1.0-dev.1 lets the user adjust the scenario intervals; the observed three-second throw cooldown is labeled separately.
 
 ## Project history
 

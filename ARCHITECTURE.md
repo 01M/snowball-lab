@@ -2,7 +2,7 @@
 
 The single-file Sunbird JavaScript bundle observes incoming local events, filters to the game channel and personal interactions, parses snapshots and incremental results, stores historical statistics locally, and renders a native page or sheet. Unknown or inconsistent data requires a fresh stats snapshot. Offline projections are hypothetical, not live forecasts.
 
-The current Rust/WASM implementation lives in [wasm](wasm), based on the verified RC 1. Earlier experiments preserve development checkpoints.
+The current Rust/WASM development implementation lives in [wasm](wasm), based on stable v2.0.0. Earlier experiments preserve development checkpoints.
 
 ```text
 Incoming gateway events
@@ -46,7 +46,7 @@ Beta 2, 3, 4 and RC 1 shared the package and directory identity snowball-lab-bet
 
 ## Model and rendering
 
-The model evaluates a one-hour hypothetical activity window using only the currently observed offers. It assumes independent cooldowns, a two-second interaction gap and throw intervals of 5, 10 or 15 seconds. Multi-step screening uses 16 runs per candidate and 64 held-out runs for the selected candidate, up to 65 ordered subsets of four offers. See [game mechanics](GAME_MECHANICS.md) for observations versus assumptions.
+The model evaluates a one-hour hypothetical activity window using only the currently observed offers. It uses separate cooldowns and an assumed two-second interaction gap. Default hypothetical throw intervals are 5, 10 and 15 seconds. In 2.1.0-dev.1 both tables consume the same timing configuration, each interval adjustable within 3–60 seconds; the cache key includes the configuration. The three-second cooldown and separation of collect/throw are user-reported manual observations, not an official specification. Timing settings are session-local and reset on account change or restart. Multi-step screening uses 16 runs per candidate and 64 held-out runs for the selected candidate, up to 65 ordered subsets of four offers. See [game mechanics](GAME_MECHANICS.md) for observations versus assumptions.
 
 The pinned GPUI renderer uses fixed font and icon sizes. Inline SVG icons, segmented progress and composed SVG trends were visually validated; embedded PNG data URIs did not render. UI updates rebuild the active content tree while retaining navigation.
 
