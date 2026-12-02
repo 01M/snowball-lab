@@ -66,6 +66,53 @@ pub fn wilson95(hits:u32,misses:u32)->Option<(f64,f64)>{
     let high=if misses==0{100.0}else{(center+half).clamp(0.0,1.0)*100.0};
     Some((low,high))
 }
+/// Installation-wide UI preferences only. No account data or enabled shortcut
+/// flag is persisted: intercepting a key always requires opt-in after reload.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ShortcutPreset{Seven,Eight,Nine}
+impl ShortcutPreset{
+    pub const ALL:[Self;3]=[Self::Seven,Self::Eight,Self::Nine];
+    pub fn digit(self)->u64{match self{Self::Seven=>7,Self::Eight=>8,Self::Nine=>9}}
+    pub fn key(self)->&'static str{match self{Self::Seven=>"7",Self::Eight=>"8",Self::Nine=>"9"}}
+    pub fn label(self)->&'static str{match self{Self::Seven=>"Ctrl+Alt+7",Self::Eight=>"Ctrl+Alt+8",Self::Nine=>"Ctrl+Alt+9"}}
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Preferences{pub composer:bool,pub shortcut:ShortcutPreset}
+impl Preferences{
+    pub const DEFAULT:Self=Self{composer:true,shortcut:ShortcutPreset::Nine};
+    pub fn encode(self)->String{
+        crate::storage_codec::encode_numbers(&[1,u64::from(self.composer),self.shortcut.digit()])
+    }
+    pub fn decode(raw:&str)->Option<Self>{
+        if raw.len()>128{return None;}
+        let mut v=[0u64;4];let mut parts=raw.trim().strip_prefix('[')?.strip_suffix(']')?.split(',');
+        for n in &mut v{
+            let part=parts.next()?.trim();
+            if part.is_empty()||!part.bytes().all(|b|b.is_ascii_digit()){return None;}
+            *n=part.parse().ok()?;
+        }
+        if parts.next().is_some()||v[0]!=1||crate::storage_codec::checksum(&v[..3])!=v[3]{return None;}
+        let composer=match v[1]{0=>false,1=>true,_=>return None};
+        let shortcut=match v[2]{7=>ShortcutPreset::Seven,8=>ShortcutPreset::Eight,9=>ShortcutPreset::Nine,_=>return None};
+        Some(Self{composer,shortcut})
+    }
+}
+/// Missing data and invalid data are distinct; a corrupt/unknown version
+/// must not be overwritten by ordinary UI preference changes.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum PreferenceLoad{Missing,Loaded,Invalid}
+impl PreferenceLoad{
+    pub fn read(raw:Option<&str>)->(Preferences,Self){
+        match raw{
+            None=>(Preferences::DEFAULT,Self::Missing),
+            Some(raw)=>match Preferences::decode(raw){
+                Some(p)=>(p,Self::Loaded),
+                None=>(Preferences::DEFAULT,Self::Invalid),
+            },
+        }
+    }
+    pub fn may_write(self,explicit_reset:bool)->bool{self!=Self::Invalid||explicit_reset}
+}
 pub const PAGE_SIZE:usize=10;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum PageMove{Newest,Newer,Older,Oldest}
@@ -159,6 +206,31 @@ impl DiagnosticReport{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn preferences_roundtrip_all_presets_and_composer_states(){
+        for composer in [false,true]{
+            for shortcut in ShortcutPreset::ALL{
+                let p=Preferences{composer,shortcut};
+                assert_eq!(Preferences::decode(&p.encode()),Some(p));
+                assert_eq!(shortcut.key(),shortcut.digit().to_string());
+            }
+        }
+        assert_eq!(Preferences::DEFAULT.shortcut,ShortcutPreset::Nine);
+        assert!(Preferences::DEFAULT.composer);
+    }
+    #[test]fn preferences_reject_bad_version_values_and_extra_fields(){
+        for v in [vec![2,1,9],vec![1,2,9],vec![1,1,6],vec![1,1,9,1],vec![1,1]]{
+            assert_eq!(Preferences::decode(&crate::storage_codec::encode_numbers(&v)),None);
+        }
+        for raw in ["","[1,1,9,0]","[1,+1,9,0]","[1,1,9,0,0]"]{assert_eq!(Preferences::decode(raw),None);}
+        assert_eq!(Preferences::decode(&" ".repeat(129)),None);
+    }
+    #[test]fn preferences_missing_and_invalid_load_differ(){
+        let (p,s)=PreferenceLoad::read(None);assert_eq!(p,Preferences::DEFAULT);assert_eq!(s,PreferenceLoad::Missing);
+        let (p,s)=PreferenceLoad::read(Some("bad"));assert_eq!(p,Preferences::DEFAULT);assert_eq!(s,PreferenceLoad::Invalid);
+        assert!(!s.may_write(false));assert!(s.may_write(true));
+        let p=Preferences{composer:false,shortcut:ShortcutPreset::Eight};
+        assert_eq!(PreferenceLoad::read(Some(&p.encode())),(p,PreferenceLoad::Loaded));
+    }
     #[test]fn segment_span_uses_only_accepted_observations(){
         let mut s=ObservationSpan::default();
         assert_eq!(s.elapsed(),None);

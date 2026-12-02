@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.29.
+//! Snowball Bot observation; local archive 2.1.0-dev.30.
 mod core;
 mod archive;
 mod board;
@@ -31,7 +31,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -71,6 +71,9 @@ struct Page {
 thread_local! {
     static HEADER: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
     static QUICK_ENTRY: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
+    static PREFERENCES: Cell<ui_state::Preferences> = const { Cell::new(ui_state::Preferences::DEFAULT) };
+    static PREF_LOAD: Cell<ui_state::PreferenceLoad> = const { Cell::new(ui_state::PreferenceLoad::Missing) };
+    static PREF_STATUS: Cell<&'static str> = const { Cell::new("Preferences not loaded") };
     static QUICK_OPEN: Cell<bool> = const { Cell::new(false) };
     static UI_ERRORS: Cell<u32> = const { Cell::new(0) };
     static CHART_SIZE: Cell<PlotSize> = const { Cell::new(PlotSize::Wide) };
@@ -218,7 +221,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.29: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.30: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -279,7 +282,7 @@ fn persist(me:u64,message:u64,time:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.29: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.30: storage error: {e:?}"));}
         }
     });
 }
@@ -434,7 +437,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.29: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.30: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -565,7 +568,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.29: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.30: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -1003,7 +1006,7 @@ fn copy_diagnostics()->Result<(),String>{
     let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
     let statuses=[SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
         boards[0],boards[1],boards[2],ranks[0],ranks[1]];
-    let data=report.render("2.1.0-dev.29",&sunbird_version(),statuses);
+    let data=report.render("2.1.0-dev.30",&sunbird_version(),statuses);
     copy(&data);toast("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1012,7 +1015,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"2.1.0-dev.29 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,"2.1.0-dev.30 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         root.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
@@ -1052,11 +1055,31 @@ fn content(screen: Hook) -> Result<Node,String>{
         divider(&root)?;text(&root,"UI",TextStyle::Heading,Some(ICE))?;
         text(&root,&format!("UI errors since plugin load: {}",UI_ERRORS.get()),TextStyle::Muted,None)?;
         text(&root,"Refresh redraws local observations; it does not request new game data.",TextStyle::Muted,None)?;
+        divider(&root)?;text(&root,"Settings · installation preferences",TextStyle::Heading,Some(ICE))?;
+        let p=PREFERENCES.get();
         text(&root,QUICK_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;
+        let composer=row()?;
+        composer.insert(&node(Hook::ComposerToggle,button(if p.composer{"Disable Composer button"}else{"Enable Composer button"},p.composer))?,None);
+        if p.composer&&!QUICK_ENTRY.with_borrow(|q|q.is_some()){
+            composer.insert(&node(Hook::ComposerRetry,button("Retry Composer",false))?,None);
+        }
+        root.insert(&composer,None);
         let enabled=SHORTCUT_HANDLE.with_borrow(|h|h.is_some());
-        root.insert(&node(Hook::ShortcutToggle,button(if enabled{"Disable Ctrl+Alt+9"}else{"Enable Ctrl+Alt+9"},enabled))?,None);
+        text(&root,"Shortcut preset",TextStyle::Label,None)?;
+        let options=row()?;
+        for (preset,tag) in ui_state::ShortcutPreset::ALL.into_iter().zip([Hook::ShortcutSeven,Hook::ShortcutEight,Hook::ShortcutNine]){
+            let mut component=button(preset.label(),p.shortcut==preset);
+            if let Component::Button(b)=&mut component{b.disabled=enabled;}
+            options.insert(&node(tag,component)?,None);
+        }
+        root.insert(&options,None);
+        let label=format!("{} {}",if enabled{"Disable"}else{"Enable"},p.shortcut.label());
+        root.insert(&node(Hook::ShortcutToggle,button(&label,enabled))?,None);
         text(&root,&format!("{} · callbacks: {}",SHORTCUT_STATUS.with_borrow(|s|*s),SHORTCUT_PRESSES.get()),TextStyle::Body,None)?;
-        text(&root,"Desktop only · opens the local panel while the client is focused. Off after reload. Disable if it conflicts with another shortcut.",TextStyle::Muted,None)?;
+        text(&root,"Desktop only · opens the local panel while the client is focused. Disable before changing the preset. The selected preset is saved; interception is off after reload. Conflicts may not be detected.",TextStyle::Muted,None)?;
+        text(&root,PREF_STATUS.get(),TextStyle::Muted,None)?;
+        root.insert(&node(Hook::PreferencesReset,button("Reset UI preferences",false))?,None);
+        text(&root,"Reset restores the Composer button and Ctrl+Alt+9 preset, turns the shortcut off, and replaces only the UI preference record. Game history is untouched.",TextStyle::Muted,None)?;
         return Ok(root);
     }
     if screen==Hook::Leaderboard{board_view(&root)?;return Ok(root);}
@@ -1219,7 +1242,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let body = content(screen)?;
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.29", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.30", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1262,13 +1285,79 @@ fn refresh_or_open(open_if_closed:bool)->Result<(),String>{
     let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|if p.account==account{p.screen}else{Hook::Overview}));
     match screen{Some(screen)=>update(screen),None if open_if_closed=>show(),None=>Ok(())}
 }
+const PREFERENCES_KEY:&str="snowball-ui-preferences-v1";
+fn load_preferences(){
+    let raw=storage::get(PREFERENCES_KEY);
+    let (p,loaded)=ui_state::PreferenceLoad::read(raw.as_deref());
+    PREFERENCES.set(p);PREF_LOAD.set(loaded);
+    PREF_STATUS.set(match loaded{
+        ui_state::PreferenceLoad::Loaded=>"Preferences loaded",
+        ui_state::PreferenceLoad::Missing=>"Preferences not returned (absent or read error); using defaults",
+        ui_state::PreferenceLoad::Invalid=>"Invalid preferences; defaults in memory, writes blocked until explicit reset",
+    });
+}
+fn save_preferences(explicit_reset:bool){
+    if !PREF_LOAD.get().may_write(explicit_reset){
+        PREF_STATUS.set("Invalid preferences; changes are session only until explicit reset");return;
+    }
+    match storage::set(PREFERENCES_KEY,&PREFERENCES.get().encode()){
+        Ok(())=>{PREF_LOAD.set(ui_state::PreferenceLoad::Loaded);PREF_STATUS.set("Preferences write queued; disk not confirmed");}
+        Err(_)=>PREF_STATUS.set("Preferences write failed; session changes remain in memory"),
+    }
+}
+fn diagnostics_active()->bool{
+    PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()))
+}
+fn reconcile_composer(){
+    if !PREFERENCES.get().composer{
+        QUICK_ENTRY.set(None);QUICK_STATUS.set("Composer entry disabled");return;
+    }
+    if QUICK_ENTRY.with_borrow(|q|q.is_some()){return;}
+    match mount_quick_entry(){
+        Ok(())=>QUICK_STATUS.set("Composer entry registered"),
+        Err(e)=>{
+            QUICK_STATUS.set("Composer entry unavailable");
+            write(Level::Warn,&format!("Snowball Lab: optional composer entry: {e}"));
+        }
+    }
+}
+fn composer_setting(retry:bool)->Result<(),String>{
+    if !diagnostics_active(){return Ok(());}
+    let mut p=PREFERENCES.get();
+    if retry{
+        if !p.composer{return Ok(());}
+    }else{
+        p.composer=!p.composer;PREFERENCES.set(p);save_preferences(false);
+    }
+    reconcile_composer();update(Hook::Diagnostics)
+}
+fn shortcut_tag(p:ui_state::ShortcutPreset)->Hook{
+    match p{ui_state::ShortcutPreset::Seven=>Hook::ShortcutOpenSeven,ui_state::ShortcutPreset::Eight=>Hook::ShortcutOpenEight,ui_state::ShortcutPreset::Nine=>Hook::ShortcutOpen}
+}
+fn shortcut_select(preset:ui_state::ShortcutPreset)->Result<(),String>{
+    if !diagnostics_active()||SHORTCUT_HANDLE.with_borrow(|h|h.is_some()){return Ok(());}
+    let mut p=PREFERENCES.get();
+    if p.shortcut!=preset{
+        p.shortcut=preset;PREFERENCES.set(p);save_preferences(false);
+        SHORTCUT_STATUS.set("Off (not registered)");
+    }
+    update(Hook::Diagnostics)
+}
+fn preferences_reset()->Result<(),String>{
+    if !diagnostics_active(){return Ok(());}
+    // Reset only this separate preference key, never game history.
+    SHORTCUT_HANDLE.set(None);SHORTCUT_STATUS.set("Off (released)");
+    PREFERENCES.set(ui_state::Preferences::DEFAULT);
+    reconcile_composer();save_preferences(true);update(Hook::Diagnostics)
+}
 fn toggle_shortcut()->Result<(),String>{
     if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics)){return Ok(());}
     if SHORTCUT_HANDLE.with_borrow(|h|h.is_some()){
         SHORTCUT_HANDLE.set(None);
         SHORTCUT_STATUS.set("Off (released)");
     }else{
-        match add_shortcut(Hook::ShortcutOpen.into(),&Shortcut{key:"9".to_owned(),ctrl:true,shift:false,alt:true}){
+        let preset=PREFERENCES.get().shortcut;
+        match add_shortcut(shortcut_tag(preset).into(),&Shortcut{key:preset.key().to_owned(),ctrl:true,shift:false,alt:true}){
             Ok(handle)=>{SHORTCUT_HANDLE.set(Some(handle));SHORTCUT_STATUS.set("Registered; callback not yet verified");}
             Err(e)=>{
                 SHORTCUT_STATUS.set("Registration failed");
@@ -1279,8 +1368,8 @@ fn toggle_shortcut()->Result<(),String>{
     }
     update(Hook::Diagnostics)
 }
-fn shortcut_open()->Result<(),String>{
-    if !SHORTCUT_HANDLE.with_borrow(|h|h.is_some()){return Ok(());}
+fn shortcut_open(tag:Hook)->Result<(),String>{
+    if !SHORTCUT_HANDLE.with_borrow(|h|h.is_some())||tag!=shortcut_tag(PREFERENCES.get().shortcut){return Ok(());}
     SHORTCUT_PRESSES.set(SHORTCUT_PRESSES.get().saturating_add(1));
     SHORTCUT_STATUS.set("Callback received");
     if QUICK_OPEN.get(){return Ok(());}
@@ -1300,6 +1389,7 @@ fn mount_quick_entry() -> Result<(),String>{
 struct QuickGuard;
 impl Drop for QuickGuard{fn drop(&mut self){QUICK_OPEN.set(false);}}
 async fn quick_actions()->Result<(),String>{
+    if !PREFERENCES.get().composer||!QUICK_ENTRY.with_borrow(|q|q.is_some()){return Ok(());}
     if QUICK_OPEN.replace(true){return Ok(());}
     let _guard=QuickGuard;
     let labels=["Copy /throw","Copy /collect","Open statistics"];
@@ -1307,6 +1397,7 @@ async fn quick_actions()->Result<(),String>{
     let selected=choose(Some("Snowball Lab · Quick Actions".to_owned()),
         Some("Copy command text to clipboard, or open local statistics. Nothing is sent.".to_owned()),
         options).await;
+    if !PREFERENCES.get().composer||!QUICK_ENTRY.with_borrow(|q|q.is_some()){return Ok(());}
     match selected{
         Some(0)=>{copy("/throw");toast("Copy requested: /throw");}
         Some(1)=>{copy("/collect");toast("Copy requested: /collect");}
@@ -1321,15 +1412,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.29",
-    version: "2.1.0-dev.29",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.30",
+    version: "2.1.0-dev.30",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.29".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.30".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1341,14 +1432,9 @@ impl Plugin for Preview {
         // Publish required handles only after both subscriptions succeed.
         HEADER.set(Some((header,mounted)));
         SUBS.set(subs);
-        match mount_quick_entry(){
-            Ok(())=>QUICK_STATUS.set("Composer entry registered"),
-            Err(e)=>{
-                QUICK_STATUS.set("Composer entry unavailable");
-                write(Level::Warn,&format!("Snowball Lab: optional composer entry: {e}"));
-            }
-        }
-        write(Level::Info, "Snowball Lab 2.1.0-dev.29: gateway subscriptions active; run self /stats");
+        load_preferences();
+        reconcile_composer();
+        write(Level::Info, "Snowball Lab 2.1.0-dev.30: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1358,7 +1444,7 @@ impl Plugin for Preview {
         // Ignore queued actions from a detached/failed body. Top-level navigation
         // and Refresh remain available for recovery.
         let body_press=matches!(&event,Event::Press)
-            && !matches!(tag,Hook::Header|Hook::QuickActions|Hook::ShortcutOpen|Hook::Overview|Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics|Hook::Refresh);
+            && !matches!(tag,Hook::Header|Hook::QuickActions|Hook::ShortcutOpen|Hook::ShortcutOpenSeven|Hook::ShortcutOpenEight|Hook::Overview|Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics|Hook::Refresh);
         if body_press&&!PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.view.body_valid())){return;}
         let account_changed=if body_press{
             let account=sync_account();
@@ -1367,7 +1453,13 @@ impl Plugin for Preview {
         let result = if account_changed{update(Hook::Overview)}else{match (tag, event) {
             (Hook::QuickActions, Event::Press) => quick_actions().await,
             (Hook::ShortcutToggle, Event::Press) => toggle_shortcut(),
-            (Hook::ShortcutOpen, Event::Press) => shortcut_open(),
+            (Hook::ShortcutOpen|Hook::ShortcutOpenSeven|Hook::ShortcutOpenEight, Event::Press) => shortcut_open(tag),
+            (Hook::ComposerToggle,Event::Press)=>composer_setting(false),
+            (Hook::ComposerRetry,Event::Press)=>composer_setting(true),
+            (Hook::ShortcutSeven,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Seven),
+            (Hook::ShortcutEight,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Eight),
+            (Hook::ShortcutNine,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Nine),
+            (Hook::PreferencesReset,Event::Press)=>preferences_reset(),
             (Hook::Root, Event::Dismissed) => { PAGE.set(None); Ok(()) }
             (Hook::Header, Event::Press) => refresh_or_open(true),
             (Hook::Overview | Hook::Leaderboard | Hook::Session | Hook::Economy | Hook::Diagnostics,
@@ -1439,7 +1531,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.29: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.30: {e}"));
             toast("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

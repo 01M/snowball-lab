@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.30 — Persistent UI preferences (polish step 6a)
+
+- Add Composer entry opt-out and retry, three selectable Ctrl+Alt digit presets (7/8/9) and explicit UI preference reset in Diagnostics. Key interception remains off after plugin reload; change preset while disabled. Guard callbacks against inactive presets.
+- Store only Composer visibility and selected preset in a separate checksummed preferences record. Installation-wide, no account identifiers. Preserve invalid records until explicit reset; distinguish queued writes from disk confirmation. Existing game keys, schemas and grants unchanged.
+- Three added native test cases (129 expected). Actual build, host mount/unmount, key callbacks and preference restoration pending. Russian localization remains a separate unfinished substep.
+
 ## 2.1.0-dev.29 — Observation span and statistical uncertainty (polish step 5)
 
 - Show current segment first/last accepted-state receipt and elapsed observation span, including idle time. Ignore rejected, duplicate, cooldown and non-state events; keep span frozen while stale and reset on segment/account change. Backwards receipt clock steps invalidate duration until a new segment.

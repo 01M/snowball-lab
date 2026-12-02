@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.29: cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
+Status at dev.30: cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -59,6 +59,8 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 ### Verification before final build/release
 
+- [ ] Verify dev.30 Composer disable/enable/retry, all shortcut presets with enable/disable, inactive preset changes only, callback routing, normal restart restores desired Composer visibility and preset but no active shortcut. Verify separate preferences key, invalid data preservation and explicit reset without modifying game history. Host conflict handling is not guaranteed.
+
 - [ ] Verify dev.29 observation span starts at 0, grows only on accepted state receipts (including matching stats), freezes on stale, resets on recovery/mismatch/account change; clock rollback covered by native test. Verify retained group intervals against known counts, zero/one throw, mixed chances and absence of pooled interval. Check narrow-window table layout. No fairness claims.
 
 - [ ] Verify dev.28 close/reopen via header/shortcut remembers current screen, subview and page; explicit Quick Actions Open statistics opens Overview. Account switch must reset selections and block old body actions. Check quote receipt UTC/units and actual Copy diagnostics clipboard against Diagnostics, including no identifiers, raw content, paths or arbitrary errors.
@@ -67,7 +69,7 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [ ] Verify dev.26 nested scrolling in Phoenix: top-level tabs and Refresh remain reachable at normal window size; scroll to bottom, switch tabs, refresh, recover from redraw errors. Try a short/narrow window and confirm compact charts fit. Verify tile seams, same-time balance changes, flat series and segment breaks visually. Compare render latency with dev.23.
 
-- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 126 expected native tests (update count if further added).
+- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 129 expected native tests (update count if further added).
 
 - [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
 - [ ] Measure full-capacity serialization cost and repeated panel opening/closing in a controlled test; distinguish native timings from Phoenix measurements. Check graph behavior at multiple window sizes and document the host's limits.
@@ -76,6 +78,7 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 ### Lower-priority scope decisions (not yet implemented)
 
-- Composer button opt-out, configurable shortcut and Russian localization were suggested in the original audit. Decide explicitly whether to include them in 2.1 or defer; they are not completed.
+- [x] Composer button opt-out and configurable shortcut presets, with installation-wide persistent UI preferences, implemented in dev.30. Shortcut activation remains session-only. Live checks pending.
+- [ ] Russian localization: separate substep, not implemented in dev.30. Translate presentation only, keep parser, canonical diagnostic/export tokens and storage schemas language-independent; verify coverage and layout or explicitly defer before release.
 - Large lib.rs module split was explicitly deferred to after stabilization to avoid unnecessary regressions. No broad refactor or automation-branch changes as part of this polish.
 
