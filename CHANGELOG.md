@@ -2,7 +2,7 @@
 
 ## 1.0.0
 
-- Bound deduplication window and recover with a fresh manual stats snapshot at capacity.
+- Bound deduplication window and recover with a fresh stats snapshot at capacity.
 - Save historical observation segment without merging accounts or sessions after reload.
 - Revalidate shop effects against fresh stats.
 - Add reproducible local regression tests.

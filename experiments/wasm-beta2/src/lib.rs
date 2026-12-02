@@ -1,4 +1,4 @@
-//! Passive Snowball Bot observation; local archive Beta 2.
+//! Snowball Bot observation; local archive Beta 2.
 mod core;
 mod archive;
 use crate::archive::{Archive,Record};
@@ -205,7 +205,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let root=column()?;
     let archive=ARCHIVE.with_borrow(Clone::clone);
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"BETA 2 · Passive observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,"BETA 2 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         grid(&root,&[("RUNTIME","WASM",GREEN),("STORAGE",save_status,ICE),("GATEWAY","Incoming only",GREEN),("HISTORY","JS remains separate",ICE)])?;
@@ -249,7 +249,7 @@ fn content(screen: Hook) -> Result<Node,String>{
             divider(&root)?;
         }
         text(&root,"Waiting for a fresh self /stats",TextStyle::Heading,Some(ICE))?;
-        text(&root,"Run /stats manually with no target, then press Refresh. No account data is imported from JavaScript.",TextStyle::Body,None)?;
+        text(&root,"Run /stats with no target, then press Refresh.",TextStyle::Body,None)?;
         if let Some(reason)=t.stale{text(&root,reason,TextStyle::Body,Some(GOLD))?;}
         return Ok(root);
     };
@@ -339,7 +339,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab passive observer with local archive; Beta 2",
+    description: "Snowball Lab observer with local archive; Beta 2",
     version: "2.0.0-beta.2",
     author: "Snowball Lab",
 )]
@@ -357,7 +357,7 @@ impl Plugin for Preview {
             subs.push(subscribe(tag.into(),event.name(),Filter{channel:Some(CHANNEL),guild:None,author:None}).map_err(|e|e.name().to_owned())?);
         }
         SUBS.set(subs);
-        write(Level::Info, "Snowball Lab Beta 2: passive gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab Beta 2: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(_tag: Hook,payload:&Payload){observe(payload);}

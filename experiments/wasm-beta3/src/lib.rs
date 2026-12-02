@@ -1,4 +1,4 @@
-//! Passive Snowball Bot observation; local archive Beta 3.
+//! Snowball Bot observation; local archive Beta 3.
 mod core;
 mod archive;
 mod board;
@@ -268,7 +268,7 @@ fn trend(parent:&Node,values:[u32;3],lo:i64,hi:i64)->Result<(),String>{
 fn board_view(root:&Node)->Result<(),String>{
     let b=BOARD.with_borrow(Clone::clone);
     let status=BOARD_STATUS.with_borrow(|s|*s);
-    text(root,"Top snipers · Public snapshots · Passive capture",TextStyle::Heading,Some(ICE))?;
+    text(root,"Top snipers · Public snapshots",TextStyle::Heading,Some(ICE))?;
     let Some(b)=b else{text(root,status,TextStyle::Body,Some(GOLD))?;return Ok(());};
     let Some(last)=b.rows.last() else{text(root,"Waiting for a public leaderboard response. Refresh redraws local data only.",TextStyle::Body,None)?;return Ok(());};
     text(root,&format!("{} · {} / {} snapshots",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;
@@ -320,7 +320,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let root=column()?;
     let archive=ARCHIVE.with_borrow(Clone::clone);
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"BETA 3 · Passive observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,"BETA 3 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         grid(&root,&[("RUNTIME","WASM",GREEN),("STORAGE",save_status,ICE),("GATEWAY","Incoming only",GREEN),("HISTORY","JS remains separate",ICE)])?;
@@ -367,7 +367,7 @@ fn content(screen: Hook) -> Result<Node,String>{
             divider(&root)?;
         }
         text(&root,"Waiting for a fresh self /stats",TextStyle::Heading,Some(ICE))?;
-        text(&root,"Run /stats manually with no target, then press Refresh. No account data is imported from JavaScript.",TextStyle::Body,None)?;
+        text(&root,"Run /stats with no target, then press Refresh.",TextStyle::Body,None)?;
         if let Some(reason)=t.stale{text(&root,reason,TextStyle::Body,Some(GOLD))?;}
         return Ok(root);
     };
@@ -457,7 +457,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab passive observer with local archive and leaderboard; Beta 3",
+    description: "Snowball Lab observer with local archive and leaderboard; Beta 3",
     version: "2.0.0-beta.3",
     author: "Snowball Lab",
 )]
@@ -476,7 +476,7 @@ impl Plugin for Preview {
             subs.push(subscribe(tag.into(),event.name(),Filter{channel:Some(CHANNEL),guild:None,author:None}).map_err(|e|e.name().to_owned())?);
         }
         SUBS.set(subs);
-        write(Level::Info, "Snowball Lab Beta 3: passive gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab Beta 3: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(_tag: Hook,payload:&Payload){observe(payload);}

@@ -1,4 +1,4 @@
-//! Host-independent, bounded, passive event validation. No I/O.
+//! Host-independent, bounded event validation.
 use std::collections::BTreeMap;
 
 pub const NAMES: [&str; 4] = ["Bigger Pockets", "Snow Shovel", "Aim Training", "Warm Mittens"];

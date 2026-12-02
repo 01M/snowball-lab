@@ -263,7 +263,7 @@ fn content(screen: Hook, preview: bool) -> Result<Node, String> {
                 shop.insert(&c, None);
             }
             root.insert(&shop, None);
-            text(&root, "No purchases or calculations in this preview.", TextStyle::Muted, None)?;
+            text(&root, "Static preview with fixed sample numbers.", TextStyle::Muted, None)?;
         }
         Hook::Diagnostics => {
             text(&root, "Native component capability check", TextStyle::Heading, Some(ICE))?;
@@ -279,7 +279,7 @@ fn content(screen: Hook, preview: bool) -> Result<Node, String> {
             text(&root, "Vector trend probe", TextStyle::Heading, Some(ICE))?;
             trend(&root, [2670,2681,2734])?;
             text(&root, "Expected: gentle rise, then steeper rise. Six adjacent tiles; joins may be visible.", TextStyle::Body, None)?;
-            text(&root, "All numbers are fixed examples. No extra grants. No performance benchmark yet.", TextStyle::Muted, None)?;
+            text(&root, "All numbers are fixed examples. No performance benchmark yet.", TextStyle::Muted, None)?;
         }
         _ => return Err("not a screen".to_owned()),
     }

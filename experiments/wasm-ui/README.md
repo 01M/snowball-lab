@@ -10,7 +10,6 @@
 - A native toggle on Leaderboard changes only the display of the example change column.
 - Close and reopen without a duplicate window. The preview always starts on Overview.
 
-No game actions or automatic updates are implemented.
 
 ## Build on Windows
 

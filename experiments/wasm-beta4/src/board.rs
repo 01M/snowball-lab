@@ -1,4 +1,4 @@
-//! Passive public position totals, no player identifiers persisted.
+//! Public position totals; no player identifiers persisted.
 pub const LIMIT:usize=256;
 const WIDTH:usize=12;
 const MAX_BYTES:usize=100_000;

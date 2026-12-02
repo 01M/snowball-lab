@@ -1,4 +1,4 @@
-// @description Local personal Snowball statistics observer with native panel; no command execution
+// @description Local personal Snowball statistics observer with native panel
 // @version 1.2.1
 // @author Snowball Lab
 // @permissions gateway
@@ -88,7 +88,7 @@
   }
   function retrospectiveText(){
     const lines=['','SESSION REVIEW — observed personal throws only','Last stats reconciliation: '+lastReconciliation];
-    if(stale){lines.push('Review paused until a fresh manual /stats.');return lines;}
+    if(stale){lines.push('Review paused until a fresh /stats.');return lines;}
     const v=retrospective(cohort);
     if(!v){lines.push('No verified throws in the current observation segment yet.');return lines;}
     const pct=x=>(100*x).toFixed(1)+'%';
@@ -192,7 +192,7 @@
     log('leaderboard_snapshot',{at,scores:row.scores,count:boardHistory.length,replaced:!!same});
   }
   function boardText(){
-    const lines=['','LEADERBOARD — historical public snapshots', 'Passive capture: '+(boardEnabled?'ON':'OFF')+' (no outgoing requests).'];
+    const lines=['','LEADERBOARD — historical public snapshots', 'Capture: '+(boardEnabled?'ON':'OFF')+'.'];
     const last=boardHistory[boardHistory.length-1],prev=boardHistory[boardHistory.length-2];
     if(!last){lines.push('No parsed leaderboard yet. Waiting for a public leaderboard response.');}
     else{
@@ -233,7 +233,7 @@
     if(latestId!==null&&cmp(m.id,latestId)<=0){warn('out of order response');return;}
     if(seen.size>=SEEN_LIMIT){
       if(command!=='stats'||!stats(m)){
-        if(!limitWarned){warn('session limit reached; run /stats manually to recover');limitWarned=true;}
+        if(!limitWarned){warn('session limit reached; run /stats to recover');limitWarned=true;}
         return;
       }
       seen.clear();checkpointId=m.id;limitWarned=false;
@@ -278,7 +278,7 @@
       state={...state,snowballs:b,coins:state.coins+coins,hits:state.hits+(hit?1:0),misses:state.misses+(miss?1:0)};recordOutcome(hit,coins);report('throw');
     }
   }
-  // Pure offline projection, no timers, no client actions, no network.
+  // Pure offline projection.
   const modelRules={
     'Bigger Pockets':{key:'capacity',re:/^(\d+) max snowballs$/i,improve:(a,b)=>b>a},
     'Snow Shovel':{key:'scoop',re:/^(\d+) per collect$/i,improve:(a,b)=>b>a},
@@ -304,7 +304,7 @@
     return {base,offers};
   }
   // A bounded one-hour hypothetical activity window. Actions are instantaneous
-  // at completion, spaced by a manual interaction interval; cooldowns independent.
+  // at completion, spaced by a player interaction interval; cooldowns independent.
   // No real-world scheduler, command generation, input handling, or target choice.
   function project(p,initialBalls,seconds,throwInterval,actionGap){
     const ints=[p.capacity,p.scoop,p.chance,p.cooldown,initialBalls,seconds,throwInterval,actionGap];
@@ -351,7 +351,7 @@
     return lines;
   }
 
-  // Offline finite-horizon comparison only. No live timers or command execution.
+  // Offline finite-horizon comparison only.
   // Each observed offer can be purchased at most once; no unknown future levels.
   function offlineRng(seed){
     let x=seed>>>0;
@@ -429,7 +429,7 @@
     if(!offlineCache||offlineCache.key!==key)offlineCache={key,value:offlineMulti(s,sh)};
     const m=offlineCache.value;
     if(!m)return [];
-    const lines=['','OFFLINE MULTI-STEP — 1h hypothetical manual play',
+    const lines=['','OFFLINE MULTI-STEP — 1h hypothetical play',
       m.sequenceCount+' sequences; '+m.screen+' screening / '+m.validation+' independent validation runs.',
       'Only current shop offers, once each. Purchases consume one action gap.',
       'New cooldown applies to the next collection; existing deadline unchanged (assumed).'];
@@ -449,11 +449,11 @@
     if(!state){
       if(saved){const s=saved.state, c=saved.review;const rows=['SAVED HISTORY — not current, account not verified',`Saved at: ${saved.savedAt}`,`Coins: ${s.coins}`,`Snowballs: ${s.snowballs}/${s.capacity}`,`Hits: ${s.hits} | Misses: ${s.misses}`];
         if(validReview(c,s)&&c.hits+c.misses>0){const v=retrospective(c);if(v)rows.push('', 'Historical observation segment (not resumed)',`Throws: ${v.n} | Hits: ${c.hits} | Misses: ${c.misses}`,`Observed: ${(v.observed*100).toFixed(1)}% | Listed: ${c.chance}%`);}
-        return rows.concat(['','Run /stats manually to start a fresh session.']).join('\n');}
-      return 'No personal snapshot yet. Run /stats manually in the Snowball channel.';
+        return rows.concat(['','Run /stats to start a fresh session.']).join('\n');}
+      return 'No personal snapshot yet. Run /stats in the Snowball channel.';
     }
     const total=state.hits+state.misses;
-    const rows=[stale?'STALE — run /stats manually':'Observed session snapshot',
+    const rows=[stale?'STALE — run /stats':'Observed session snapshot',
       '',`Coins: ${state.coins}`,`Snowballs: ${state.snowballs}/${state.capacity}`,
       `Hits: ${state.hits} | Misses: ${state.misses} | Accuracy: ${total?(state.hits/total*100).toFixed(2):'0.00'}%`,
       `Times hit (last /stats): ${state.timesHit} | Collected: ${state.collected}`,
@@ -507,7 +507,7 @@
   function overviewSections(){
     const s=state||saved?.state;
     const status=state?(stale?'STALE · last valid numbers':'OBSERVED · current session'):(s?'HISTORICAL · account not verified':'NO SNAPSHOT');
-    if(!s)return [uiText('Status',status+'\nRun /stats manually to obtain a personal snapshot.')];
+    if(!s)return [uiText('Status',status+'\nRun /stats to obtain a personal snapshot.')];
     const total=s.hits+s.misses, accuracy=total?s.hits/total*100:0;
     const out=[uiText(undefined,status+(state?'':'\nSaved (UTC): '+saved.savedAt.replace('T',' ').replace(/\.\d+Z$/,'Z')))];
     out.push(uiCode('Player overview',
@@ -534,17 +534,17 @@
   }
   function economySections(){
     if(!state||stale||!shop)return [uiText('Model unavailable','Requires current /stats and a matching /upgrade shop snapshot. Historical data is not used for projections.')];
-    return [uiText('Assumptions','Hypothetical manual activity. Throw cooldown unknown: 5 / 10 / 15s. No unobserved upgrade levels.'),
+    return [uiText('Assumptions','Hypothetical activity. Throw cooldown unknown: 5 / 10 / 15s.'),
       uiCode('One-step comparison',economyText(state,shop).slice(2).join('\n')),
       uiCode('Offline multi-step comparison',offlineMultiText(state,shop).slice(2).join('\n')||'No validated model.')];
   }
   function diagnosticsSections(){
-    return [uiText('Observer','Version 1.2.1 · read-only gateway\n'+(state?(stale?'STALE':'OBSERVED'):'Waiting for fresh stats')),
+    return [uiText('Observer','Version 1.2.1 · gateway\n'+(state?(stale?'STALE':'OBSERVED'):'Waiting for fresh stats')),
       uiText('Deduplication',seen.size+'/'+SEEN_LIMIT+' entries\n'+(staleReason||'No current stale reason')),
       uiText('Reconciliation',lastReconciliation),
       uiText('Storage',storageFailed?'Personal storage error':storageAvailable?'Local storage available':'Session only'),
       uiText('Leaderboard',boardDiagnostic?'Unrecognized response; see leaderboard_parse_diagnostic.':boardHistory.length+' accepted snapshots.'),
-      uiText('Interface','Native page where supported; otherwise local sheet. No automatic server requests.')];
+      uiText('Interface','Native page where supported; otherwise local sheet.')];
   }
   function sectionsFor(screen){
     const body=screen==='leaderboard'?boardSections():screen==='session'?sessionSections():screen==='economy'?economySections():screen==='diagnostics'?diagnosticsSections():overviewSections();
@@ -605,5 +605,5 @@
   for(const event of ['messageCreate','messageUpdate']){
     try{const h=phoenix.gateway?.[event];if(!h||typeof phoenix.on!=='function')continue;phoenix.on(h,m=>{try{observe(event,m);}catch(_){warn('invalid event payload');}});count++;}catch(_){phoenix.log.warn(prefix+'registration failed: '+event);}
   }
-  phoenix.log.info(prefix+'READY listeners='+count+'; manually run /stats; local historical snapshots; fresh stats required after reload');
+  phoenix.log.info(prefix+'READY listeners='+count+'; run /stats; local historical snapshots; fresh stats required after reload');
 })();

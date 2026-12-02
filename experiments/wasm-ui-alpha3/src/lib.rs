@@ -224,7 +224,7 @@ fn content(screen: Hook, preview: bool) -> Result<Node, String> {
                 shop.insert(&c, None);
             }
             root.insert(&shop, None);
-            text(&root, "No purchases or calculations in this preview.", TextStyle::Muted, None)?;
+            text(&root, "Static preview with fixed sample numbers.", TextStyle::Muted, None)?;
         }
         Hook::Diagnostics => {
             text(&root, "Native component capability check", TextStyle::Heading, Some(ICE))?;
@@ -235,7 +235,7 @@ fn content(screen: Hook, preview: bool) -> Result<Node, String> {
             cell(&root, "Alpha 2: SVG icons rendered. PNG data URIs were blank.", TextStyle::Body, None)?;
             segments(&root, 6, 10, 10)?;
             text(&root, "SVG test: six filled and four outlined segments above.", TextStyle::Body, None)?;
-            text(&root, "All numbers are fixed examples. No extra grants.", TextStyle::Muted, None)?;
+            text(&root, "All numbers are fixed examples.", TextStyle::Muted, None)?;
         }
         _ => return Err("not a screen".to_owned()),
     }

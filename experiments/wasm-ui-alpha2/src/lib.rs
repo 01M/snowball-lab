@@ -201,7 +201,7 @@ fn content(screen: Hook, preview: bool) -> Result<Node, String> {
                 shop.insert(&c, None);
             }
             root.insert(&shop, None);
-            text(&root, "No purchases or calculations in this preview.", TextStyle::Muted, None)?;
+            text(&root, "Static preview with fixed sample numbers.", TextStyle::Muted, None)?;
         }
         Hook::Diagnostics => {
             text(&root, "Native component capability check", TextStyle::Heading, Some(ICE))?;
@@ -217,7 +217,7 @@ fn content(screen: Hook, preview: bool) -> Result<Node, String> {
             text(&root, "PNG: green bar should fill 60% of the gray track above.", TextStyle::Body, None)?;
             image(&root, HISTORY_PNG, 320, 92);
             text(&root, "PNG: four colored lines should appear above.", TextStyle::Body, None)?;
-            text(&root, "If any image is blank, native numerical values still work. No extra grants.", TextStyle::Muted, None)?;
+            text(&root, "If any image is blank, native numerical values still work.", TextStyle::Muted, None)?;
         }
         _ => return Err("not a screen".to_owned()),
     }

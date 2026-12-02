@@ -133,12 +133,12 @@ fn content(screen: Hook, preview: bool) -> Result<Node, String> {
                 text(&root, effect, TextStyle::Muted, None)?;
                 divider(&root)?;
             }
-            text(&root, "No purchases or calculations in this preview.", TextStyle::Muted, None)?;
+            text(&root, "Static preview with fixed sample numbers.", TextStyle::Muted, None)?;
         }
         Hook::Diagnostics => {
             text(&root, "Native component capability check", TextStyle::Heading, Some(ICE))?;
             for (label, value) in [("Runtime", "WASM"), ("Data", "Fixed examples"),
-                ("Transport", "None"), ("Storage", "None"), ("Permissions", "No extra grants")] {
+                ("Transport", "None"), ("Storage", "None"), ("Permissions", "None")] {
                 line(&root, label, value, Some(GREEN))?;
             }
             text(&root, "Switch tabs to test in-place tree updates; close and reopen to test lifecycle.", TextStyle::Muted, None)?;

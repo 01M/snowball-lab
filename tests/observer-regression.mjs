@@ -1,4 +1,4 @@
-// Local regression test. No network or real client.
+// Local regression test.
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const source=readFileSync(new URL('../dist/snowball-lab-observer.js',import.meta.url),'utf8');
