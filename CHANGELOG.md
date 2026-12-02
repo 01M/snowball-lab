@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.23 — Build inputs and release documentation (audit step 10)
+
+- Fix the stale manual source copy list: discover the complete src tree, copy missing files, verify hashes and reject changed or unexpected existing sources in a reused SDK checkout. Check existing output before preparation. This addresses missing storage_codec.rs and ui_state.rs in clean WASM builds.
+- Refresh architecture and build documentation, distinguish current development from stable download, and consolidate outstanding verification and temporary journal cleanup into a canonical release checklist.
+- No game logic, storage schema or grant changes. 103 expected native tests, unchanged; PowerShell build script execution, native tests and WASM/Phoenix validation pending.
+
 ## 2.1.0-dev.22 — UI recovery and navigation (audit step 9)
 
 - Detach an outdated body when building its replacement fails and reject body actions until a successful redraw. Keep top-level navigation and Refresh for recovery; count UI errors and explain local-only refresh. SDK insert/remove return no status, so visual delivery is not confirmed.

@@ -50,7 +50,7 @@ That's it. No Rust toolchain or separate application needed.
 
 ## Under the hood
 
-Snowball Lab is an independent community project, not an official Discord or Snowsgiving application. The current stable release is **2.0.0**. It has been tested on Windows with Phoenix.
+Snowball Lab is an independent community project, not an official Discord or Snowsgiving application. The current stable release is **2.0.0**. It has been tested on Windows with Phoenix. The main branch contains unvalidated 2.1 development sources; the stable download above is unchanged.
 
 Curious about how it works, or want to build it yourself?
 

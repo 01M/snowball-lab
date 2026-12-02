@@ -1,57 +1,69 @@
 # Architecture
 
-The single-file Sunbird JavaScript bundle observes incoming local events, filters to the game channel and personal interactions, parses snapshots and incremental results, stores historical statistics locally, and renders a native page or sheet. Unknown or inconsistent data requires a fresh stats snapshot. Offline projections are hypothetical, not live forecasts.
+## Scope and versions
 
-The current Rust/WASM development implementation lives in [wasm](wasm), based on stable v2.0.0. Earlier experiments preserve development checkpoints.
+The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.23); dev.9 onward still awaits combined validation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
-  |-- account-scoped response validation --> Tracker --> personal archive
-  |-- public leaderboard validation ------> Board ----> leaderboard archive
-  |-- validated shop quote + fresh stats --> Economy --> local model cache
-  +---------------------------------------------------> Native UI on Refresh
+  |-- account / channel / author / interaction validation
+  |     |-- MESSAGE_UPDATE completeness gate
+  |     |-- self stats, collect, throw, purchase --> Tracker
+  |     |      |-- personal segment archive
+  |     |      +-- accepted event journal + cumulative totals
+  |     |-- public leaderboard --> Board --> position history
+  |     |      +-- own verified footer --> rank history
+  |     +-- validated shop quote --> catalog / offline model
+  +-- native UI reads local snapshots on explicit redraw
 ```
 
-## Rust modules
+## Current Rust modules
 
 | Module | Responsibility |
 | --- | --- |
-| src/lib.rs | Sunbird integration, gateway routing, current-account lookup, storage adapters, native UI and model cache |
-| src/core.rs | Stats, collect and throw parsing, bounded deduplication (4,096 entries), reconciliation, observation segments |
-| src/archive.rs | Account-scoped snapshots, up to 32 segments, schema v1, checksummed numeric encoding |
-| src/board.rs | Public top-10 position totals, up to 256 snapshots, validation, UTC formatting and graph geometry |
-| src/economy.rs | Shop parsing, quote validation, deterministic one-step projection and seeded Monte Carlo |
-| src/tests.rs | Host-independent test entry point |
-
-The WASM observer and JS request the gateway grant. The prototype UI stages use no grants. Refresh redraws local data.
+| src/lib.rs | Sunbird integration, routing, account lifecycle, storage adapters, native UI and model cache |
+| src/core.rs | Host-independent parsing, reconciliation, deduplication (4,096 entries), active segment counters |
+| src/archive.rs | Account-scoped historical snapshots, 32 segments |
+| src/board.rs | Three public top-ten categories, up to 2,048 snapshots per category, parsing and elapsed-time graphs |
+| src/economy.rs | Shop validation and offline projections |
+| src/history.rs | Observed upgrade catalog (40 quotes), personal rank history (128 per category) |
+| src/journal.rs | 128 retained accepted events, cumulative counters, retained graphs and JSON/CSV export |
+| src/storage_codec.rs | Shared numeric encoding and checksum |
+| src/ui_state.rs | Host-independent UI recovery and navigation state |
+| src/tests.rs | Native test entry point |
 
 ## Data lifecycle
 
-- Self stats establishes an observed state. Incoming collect and throw responses must reconcile with inventory and rewards; unknown or inconsistent responses mark state stale.
-- A fresh stats snapshot reconciles the tracker. Historical archives are not resumed as live sessions. The current account is obtained from the SDK; slash options may be absent from response metadata, so use stats without a target.
-- Accepted updates save the latest observation segment. Invalid stored records block writes. Checksums detect accidental corruption, not intentional modification.
-- Leaderboard stores position totals, not player IDs or individual trajectories. Personal rank comes from the current account's own leaderboard response and is session-only. History graphs use equal snapshot spacing rather than elapsed-time spacing.
-- Shop quotes are session-only. New purchases require fresh stats and a matching shop quote. Model inputs use the latest accepted balance and inventory; cache entries are keyed by inputs.
+- Self stats establishes live state only with independently verified subject evidence. The exact live description format remains to be tested. Historical snapshots never resume live state.
+- Accepted collect, throw and purchase responses must reconcile with observed inventory, rewards and/or matching shop quotes. Duplicate or malformed responses are not counted as new actions. Partial edits to known personal responses can mark the tracker stale. A fresh matching stats snapshot preserves the active segment; mismatch or recovery starts a new one.
+- The active segment tracks opening balance, gross earned coins, spending, net flow, collects and purchases. The archive retains gross throw earnings, not a full expense history. Cumulative journal analytics count accepted journal observations, not the entire lifetime account.
+- At account load the newer valid archive/journal tail supplies the saved-message boundary. Separate host writes are not transactional; unsaved observations and gaps cannot be reconstructed.
+- Leaderboards store position scores, not identities or individual player trajectories. Player IDs are transient evidence for uniqueness and top-ten membership. Own footer rank requires caller agreement and score/membership checks. Existing saved ranks are not retroactively certified. Windows end at the last received snapshot and use real elapsed receipt times; sparse baselines may exceed the requested interval.
+- Shop quotes are live only; observed offer history is saved separately. A verified purchase invalidates the used quote. Unknown or inconsistent data requires new stats and shop evidence.
 
-## Storage and upgrade compatibility
+## WASM storage (development main)
 
-| Implementation | Key | Scope |
-| --- | --- | --- |
-| JS | last-personal-snapshot-v1 | Historical personal snapshot |
-| JS | leaderboard-aggregate-v1 | Public history |
-| WASM | snowball-archive-v1-{account} | Personal archive |
-| WASM | snowball-board-v1 | Public history |
+| Key | Scope / limit |
+| --- | --- |
+| snowball-archive-v1-{account} | Personal archive, 32 segments |
+| snowball-journal-v3-{account} | Journal schema 3, 128 rows + cumulative counters |
+| snowball-board-hits-v2 | Public Hits, 2,048 snapshots |
+| snowball-board-coins-v2 | Public Coins, 2,048 snapshots |
+| snowball-board-pelted-v2 | Public Pelted, 2,048 snapshots |
+| snowball-observations-v1-{account} | Personal catalog + Hits rank history |
+| snowball-rank-coins-v1-{account} | Personal Coins rank history |
+| snowball-rank-pelted-v1-{account} | Personal Pelted rank history |
 
-Beta 2, 3, 4 and RC 1 shared the package and directory identity snowball-lab-beta2. Version 2.0.0 uses the separate stable identity snowball-lab. Archive schemas and keys are unchanged, but the host storage namespace changes; history from beta/RC or JS is not migrated. Earlier storage is not deleted by the new plugin. Sunbird writes are queued by the host; success is not a guarantee of disk durability after an abrupt exit.
+Hits may read the legacy snowball-board-v1 key if its category key is missing. Journal v3 does not read or migrate legacy v1/v2. Temporary account-scoped deletion of those old journal keys must be verified and removed before stable release (see [release checklist](wasm/RELEASE_CHECKLIST.md)). Other storage is unchanged. The stable plugin identity is snowball-lab; beta/RC and JavaScript use separate namespaces. Invalid decoded records block writes. Checksums detect accidental corruption, not deliberate tampering. Host storage get cannot distinguish absence from a read failure; set/delete queue writes and cannot confirm disk durability.
 
 ## Model and rendering
 
-The model evaluates a one-hour hypothetical activity window using only the currently observed offers. It uses separate cooldowns and an assumed two-second interaction gap. Default hypothetical throw intervals are 5, 10 and 15 seconds. In 2.1.0-dev.1 both tables consume the same timing configuration, each interval adjustable within 3–60 seconds; the cache key includes the configuration. The three-second cooldown and separation of collect/throw are user-reported manual observations, not an official specification. Timing settings are session-local and reset on account change or restart. Multi-step screening uses 16 runs per candidate and 64 held-out runs for the selected candidate, up to 65 ordered subsets of four offers. See [game mechanics](GAME_MECHANICS.md) for observations versus assumptions.
+The model evaluates a one-hour hypothetical window with current observed offers, separate cooldowns, assumed two-second interaction gap and default throw intervals of 5/10/15 seconds (adjustable 3–60). The three-second throw cooldown and independent collect/throw cooldowns are manual observations, not an official specification. The model uses a seeded Monte Carlo and deterministic projections; timing resets on restart/account change and is included in cache inputs. See [game mechanics](GAME_MECHANICS.md) for evidence and assumptions.
 
-The pinned GPUI renderer uses fixed font and icon sizes. Inline SVG icons, segmented progress and composed SVG trends were visually validated; embedded PNG data URIs did not render. UI updates rebuild the active content tree while retaining navigation.
+The UI rebuilds active content with lightweight tracker snapshots and shared immutable leaderboard data. Navigation retries failed updates; a failed content build detaches the old body and blocks its actions until redraw. SDK insert/remove have no success result. Quick Actions copies literal commands or opens local statistics only; the optional desktop shortcut is off after reload. No automated game commands or outgoing requests are part of main.
 
-## Validation and next work
+## Build and validation
 
-37 host-independent Rust tests passed on Windows in Beta 4 before the latest text-only update. Beta 3's integration checklist was reported passed. Beta 4 Economy rendered actual shop and model results in Phoenix; tab switching was reported instantaneous. RC 1 replaces full tracker clones with an owned presentation snapshot; 38/38 Rust tests, packing and the user integration checklist passed. The 2.0.0 source preserves that behavior and adds a test for shop quotes and display helpers. The 2.0.0 component was built and its Phoenix smoke check was reported successful. All 39 host-independent tests passed on Windows in 0.03 seconds. The release component (121,775 bytes) was built without warnings and published as v2.0.0. Native Rust/Node benchmarks are not QuickJS/WASM runtime measurements; further profiling is optional.
+The canonical build is [wasm/build.ps1](wasm/build.ps1), pinned to Sunbird 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20. It copies and verifies the entire src tree and refuses conflicting reused sources. Native tests compile from src/tests.rs. See [build instructions](wasm/README.md) and [release checklist](wasm/RELEASE_CHECKLIST.md).
 
-Future refactoring should preserve the tested baseline and separate parsing, state, storage, and offline modeling. Never commit personal logs or credentials.
+Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. The current suite has 103 expected tests, not confirmed passes. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
