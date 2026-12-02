@@ -1,11 +1,11 @@
 // @description Local personal Snowball statistics observer with native panel; no command execution
-// @version 1.2.0
+// @version 1.2.1
 // @author Snowball Lab
 // @permissions gateway
 (() => {
   'use strict';
   const bot='1572007031743713323', channel='1575194420809048094';
-  const prefix='[Snowball Observer v1.2.0] ';
+  const prefix='[Snowball Observer v1.2.1] ';
   const names=['Bigger Pockets','Snow Shovel','Aim Training','Warm Mittens'];
   const seen=new Map(), SEEN_LIMIT=20000;
   let checkpointId=null, limitWarned=false;
@@ -480,7 +480,7 @@
   const signed=n=>(n>0?'+':'')+n;
   function bar(n,max,width=12){
     const fill=max>0?Math.round(Math.max(0,Math.min(1,n/max))*width):0;
-    return '█'.repeat(fill)+'░'.repeat(width-fill);
+    return '█'.repeat(fill)+'─'.repeat(width-fill);
   }
   function spark(values){
     const glyphs='▁▂▃▄▅▆▇█', lo=Math.min(...values),hi=Math.max(...values);
@@ -498,7 +498,7 @@
         [1,3,5,10].map(rank=>{const values=history.map(x=>x.scores[rank-1]);return '#'+String(rank).padEnd(2,' ')+' '+spark(values)+'  '+signed(values[values.length-1]-values[0]);}).join('\n')));
       out.push(uiText('Chart notes','Each row uses its own vertical scale. Equal spacing = one snapshot, not equal elapsed time. Position totals, not individual players.'));
     }
-    out.push(uiText('Last snapshot (UTC)',last.at+(prev?'\nLatest interval: '+Math.max(0,(Date.parse(last.at)-Date.parse(prev.at))/1000).toFixed(1)+'s':'')));
+    out.push(uiText('Last snapshot (UTC)',last.at.replace('T',' ').replace(/\.\d+Z$/,'Z')+(prev?' · interval '+Math.max(0,(Date.parse(last.at)-Date.parse(prev.at))/1000).toFixed(1)+'s':'')));
     if(boardPersonal&&boardPersonal.id===last.id)out.push(uiText('Your rank','#'+boardPersonal.rank+'  ·  '+boardPersonal.hits+' hits'));
     if(boardDiagnostic)out.push(uiText('Format warning','Latest response was not recognized; previous valid history retained.'));
     out.push(uiText('Storage',boardStorageFailed?'Write failed; current history is session-only.':storageAvailable?'Saved locally.':'Session only.'));
@@ -506,18 +506,18 @@
   }
   function overviewSections(){
     const s=state||saved?.state;
-    const out=[uiText('Status',state?(stale?'STALE · last valid numbers':'OBSERVED · current session'):(s?'HISTORICAL · account not verified':'NO SNAPSHOT'))];
-    if(!s){out.push(uiText('Getting started','Run /stats manually to obtain a personal snapshot.'));return out;}
+    const status=state?(stale?'STALE · last valid numbers':'OBSERVED · current session'):(s?'HISTORICAL · account not verified':'NO SNAPSHOT');
+    if(!s)return [uiText('Status',status+'\nRun /stats manually to obtain a personal snapshot.')];
     const total=s.hits+s.misses, accuracy=total?s.hits/total*100:0;
-    out.push(uiCode('Wallet & inventory',
-      'COINS       '+fmt(s.coins)+'\nSNOWBALLS   '+bar(s.snowballs,s.capacity)+'  '+s.snowballs+'/'+s.capacity));
-    out.push(uiCode('Accuracy',
-      'Observed    '+bar(accuracy,100)+'  '+accuracy.toFixed(1)+'%\nListed      '+bar(s.chance,100)+'  '+s.chance+'%\n\nHits '+s.hits+'    Misses '+s.misses));
+    const out=[uiText(undefined,status+(state?'':'\nSaved (UTC): '+saved.savedAt.replace('T',' ').replace(/\.\d+Z$/,'Z')))];
+    out.push(uiCode('Player overview',
+      'COINS       '+fmt(s.coins)+'     HITS '+s.hits+' / MISSES '+s.misses+'\n'+
+      'SNOWBALLS   '+bar(s.snowballs,s.capacity)+'  '+s.snowballs+'/'+s.capacity+'\n'+
+      'ACCURACY    '+bar(accuracy,100)+'  '+accuracy.toFixed(1)+'%  (listed '+s.chance+'%)'));
     out.push(uiCode('Upgrades',names.map(n=>{const u=s.upgrades[n];return n.padEnd(15,' ')+' '+bar(u.level,u.max,10)+' '+u.level+'/'+u.max;}).join('\n')));
-    out.push(uiText('Activity','Collected: '+s.collected+'  ·  Times hit (last stats): '+s.timesHit+'\nListed collect cooldown: '+s.cooldown+'s'));
     const last=boardHistory[boardHistory.length-1];
-    if(last)out.push(uiText('Leaderboard snapshot','#1 '+last.scores[0]+' hits   ·   #10 '+last.scores[9]+' hits\n'+boardHistory.length+' recorded snapshots'));
-    if(!state)out.push(uiText('Historical data',saved.savedAt));
+    out.push(uiText('Activity & leaderboard','Collected '+s.collected+' · Times hit (last stats) '+s.timesHit+' · Collect cooldown '+s.cooldown+'s'+
+      (last?'\nLeader: '+last.scores[0]+' hits · Top 10: '+last.scores[9]+' hits · '+boardHistory.length+' snapshots':'')));
     return out;
   }
   function sessionSections(){
@@ -539,7 +539,7 @@
       uiCode('Offline multi-step comparison',offlineMultiText(state,shop).slice(2).join('\n')||'No validated model.')];
   }
   function diagnosticsSections(){
-    return [uiText('Observer','Version 1.2.0 · read-only gateway\n'+(state?(stale?'STALE':'OBSERVED'):'Waiting for fresh stats')),
+    return [uiText('Observer','Version 1.2.1 · read-only gateway\n'+(state?(stale?'STALE':'OBSERVED'):'Waiting for fresh stats')),
       uiText('Deduplication',seen.size+'/'+SEEN_LIMIT+' entries\n'+(staleReason||'No current stale reason')),
       uiText('Reconciliation',lastReconciliation),
       uiText('Storage',storageFailed?'Personal storage error':storageAvailable?'Local storage available':'Session only'),
@@ -548,11 +548,10 @@
   }
   function sectionsFor(screen){
     const body=screen==='leaderboard'?boardSections():screen==='session'?sessionSections():screen==='economy'?economySections():screen==='diagnostics'?diagnosticsSections():overviewSections();
-    const nav=uiButtons('Navigate',screens.filter(x=>x!==screen).map(x=>({label:screenNames[x],onPress:()=>openScreen(x)})));
-    const actions=[{label:'Refresh view',onPress:()=>openScreen(screen)}];
-    if(screen==='leaderboard')actions.push({label:boardEnabled?'Pause capture':'Resume capture',onPress:()=>{boardEnabled=!boardEnabled;log('leaderboard_capture',{enabled:boardEnabled});openScreen('leaderboard');}});
-    actions.push({label:'Close',onPress:()=>closeNativePage()});
-    return [nav,...body,uiButtons('Actions',actions)];
+    const buttons=screens.filter(x=>x!==screen).map(x=>({label:screenNames[x],onPress:()=>openScreen(x)}));
+    buttons.push({label:'Refresh',onPress:()=>openScreen(screen)});
+    if(screen==='leaderboard')buttons.push({label:boardEnabled?'Pause capture':'Resume capture',onPress:()=>{boardEnabled=!boardEnabled;log('leaderboard_capture',{enabled:boardEnabled});openScreen('leaderboard');}});
+    return [uiButtons(undefined,buttons),...body];
   }
   function closeNativePage(){
     const previous=nativePage;nativePage=null;pageGeneration++;
