@@ -1,57 +1,101 @@
 # Architecture
 
-The single-file Sunbird JavaScript bundle observes incoming local events, filters to the game channel and personal interactions, parses snapshots and incremental results, stores historical statistics locally, and renders a native page or sheet. Unknown or inconsistent data requires a fresh stats snapshot. Offline projections are hypothetical, not live forecasts.
+## Scope and versions
 
-The current Rust/WASM development implementation lives in [wasm](wasm), based on stable v2.0.0. Earlier experiments preserve development checkpoints.
+The latest published release is listed on GitHub Releases. The 2.1.0 implementation is under [wasm](wasm); dev.47 passed 166 native tests, pinned packaging, native benchmark and sampled live upgrade/restart checks. Dev.48 ran on updated Sunbird; final corrected 2.1.0 build passed, user confirms it works and supplied binary hash matches. Historical JavaScript, experiments and benchmarks are separate references, not current WASM build inputs. The observer uses only the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
-  |-- account-scoped response validation --> Tracker --> personal archive
-  |-- public leaderboard validation ------> Board ----> leaderboard archive
-  |-- validated shop quote + fresh stats --> Economy --> local model cache
-  +---------------------------------------------------> Native UI on Refresh
+  |-- account / channel / author / interaction validation
+  |     |-- MESSAGE_UPDATE completeness gate
+  |     |-- self stats, collect, throw, purchase --> Tracker
+  |     |      |-- personal segment archive
+  |     |      +-- accepted event journal + cumulative totals
+  |     |-- public leaderboard --> Board --> position history
+  |     |      +-- own verified footer --> rank history
+  |     +-- validated shop quote --> catalog / offline model
+  +-- native UI reads local snapshots on explicit redraw
 ```
 
-## Rust modules
+## Current Rust modules
 
 | Module | Responsibility |
 | --- | --- |
-| src/lib.rs | Sunbird integration, gateway routing, current-account lookup, storage adapters, native UI and model cache |
-| src/core.rs | Stats, collect and throw parsing, bounded deduplication (4,096 entries), reconciliation, observation segments |
-| src/archive.rs | Account-scoped snapshots, up to 32 segments, schema v1, checksummed numeric encoding |
-| src/board.rs | Public top-10 position totals, up to 256 snapshots, validation, UTC formatting and graph geometry |
-| src/economy.rs | Shop parsing, quote validation, deterministic one-step projection and seeded Monte Carlo |
-| src/tests.rs | Host-independent test entry point |
-
-The WASM observer and JS request the gateway grant. The prototype UI stages use no grants. Refresh redraws local data.
+| src/lib.rs | Sunbird integration, routing, account lifecycle, storage adapters, native UI and model cache |
+| src/core.rs | Host-independent parsing, reconciliation, deduplication (4,096 entries), active segment counters |
+| src/archive.rs | Account-scoped historical snapshots, 256 segments |
+| src/board.rs | Three public top-ten categories, up to 2,048 snapshots per category, parsing and elapsed-time graphs |
+| src/economy.rs | Shop validation and offline projections |
+| src/history.rs | Observed upgrade catalog (40 quotes), personal rank history (128 per category) |
+| src/journal.rs | 1024 retained accepted events, cumulative counters, retained graphs and JSON/CSV export |
+| src/storage_codec.rs | Shared numeric encoding and checksum |
+| src/ui_state.rs | Host-independent UI recovery and navigation state |
+| src/tests.rs | Native test entry point |
 
 ## Data lifecycle
 
-- Self stats establishes an observed state. Incoming collect and throw responses must reconcile with inventory and rewards; unknown or inconsistent responses mark state stale.
-- A fresh stats snapshot reconciles the tracker. Historical archives are not resumed as live sessions. The current account is obtained from the SDK; slash options may be absent from response metadata, so use stats without a target.
-- Accepted updates save the latest observation segment. Invalid stored records block writes. Checksums detect accidental corruption, not intentional modification.
-- Leaderboard stores position totals, not player IDs or individual trajectories. Personal rank comes from the current account's own leaderboard response and is session-only. History graphs use equal snapshot spacing rather than elapsed-time spacing.
-- Shop quotes are session-only. New purchases require fresh stats and a matching shop quote. Model inputs use the latest accepted balance and inventory; cache entries are keyed by inputs.
+- Self stats establishes live state only with independently verified subject evidence. Self-stats subject verification succeeded in dev.23 on the tested host; foreign/ambiguous live cases remain pending. Historical snapshots never resume live state. Overview separates account accuracy from segment accuracy and last accepted state receipt from last verified stats receipt; age is descriptive, not proof of freshness.
+- Accepted collect, throw and purchase responses must reconcile with observed inventory, rewards and/or matching shop quotes. Duplicate or malformed responses are not counted as new actions. Partial edits to known personal responses can mark the tracker stale. A fresh matching stats snapshot preserves the active segment; mismatch or recovery starts a new one.
+- The active segment tracks opening balance, gross earned coins, spending, net flow, collects and purchases. The observation span is measured between first and last accepted state receipt, including idle time, and freezes on stale; a backwards receipt clock step invalidates elapsed duration until a new segment. Retained listed-chance groups have separate marginal 95% Wilson intervals conditional on independent common-probability outcomes; no pooled common-probability interval for mixed segments. Intervals describe available observations, not proof of fairness. The archive retains gross throw earnings, not a full expense history. Cumulative journal analytics count accepted journal observations, not the entire lifetime account.
+- At account load the newer valid archive/journal tail supplies the saved-message boundary. Separate host writes are not transactional; unsaved observations and gaps cannot be reconstructed.
+- Leaderboards store position scores, not identities or individual player trajectories. Player IDs are transient evidence for uniqueness and top-ten membership. Own footer rank requires caller agreement and score/membership checks. Existing saved ranks are not retroactively certified. A routed recognized bot response with malformed leaderboard rows invalidates exact personal rank evidence; accepted public snapshots remain historical. Incomplete edits that never reach the board parser remain a limitation. Scores displays a historical own-rank fallback with receipt time; only a live own response matching the latest public snapshot receives the current-table label. Windows end at the last received snapshot and use real elapsed receipt times; sparse baselines may exceed the requested interval.
+- Shop quotes are live only; observed offer history is saved separately. Catalog displays validated offer receipt UTC and effect units, not inferred prices. A verified purchase invalidates the used quote. Unknown or inconsistent data requires new stats and shop evidence.
 
-## Storage and upgrade compatibility
+## WASM storage (2.1.0 source)
 
-| Implementation | Key | Scope |
-| --- | --- | --- |
-| JS | last-personal-snapshot-v1 | Historical personal snapshot |
-| JS | leaderboard-aggregate-v1 | Public history |
-| WASM | snowball-archive-v1-{account} | Personal archive |
-| WASM | snowball-board-v1 | Public history |
+| Key | Scope / limit |
+| --- | --- |
+| snowball-archive-v1-{account} | Personal archive, 256 segments |
+| snowball-journal-v3-{account} | Journal schema 4 (reads 3), 1024 rows + cumulative counters |
+| snowball-board-hits-v2 | Public Hits, 2,048 snapshots |
+| snowball-board-coins-v2 | Public Coins, 2,048 snapshots |
+| snowball-board-pelted-v2 | Public Pelted, 2,048 snapshots |
+| snowball-observations-v1-{account} | Personal catalog + Hits rank history |
+| snowball-rank-coins-v1-{account} | Personal Coins rank history |
+| snowball-rank-pelted-v1-{account} | Personal Pelted rank history |
 
-Beta 2, 3, 4 and RC 1 shared the package and directory identity snowball-lab-beta2. Version 2.0.0 uses the separate stable identity snowball-lab. Archive schemas and keys are unchanged, but the host storage namespace changes; history from beta/RC or JS is not migrated. Earlier storage is not deleted by the new plugin. Sunbird writes are queued by the host; success is not a guarantee of disk durability after an abrupt exit.
+Hits may read the legacy snowball-board-v1 key if its category key is missing. Journal v4 reads current v3 in place and never imports legacy v1/v2 keys. Dev.43 cannot read v4 or archives above its old limit; downgrade requires a compatible backup, with loss of newer observations if restored. Temporary account-scoped deletion in dev.18–23 was verified against the active installation's disk storage and removed in dev.24 (see [release checklist](wasm/RELEASE_CHECKLIST.md)). Older journal keys, if present in another installation, are ignored rather than migrated or deleted by dev.24. Other storage is unchanged. The stable plugin identity is snowball-lab; beta/RC and JavaScript use separate namespaces. Invalid decoded records block writes. Checksums detect accidental corruption, not deliberate tampering. Host storage get cannot distinguish absence from a read failure; set/delete queue writes and cannot confirm disk durability.
 
 ## Model and rendering
 
-The model evaluates a one-hour hypothetical activity window using only the currently observed offers. It uses separate cooldowns and an assumed two-second interaction gap. Default hypothetical throw intervals are 5, 10 and 15 seconds. In 2.1.0-dev.1 both tables consume the same timing configuration, each interval adjustable within 3–60 seconds; the cache key includes the configuration. The three-second cooldown and separation of collect/throw are user-reported manual observations, not an official specification. Timing settings are session-local and reset on account change or restart. Multi-step screening uses 16 runs per candidate and 64 held-out runs for the selected candidate, up to 65 ordered subsets of four offers. See [game mechanics](GAME_MECHANICS.md) for observations versus assumptions.
+The model evaluates a one-hour hypothetical window with current observed offers, separate cooldowns, assumed two-second interaction gap and default throw intervals of 5/10/15 seconds (adjustable 3–60). The three-second throw cooldown and independent collect/throw cooldowns are manual observations, not an official specification. The model uses a seeded Monte Carlo and deterministic projections; timing resets on restart/account change. The bounded cache holds a single complete validated model input and three scenario results, reusing unchanged scenarios by equality; changed game input misses the cache. SVG clipping skips strictly disjoint integer bounds before running the same clipper. The plugin queues accepted changes immediately; the host may coalesce writes. Retention is bounded as described above. See [game mechanics](GAME_MECHANICS.md) for evidence and assumptions.
 
-The pinned GPUI renderer uses fixed font and icon sizes. Inline SVG icons, segmented progress and composed SVG trends were visually validated; embedded PNG data URIs did not render. UI updates rebuild the active content tree while retaining navigation.
+The UI rebuilds active content with lightweight tracker snapshots and shared immutable leaderboard data. Top-level navigation sits outside a bounded 520px scroll body; the host may still scroll the outer modal on short windows. Trends defaults to Wide SVG (18×2 fixed-size tiles), while Balance history defaults to Text (Braille). Compact SVG uses 12×1 tiles. Each view retains independent in-memory Wide/Compact/Text choices; both render elapsed-time coordinates and balance gaps, subject to text quantization. The host has a shared non-evicting 1024-unique-SVG registry; use Text if SVG becomes incomplete. No registry occupancy query or clear is available through the plugin API. Journal, personal rank history and saved segments are paginated newest-first (10 rows per page); page indices are local, clamped to current retained lengths and reset on account change. Main screen, subviews, chart size and page indices survive closing/reopening within the same account session; Quick Actions Open statistics explicitly opens Overview. Account changes reset selection. Body actions check the rendered account and its in-memory epoch, including observed A→B→A transitions before redraw. Quick Actions checks account and Composer epochs across its awaited dialog. The SDK exposes a tag rather than a unique event origin: same-tag queued presses after a successful redraw cannot always be attributed to an old node, and unobserved account changes cannot be detected. Rank page resets on category change. Refresh can shift newest-relative rows. Exports remain full-retained. Navigation retries failed updates; a failed content build detaches the old body and blocks its actions until redraw. SDK insert/remove have no success result. Copy diagnostics is explicit, clipboard-only, and emits fixed aggregate fields and allowlisted storage labels (unrecognized host versions are omitted); no raw responses, IDs, gameplay values, paths or arbitrary errors. Quick Actions copies literal commands or opens local statistics only. Installation-wide UI preferences use a separate checksummed snowball-ui-preferences-v1 record (Composer desired visibility, Ctrl+Alt+7/8/9 preset and language, no account IDs; schema 2 reads legacy schema 1 without writing until explicit change). Invalid preferences are preserved until explicit reset; missing data is ambiguous and defaults are only written after an explicit change. The optional desktop shortcut is off after reload; change preset while off. Host does not guarantee exclusive key registration. Reset affects only preferences and restores English. locale.rs translates presentation only, including dynamic formatting and event labels; unknown canonical status strings fall back to English, while parser, exports, log strings and storage keys remain unchanged. Russian Overview and sampled host layout are verified; complete language and rare-state coverage is not claimed. No automated game commands or outgoing requests are part of main.
 
-## Validation and next work
+## Build and validation
 
-37 host-independent Rust tests passed on Windows in Beta 4 before the latest text-only update. Beta 3's integration checklist was reported passed. Beta 4 Economy rendered actual shop and model results in Phoenix; tab switching was reported instantaneous. RC 1 replaces full tracker clones with an owned presentation snapshot; 38/38 Rust tests, packing and the user integration checklist passed. The 2.0.0 source preserves that behavior and adds a test for shop quotes and display helpers. The 2.0.0 component was built and its Phoenix smoke check was reported successful. All 39 host-independent tests passed on Windows in 0.03 seconds. The release component (121,775 bytes) was built without warnings and published as v2.0.0. Native Rust/Node benchmarks are not QuickJS/WASM runtime measurements; further profiling is optional.
+The canonical build is [wasm/build.ps1](wasm/build.ps1), pinned to Sunbird 3c0869fec4353e1dd46355c78f9b515c9eb0ffda and Rust nightly-2026-11-20. It copies and verifies the entire src tree and refuses conflicting reused sources. Native tests compile from src/tests.rs. See [build instructions](wasm/README.md) and [release checklist](wasm/RELEASE_CHECKLIST.md).
 
-Future refactoring should preserve the tested baseline and separate parsing, state, storage, and offline modeling. Never commit personal logs or credentials.
+Stable v2.0.0 was reported to pass 39 native tests, packing and Phoenix smoke checks on Windows. Dev.23 passed 103/103 native tests in 0.07 s and packed a 186,707-byte component without warnings in the supplied build log. Dev.33 passed 138/138 native tests in 0.25 s and packed a 251,028-byte component, SHA-256 827beb3d81dff5391245c729c7d8c9929f73028ae7c05fd24727a3304bca592d. Dev.41 passed 153/153 native tests in 0.25 s; pinned SDK build verified 12 source files plus Cargo.toml, but WASM compilation failed with E0308 (Diagnostics returned Result<(), String> from content()). Dev.42 passed 153/153 native tests in 0.24 s and packed a 281034-byte WASM component without warnings per supplied build log. All principal screens were reviewed visually. Dev.43 was visually checked; its exact test log was not supplied. Dev.47 passed 166 native tests and clean packing, native benchmark and normal restart; dev.48 host screenshots show zero UI errors. Final 2.1.0 build passed after chart-handler correction and user confirms it works; exact artifact digest verified. Native benchmarks do not measure WASM/Phoenix performance. See [changelog](CHANGELOG.md) for historical milestones. Never commit credentials, personal logs or generated binaries.
+
+## UI Polish 2.0 (dev.35 onward)
+
+Actual dev.33 screenshots motivated a second visual pass, separate from the dev.34 animation probe. Overview uses two figure columns and two indicator columns: each indicator owns its label, number, bar and context. Accuracy uses fractional fill (tenths of a percentage point; no bar for no throws). A single accepted-snapshot age replaces duplicated technical lines; detailed accepted receipt and verified stats timestamps remain in Diagnostics, including age caveat. Stale and historical warnings remain explicit. No data, exports, grants, or game rules changed. Chart, Session, Economy, Diagnostics and localization polish remain planned; no claim that new layout was tested.
+
+### Chart rendering (dev.36)
+
+Pinned Sunbird desktop draws SVG icons at 20px; its process-global SVG registry has a 1024-unique-content cap with no eviction in the inspected implementation (runtime-desktop/src/icons.rs). Additional tiled width would increase node and distinct-asset pressure. The existing renderer keeps 12×1/18×2 tiles, thicker strokes, larger endpoint markers for balance runs and explicit scales/segment count. No bridging of gaps. A manually enabled Diagnostics local PNG probe requests a 640×160 Image using a constant synthetic data URI; the runtime permission gate accepts non-HTTP schemes but desktop GPUI loading of data URIs is not verified. Node acceptance is not render success. No actual account data enters the URI. Existing charts remain independent; do not adopt Image for real charts until host capability is confirmed. See wasm/CHART_RENDERING.md.
+
+### Dev.37 follow-up
+
+Dev.36 screenshots confirmed the local PNG node was accepted but invisible; remove its fixture and controls. Wide Trends uses two columns, Compact one; number of SVG tiles per plot unchanged. Optional text charts use a bounded Braille raster (at most 72×12 characters, one code-text component per graph), in-memory account-session toggle; no external image, SVG registration, timer or storage key. Font alignment and legibility unverified; short gaps can merge at low raster resolution. SVG remains default. Overview groups metrics in one grid, uses compact metric/upgrade stacks, adds account heading and account totals, removes ordinary storage footer, and displays current effects only from stats or a matching shop (shovel). Shared progress geometry uses 21 fill states (up to 5% of a cell approximation; exact numeric values unchanged). No game schemas, grants or mechanics changed.
+
+### Dev.38 chart scopes and reading order
+
+Balance graph supports All, 15m, 1h and active tracker segment. All scopes restrict to latest nondecreasing receipt range; time windows end at latest retained receipt, include exact cutoff, no invented baseline. Current requires exact tracker segment, not last saved segment; distinguish no rows and insufficient distinct receipt times. Only graph filtered; totals, export, storage unaffected. Both SVG and text use identical plot data. Text resolution adjusted within bounds; sixth scope cell keeps odd Wide Trends plot in its own column. Methodology toggles are in-memory per account session, with essential caveats visible; personal rank precedes Scores and active Review precedes archive even when stale/empty. Native and host checks pending.
+
+### Dev.39 Economy presentation
+
+All five Economy sections use compact presentation. Shop effect transitions and observed quote affordability are distinct; catalog uses one unit per transition and numeric prices under a unit header. Timing buttons are disabled at model bounds; no change to timing policy. Comparison preserves original project calls and formulas, separates baseline from deltas, and highlights maximum strictly positive displayed delta (ties at 0.1 precision) per scenario/metric, not an optimal strategy. Simulation retains the same cached results and held-out selection; negative/zero deltas receive appropriate color. Optional methodology per account session. No model or storage changes; build and host checks pending.
+
+### Dev.40 diagnostics and preferences presentation
+
+Diagnostics has three in-memory subsections: Status, Storage, Settings. Account changes reset to Status. Storage shows all eight records using the existing export status classification, distinguishes unavailable counts from zero, and keeps queued writes explicitly unconfirmed. Status groups parser, owner and update counters; full receipt times remain available. Settings groups language, Composer, shortcut and preference reset. Preference callbacks require current Settings body, export is available on Status/Storage only; account/epoch guards unchanged. No preference schema, storage keys, shortcut registration policy or diagnostics v1 format changes. Build and live validation pending.
+
+### Dev.41 cross-screen audit
+
+Remove duplicate version banner from every screen and use small gaps in wrapping control rows. Keep chart scope and balance-vs-lifetime caveats visible with methodology collapsed; move leaderboard details switch near its metadata. Empty/missing historical records are differentiated; journal export buttons disabled when no retained entries. Storage count availability derives from read status, not merely placeholder object existence; header explicitly describes in-memory counts. Correct Russian Pelted terminology. Native test enumerates audited literal/dynamic UI labels, not a complete localization proof. No storage format, model, parser or grants changes. Host narrow-window/scroll and rare-state checks still required.
+
+### Dev.43 screenshot follow-up
+
+Secondary navigation is created as a sibling before the scroll host using Node.insert(child,before), and replaced alongside each body; failed body construction removes obsolete secondary actions. This does not guarantee sticky controls in a short outer modal. Same account/epoch guards remain. Journal totals merge only when cumulative and retained event counts match; empty current review stays compact, archive unchanged. Four-column metric layouts, fractional rank bars, precise window durations, per-event colors and within-page segment separators, single catalog table, model baseline ending balance delta, and separate catalog/rank storage counts. No model or storage/export changes. Remaining: verify layout and clipping; archive activity filter, richer distribution charts, and full localization/diagnostic details polish deferred until actual host review. No animation merge.

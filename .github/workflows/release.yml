@@ -1,0 +1,77 @@
+name: Release draft
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate stable tag and release notes
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          python3 - <<'PY'
+          import os, pathlib, re, tomllib
+          version = os.environ["TAG"][1:]
+          cargo = tomllib.loads(pathlib.Path("wasm/Cargo.toml").read_text())
+          assert cargo["package"]["name"] == "snowball-lab"
+          assert cargo["package"]["version"] == version, "Cargo version differs from tag"
+          title = pathlib.Path("wasm/RELEASE_NOTES.md").read_text(encoding="utf-8").splitlines()[0]
+          assert re.search(r"Snowball Lab " + re.escape(version) + r"(?:\s|$)", title), "Release notes version differs from tag"
+          PY
+
+  build:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snowball-wasm
+          path: release-assets
+      - name: Verify checksum and create draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          (
+            cd release-assets
+            tr -d '\r' < SHA256SUMS.txt > SHA256SUMS.check
+            grep -Ex '[0-9a-f]{64}  snowball-lab\.wasm' SHA256SUMS.check
+            test "$(wc -l < SHA256SUMS.check)" -eq 1
+            sha256sum --strict -c SHA256SUMS.check
+          )
+          title="$(head -n 1 wasm/RELEASE_NOTES.md | sed 's/^# *//;s/\r$//')"
+          gh release create "$TAG" release-assets/snowball-lab.wasm release-assets/SHA256SUMS.txt \
+            --repo "$REPO" --verify-tag --draft --title "$title" --notes-file wasm/RELEASE_NOTES.md
+          echo "Draft created. Install and smoke-test its WASM before publishing." >> "$GITHUB_STEP_SUMMARY"

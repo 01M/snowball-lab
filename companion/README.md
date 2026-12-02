@@ -84,7 +84,7 @@ cargo run --manifest-path .\companion\Cargo.toml -- --bridge
 ```
 
 Paste the generated key into the Snowball Lab plugin's Companion bridge key
-setting (not a Discord token). In the Automation tab press Send Tracker snapshot.
+setting (not a Discord token). In Diagnostics > Status press Send Tracker snapshot (Russian: Диагностика > Статус > Передать снимок Tracker).
 Receiver binds only 127.0.0.1:48761, accepts one authenticated snapshot, then
 exits; timeout 120 seconds. No UI input in this mode, no command endpoints,
 no persistent storage. Clear the clipboard and key after testing. Do not share

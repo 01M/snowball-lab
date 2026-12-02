@@ -2,14 +2,16 @@
 
 # ❄️ Snowball Lab
 
-**A little companion for the Snowsgiving snowball game.**
+**More history. Deeper insights. A better way to play.**
 
-Track your snowballs, see how you're doing, and keep a history of your games — right inside Discord Phoenix.
+Your snowball stats, leaderboard trends and upgrade strategies — right inside Discord Phoenix.
 
-[**Download Snowball Lab**](https://github.com/01M/snowball-lab/releases/download/v2.0.0/snowball-lab.wasm) · [Releases](https://github.com/01M/snowball-lab/releases) · [Report an issue](https://github.com/01M/snowball-lab/issues)
+[**Install via URL**](#option-1-install-via-url-recommended) · [Download WASM](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) · [What's new](https://github.com/01M/snowball-lab/releases/latest) · [Report an issue](https://github.com/01M/snowball-lab/issues)
 
-![Release](https://img.shields.io/badge/release-v2.0.0-6baed6)
+![Release](https://img.shields.io/github/v/release/01M/snowball-lab?color=6baed6)
+[![CI](https://github.com/01M/snowball-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/01M/snowball-lab/actions/workflows/ci.yml)
 ![Built with Rust](https://img.shields.io/badge/Rust-WebAssembly-30363d?logo=rust)
+![Languages](https://img.shields.io/badge/languages-EN%20%2F%20RU-6baed6)
 
 </div>
 
@@ -17,53 +19,94 @@ Track your snowballs, see how you're doing, and keep a history of your games —
 
 ## What is Snowball Lab?
 
-Snowball Lab is a [Sunbird](https://github.com/sunbird-tools/sunbird) plugin for Discord Phoenix, built for the 2026 Snowsgiving Snowball Bot. Instead of scrolling back through bot messages to see your progress, you can open a dedicated panel with your stats, leaderboard history and upgrade information in one place.
+Snowball Lab is a [Sunbird](https://github.com/sunbird-tools/sunbird) plugin for Discord Phoenix, built for the 2026 Snowsgiving snowball game.
 
-It's written in Rust, runs as a small WebAssembly plugin and uses Phoenix's native interface.
+Instead of scrolling through bot messages to see how you're doing, open a native panel to follow your progress, explore historical statistics and decide which upgrade to save up for next.
 
-## What's inside
+Whether you're casually collecting snowballs or chasing the leaderboard, Snowball Lab makes your progress easier to understand.
 
-| Screen | What you can see |
+## ✨ What's inside
+
+| Screen | Explore |
 | :--- | :--- |
-| 🎯 **Overview** | Snowball inventory, coins, hits, accuracy and current upgrades. |
-| 🏆 **Leaderboard** | The top ten, your current position and charts of previous leaderboard snapshots. |
-| 📊 **Session** | Hits, misses, coins earned, accuracy and a history of saved sessions. |
-| 🛒 **Economy** | Current upgrade prices and effects, with offline what-if comparisons. |
-| 🔍 **Diagnostics** | Data freshness, connection and parser status, and saved history. |
+| 🎯 **Overview** | Inventory, coins, hits, accuracy, upgrade levels and their current effects. |
+| 🏆 **Leaderboard** | Hits, Coins and Pelted rankings, historical trends, time windows and personal rank history. |
+| 📊 **Session** | Saved segments, an event journal, balance charts, earnings, spending and accuracy analysis. |
+| 🛒 **Economy** | Current shop offers, upgrade comparisons, offline simulations, timing controls and a saved price catalog. |
+| 🔍 **Diagnostics** | Observation freshness, storage usage, redacted diagnostic export and plugin settings. |
 
-Your history is stored locally, so you can look back at previous sessions even after restarting the client. The economy estimates are hypothetical, not guaranteed game outcomes.
+**Keep your progress.** Save up to 1,024 journal events, 256 session segments and 2,048 leaderboard snapshots per category. Cumulative journal statistics remain available as older entries are evicted. Export your retained events as JSON or CSV.
 
-## Get started
+**Make informed decisions.** Compare upgrade effects and estimated outcomes using your observed shop prices and configurable playstyle assumptions.
+
+**Make it yours.** Switch between English and Russian, choose independent chart modes, or enable optional Composer Quick Actions and a keyboard shortcut to open your stats.
+
+## 📥 Get started
 
 **You'll need Discord Phoenix with Sunbird installed.**
 
-1. Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/download/v2.0.0/snowball-lab.wasm) from the latest stable release.
-2. Open Sunbird's plugin manager and install the local WASM file.
-3. In the Snowball Bot channel, run `/stats` for yourself.
-4. Open **Snowball Lab** from the channel header.
+### Option 1: Install via URL (recommended)
 
-Run `/upgrade` to populate the shop and `/leaderboard` to capture a leaderboard snapshot. Press **Refresh** in the panel whenever you want to see the latest observations.
+Open Sunbird's plugin manager, choose **+ URL** and paste:
 
-That's it. No Rust toolchain or separate application needed.
+```text
+https://raw.githubusercontent.com/01M/snowball-lab/distribution/snowball-lab.wasm
+```
 
-> If you're upgrading from an old beta or the JavaScript version, disable the old plugin first. Their existing history is separate from the stable WASM release.
+This link serves the stable WASM from the distribution branch. To update, install again using the same link after a new stable build is distributed.
 
-## Under the hood
+### Option 2: Download and install manually
 
-Snowball Lab is an independent community project, not an official Discord or Snowsgiving application. The current stable release is **2.0.0**. It has been tested on Windows with Phoenix.
+Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) and install it through Sunbird's local plugin installer. Release assets and their checksums remain available on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
 
-Curious about how it works, or want to build it yourself?
+### Start playing
 
+1. In the Snowball Bot channel, run `/stats` for yourself.
+2. Open **Snowball Lab** from the channel header.
+
+| Command | What it provides |
+| :--- | :--- |
+| `/stats` | Your verified game state |
+| `/upgrade` | Current shop offers |
+| `/leaderboard` | A leaderboard observation |
+
+Play normally and Snowball Lab records the supported responses it observes. **Refresh** redraws the latest local information; it does not send game commands.
+
+No Rust toolchain, separate application or external service is required.
+
+> **Updating from a previous version?**
+>
+> Close Phoenix normally and back up your existing plugin storage before installing the update in place. Do not delete your history. Older versions may not be able to read newer storage formats. If you're switching from the JavaScript version or an old beta, disable the old plugin first; its separate history is not imported.
+
+## 🔒 Local by design
+
+Snowball Lab is written in Rust, runs as a WebAssembly plugin and uses Phoenix's native interface. It observes incoming game messages and stores history locally. It does not automate gameplay or send commands on your behalf.
+
+The optional Quick Actions menu copies literal commands or opens the statistics panel. Journal exports omit account and message IDs, but still contain personal gameplay statistics.
+
+Statistics reflect observed responses, not necessarily your complete account history. Economy simulations are estimates, not guaranteed game outcomes. Leaderboard trends track positions rather than individual players.
+
+If SVG charts become incomplete during a long session, switch to Text mode or restart Phoenix. Snowball Lab has primarily been tested on Windows.
+
+## 🛠️ Under the hood
+
+Want to explore the source, build the plugin yourself or understand how its numbers are calculated?
+
+- [Latest release notes](https://github.com/01M/snowball-lab/releases/latest)
 - [Build from source](wasm/README.md)
 - [Game mechanics and observations](GAME_MECHANICS.md)
 - [Architecture](ARCHITECTURE.md)
-- [Changelog](CHANGELOG.md)
+- [Full development changelog](CHANGELOG.md)
 
-The original [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available if you prefer it.
+The original [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available as a separate legacy implementation.
+
+Snowball Lab is an independent community project, not an official Discord or Snowsgiving application.
 
 ---
 
 <div align="center">
+
+**Make every snowball count.**
 
 Made for Snowsgiving 2026. ☃️
 

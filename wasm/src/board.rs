@@ -178,35 +178,73 @@ pub fn trend_range(rows:&[Snapshot],ranks:&[usize])->(i64,i64){
     if lo==hi{hi=1;}
     (lo,hi)
 }
-pub const TREND_TILES:u32=12;
-/// Twelve 24-unit tiles, real time along X. Pixel-level thinning bounds SVG size.
-pub fn trend_coords(rows:&[Snapshot],rank:usize,lo:i64,hi:i64)->Vec<(u32,u32)>{
+/// Sunbird's desktop SVG icons are fixed at 20px. Each tile has a 24-unit
+/// local viewbox; the wide layout uses two tile rows without changing scales.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum PlotSize{Compact,Wide}
+impl PlotSize{
+    pub fn columns(self)->u32{match self{Self::Compact=>12,Self::Wide=>18}}
+    pub fn rows(self)->u32{match self{Self::Compact=>1,Self::Wide=>2}}
+    pub fn width(self)->u32{self.columns()*24}
+    pub fn height(self)->u32{self.rows()*24}
+    #[cfg(test)]
+    pub fn toggled(self)->Self{match self{Self::Compact=>Self::Wide,Self::Wide=>Self::Compact}}
+    pub fn y(self,value:u64,span:u64)->u32{
+        if span==0{return self.height()/2;}
+        let usable=self.height()-6;
+        self.height()-3-((u128::from(value.min(span))*u128::from(usable)+u128::from(span/2))/u128::from(span)) as u32
+    }
+}
+/// Real elapsed time along X. Pixel-level thinning bounds SVG size.
+pub fn trend_coords(rows:&[Snapshot],rank:usize,lo:i64,hi:i64,size:PlotSize)->Vec<(u32,u32)>{
     let (Some(first),Some(last))=(rows.first(),rows.last()) else{return vec![];};
     let duration=last.time.saturating_sub(first.time);
     if duration==0{return vec![];}
-    let span=(hi-lo).max(1);
+    let span=(hi-lo).max(1) as u64;
     let mut points:Vec<(u32,u32)>=Vec::new();
     for r in rows{
-        let x=((u128::from(r.time.saturating_sub(first.time))*u128::from(TREND_TILES*24))/u128::from(duration)).min(u128::from(TREND_TILES*24)) as u32;
+        let x=((u128::from(r.time.saturating_sub(first.time))*u128::from(size.width()))/u128::from(duration)).min(u128::from(size.width())) as u32;
         let d=(i64::from(r.scores[rank])-i64::from(first.scores[rank])).clamp(lo,hi);
-        let y=(21-((d-lo)*18+span/2)/span) as u32;
+        let y=size.y((d-lo) as u64,span);
         if points.last().is_some_and(|p|p.0==x) && x!=0{
             *points.last_mut().unwrap()=(x,y);
         }else if points.last().is_none_or(|p|p.0!=x){points.push((x,y));}
     }
     points
 }
-/// Clip connecting lines to one tile. Interpolation is drawing only, never a stored score.
-pub fn tile_path(points:&[(u32,u32)],tile:u32)->String{
-    let left=tile*24;let right=left+24;
+/// Clip each segment against both tile axes. Adjacent tiles share exactly
+/// the same boundary intersection. Equal-X transitions (same receipt time
+/// or quantization) remain vertical lines. No cross-run interpolation.
+pub fn tile_path(points:&[(u32,u32)],size:PlotSize,col:u32,row:u32)->String{
+    use std::fmt::Write as _;
+    if col>=size.columns()||row>=size.rows(){return String::new();}
+    let left_i=col*24;let top_i=row*24;
+    let left=f64::from(left_i);let top=f64::from(top_i);
     let mut path=String::new();
     for w in points.windows(2){
         let ((x0,y0),(x1,y1))=(w[0],w[1]);
-        if x1<=x0||x1<left||x0>right{continue;}
-        let a=x0.max(left);let b=x1.min(right);
-        if a>=b{continue;}
-        let y=|x:u32|f64::from(y0)+(f64::from(y1)-f64::from(y0))*f64::from(x-x0)/f64::from(x1-x0);
-        path.push_str(&format!("M{} {:.2} L{} {:.2} ",a-left,y(a),b-left,y(b)));
+        if x1<x0||(x0==x1&&y0==y1){continue;}
+        // Strict outside rejection: keep seam-touching and vertical segments
+        // for the original floating-point clipper. Identical SVG geometry.
+        if x1<left_i||x0>left_i+24||y0.max(y1)<top_i||y0.min(y1)>top_i+24{continue;}
+        let x=f64::from(x0);let y=f64::from(y0);
+        let dx=f64::from(x1)-x;let dy=f64::from(y1)-y;
+        let (mut t0,mut t1)=(0.0_f64,1.0_f64);
+        let mut inside=true;
+        for (p,d,min) in [(x,dx,left),(y,dy,top)]{
+            let max=min+24.0;
+            if d==0.0{
+                if p<min||p>max{inside=false;break;}
+            }else{
+                let a=(min-p)/d;let b=(max-p)/d;
+                t0=t0.max(a.min(b));t1=t1.min(a.max(b));
+                if t0>=t1{inside=false;break;}
+            }
+        }
+        if !inside||t0>=t1{continue;}
+        let local=|t:f64|((x+dx*t-left).clamp(0.0,24.0),(y+dy*t-top).clamp(0.0,24.0));
+        let (ax,ay)=local(t0);let (bx,by)=local(t1);
+        let _=write!(path,"M{ax:.2} {ay:.2} L{bx:.2} {by:.2} ");
     }
     path
 }
@@ -266,19 +304,55 @@ mod tests{
     #[test]fn trend_negative(){
         let mut a=snap(1);let mut b=snap(2);let mut c=snap(3);
         a.time=100;b.time=200;c.time=500;a.scores[0]=100;b.scores[0]=110;c.scores[0]=90;
-        let p=trend_coords(&[a,b,c],0,-10,10);
+        let p=trend_coords(&[a,b,c],0,-10,10,PlotSize::Compact);
         assert_eq!(p.iter().map(|p|p.0).collect::<Vec<_>>(),vec![0,72,288]);
         assert!(p[1].1<p[0].1&&p[2].1>p[0].1);
-        assert!(!tile_path(&p,0).is_empty());assert!(!tile_path(&p,TREND_TILES-1).is_empty());
+        assert!(!tile_path(&p,PlotSize::Compact,0,0).is_empty());assert!(!tile_path(&p,PlotSize::Compact,11,0).is_empty());
     }
     #[test]fn widened_trend_dense_and_flat(){
         let mut rows=Vec::new();
         for i in 0..=1000u64{let mut s=snap(i+1);s.time=i+1;s.scores[0]=100;rows.push(s);}
-        let p=trend_coords(&rows,0,0,1);
-        assert_eq!(p.len(),(TREND_TILES*24+1) as usize);
-        assert_eq!(p.first(),Some(&(0,21)));assert_eq!(p.last(),Some(&(TREND_TILES*24,21)));
-        for i in 0..TREND_TILES{assert!(!tile_path(&p,i).is_empty());}
-        assert!(tile_path(&p,TREND_TILES).is_empty());
+        for size in [PlotSize::Compact,PlotSize::Wide]{
+            let p=trend_coords(&rows,0,0,1,size);
+            assert_eq!(p.len(),(size.width()+1) as usize);
+            assert_eq!(p.first(),Some(&(0,size.height()-3)));assert_eq!(p.last(),Some(&(size.width(),size.height()-3)));
+            for i in 0..size.columns(){assert!(!tile_path(&p,size,i,size.rows()-1).is_empty());}
+            assert!(tile_path(&p,size,size.columns(),0).is_empty());
+        }
+    }
+    #[test]fn tile_clipping_matches_horizontal_and_vertical_seams(){
+        let size=PlotSize::Wide;let p=[(0,3),(48,45)];
+        assert_eq!(tile_path(&p,size,0,0),"M0.00 3.00 L24.00 24.00 ");
+        assert_eq!(tile_path(&p,size,1,1),"M0.00 0.00 L24.00 21.00 ");
+        assert!(tile_path(&p,size,1,0).is_empty());
+        assert!(tile_path(&p,size,0,1).is_empty());
+        assert!(tile_path(&p,size,0,2).is_empty());
+    }
+    #[test]fn tile_fast_rejection_keeps_boundary_lines_and_crossings(){
+        let size=PlotSize::Wide;
+        assert_eq!(tile_path(&[(0,24),(48,24)],size,1,0),"M0.00 24.00 L24.00 24.00 ");
+        assert_eq!(tile_path(&[(0,24),(48,24)],size,1,1),"M0.00 0.00 L24.00 0.00 ");
+        assert_eq!(tile_path(&[(24,3),(24,45)],size,1,0),"M0.00 3.00 L0.00 24.00 ");
+        assert!(tile_path(&[(0,3),(23,3)],size,1,0).is_empty());
+        assert!(tile_path(&[(0,25),(48,25)],size,1,0).is_empty());
+        assert_eq!(tile_path(&[(0,0),(48,48)],size,1,1),"M0.00 0.00 L24.00 24.00 ");
+    }
+    #[test]fn vertical_transitions_are_clipped_not_dropped(){
+        let size=PlotSize::Wide;let p=[(12,45),(12,3)];
+        assert_eq!(tile_path(&p,size,0,1),"M12.00 21.00 L12.00 0.00 ");
+        assert_eq!(tile_path(&p,size,0,0),"M12.00 24.00 L12.00 3.00 ");
+        assert!(tile_path(&p,size,1,0).is_empty());
+    }
+    #[test]fn wide_and_compact_preserve_time_and_shared_scale(){
+        let mut a=snap(1);let mut b=snap(2);let mut c=snap(3);
+        a.time=100;b.time=200;c.time=500;
+        a.scores[0]=100;b.scores[0]=110;c.scores[0]=90;
+        for size in [PlotSize::Compact,PlotSize::Wide]{
+            assert_eq!(size.toggled().toggled(),size);
+            let p=trend_coords(&[a.clone(),b.clone(),c.clone()],0,-10,10,size);
+            assert_eq!(p,vec![(0,size.height()/2),(size.width()/4,3),(size.width(),size.height()-3)]);
+            assert_eq!(size.y(0,0),size.height()/2);
+        }
     }
     #[test]fn presentation_labels_and_windows(){
         for (i,m) in Metric::ALL.into_iter().enumerate(){
@@ -317,7 +391,7 @@ mod tests{
         let mut a=snap(1);let mut b=snap(2);let mut c=snap(3);
         a.time=500;b.time=100;c.time=200;
         let rows=[a,b,c];assert_eq!(window_rows(&rows,Window::All),&rows[1..]);
-        assert!(trend_coords(&rows[1..2],0,0,1).is_empty());
+        assert!(trend_coords(&rows[1..2],0,0,1,PlotSize::Wide).is_empty());
     }
     #[test]fn retention_keeps_old_baseline(){
         let mut b=Board::default();for id in 1..=LIMIT as u64+100{

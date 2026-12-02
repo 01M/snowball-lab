@@ -1,0 +1,558 @@
+//! Host-independent redraw and navigation recovery state.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct ViewState{body_valid:bool,nav_dirty:bool}
+impl Default for ViewState{
+    fn default()->Self{Self{body_valid:true,nav_dirty:false}}
+}
+impl ViewState{
+    pub fn body_valid(&self)->bool{self.body_valid}
+    pub fn body_failed(&mut self){self.body_valid=false;}
+    pub fn body_ready(&mut self){self.body_valid=true;}
+    pub fn update_nav<T:Eq>(&self,tag:T,previous:T,next:T)->bool{
+        self.nav_dirty||(previous!=next&&(tag==previous||tag==next))
+    }
+    pub fn nav_finished(&mut self,success:bool){self.nav_dirty=!success;}
+}
+/// Account epoch also detects an observed A -> B -> A transition.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct ActionEpoch{pub account:u64,pub composer:u64}
+impl ActionEpoch{
+    pub fn account_changed(&mut self){self.account=self.account.wrapping_add(1);}
+    pub fn composer_changed(&mut self){self.composer=self.composer.wrapping_add(1);}
+    pub fn accepts(self,ticket:Self)->bool{self==ticket}
+}
+/// Receipt times of accepted state changes, not server execution times.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct Freshness{pub accepted:Option<u64>,pub stats:Option<u64>}
+impl Freshness{
+    pub fn observe(&mut self,outcome:&str,time:u64){
+        if matches!(outcome,"stats accepted"|"event accepted"){
+            self.accepted=Some(time);
+            if outcome=="stats accepted"{self.stats=Some(time);}
+        }
+    }
+}
+/// Age of a receipt is presentation metadata, not proof of freshness.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ReceiptAge{Unknown,Elapsed(u64),ClockReversed}
+pub fn receipt_age(receipt:Option<u64>,clock:u64)->ReceiptAge{
+    match receipt{
+        None=>ReceiptAge::Unknown,
+        Some(time)=>match clock.checked_sub(time){
+            Some(age)=>ReceiptAge::Elapsed(age),
+            None=>ReceiptAge::ClockReversed,
+        },
+    }
+}
+/// Fractional accuracy indicator in tenths of a percentage point.
+/// Keep the denominator wide and unknown accuracy distinct from zero.
+/// Bounded palette: 21 fill states, at most 5% of a cell error.
+/// Keep nonempty/nonfull partial cells distinct at the extremes.
+pub fn segment_palette(fill:u32)->u32{
+    match fill.min(1000){0=>0,1000=>20,n=>((n+25)/50).clamp(1,19)}
+}
+pub fn accuracy_fill(hits:u32,misses:u32)->Option<u32>{
+    let total=u64::from(hits)+u64::from(misses);
+    if total==0{return None;}
+    Some(((u64::from(hits)*1000+total/2)/total) as u32)
+}
+/// Account and segment accuracy use their own counts. Widen before addition.
+pub fn accuracy(hits:u32,misses:u32)->Option<f64>{
+    let n=u64::from(hits)+u64::from(misses);
+    (n>0).then(||100.0*f64::from(hits)/n as f64)
+}
+/// Receipt span of accepted state observations in one live tracker segment.
+/// A backwards clock step makes the span unreliable until a new segment.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct ObservationSpan{
+    segment:u64,first:Option<u64>,last:Option<u64>,clock_reversed:bool,
+}
+impl ObservationSpan{
+    pub fn observe(&mut self,segment:u64,outcome:&str,time:u64){
+        if segment==0||!matches!(outcome,"stats accepted"|"event accepted"){return;}
+        if self.segment!=segment||self.first.is_none(){
+            *self=Self{segment,first:Some(time),last:Some(time),clock_reversed:false};
+        }else{
+            self.clock_reversed|=self.last.is_some_and(|last|time<last);
+            self.last=Some(time);
+        }
+    }
+    pub fn bounds(self)->Option<(u64,u64)>{Some((self.first?,self.last?))}
+    pub fn elapsed(self)->Option<u64>{
+        if self.clock_reversed{return None;}
+        let (first,last)=self.bounds()?;last.checked_sub(first)
+    }
+}
+/// Marginal 95% Wilson score interval in percentage units, conditional on
+/// independent Bernoulli observations at a common underlying probability.
+/// No interval for zero observations; never pool different listed chances.
+pub fn wilson95(hits:u32,misses:u32)->Option<(f64,f64)>{
+    let count=u64::from(hits)+u64::from(misses);
+    if count==0{return None;}
+    let n=count as f64;let p=f64::from(hits)/n;
+    let z=1.959963984540054_f64;let z2=z*z;
+    let den=1.0+z2/n;
+    let center=(p+z2/(2.0*n))/den;
+    let half=z*(p*(1.0-p)/n+z2/(4.0*n*n)).sqrt()/den;
+    let low=if hits==0{0.0}else{(center-half).clamp(0.0,1.0)*100.0};
+    let high=if misses==0{100.0}else{(center+half).clamp(0.0,1.0)*100.0};
+    Some((low,high))
+}
+/// Installation-wide UI preferences only. No account data or enabled shortcut
+/// flag is persisted: intercepting a key always requires opt-in after reload.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ShortcutPreset{Seven,Eight,Nine}
+impl ShortcutPreset{
+    pub const ALL:[Self;3]=[Self::Seven,Self::Eight,Self::Nine];
+    pub fn digit(self)->u64{match self{Self::Seven=>7,Self::Eight=>8,Self::Nine=>9}}
+    pub fn key(self)->&'static str{match self{Self::Seven=>"7",Self::Eight=>"8",Self::Nine=>"9"}}
+    pub fn label(self)->&'static str{match self{Self::Seven=>"Ctrl+Alt+7",Self::Eight=>"Ctrl+Alt+8",Self::Nine=>"Ctrl+Alt+9"}}
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Preferences{pub composer:bool,pub shortcut:ShortcutPreset,pub language:crate::locale::Language}
+impl Preferences{
+    pub const DEFAULT:Self=Self{composer:true,shortcut:ShortcutPreset::Nine,language:crate::locale::Language::English};
+    pub fn encode(self)->String{
+        crate::storage_codec::encode_numbers(&[2,u64::from(self.composer),self.shortcut.digit(),self.language.code()])
+    }
+    pub fn decode(raw:&str)->Option<Self>{
+        if raw.len()>128{return None;}
+        let mut v=Vec::with_capacity(5);
+        for part in raw.trim().strip_prefix('[')?.strip_suffix(']')?.split(','){
+            let part=part.trim();
+            if v.len()==5||part.is_empty()||!part.bytes().all(|b|b.is_ascii_digit()){return None;}
+            v.push(part.parse::<u64>().ok()?);
+        }
+        let checksum=v.pop()?;
+        if crate::storage_codec::checksum(&v)!=checksum{return None;}
+        let language=match v.as_slice(){
+            [1,_,_]=>crate::locale::Language::English,
+            [2,_,_,language]=>crate::locale::Language::from_code(*language)?,
+            _=>return None,
+        };
+        let composer=match v[1]{0=>false,1=>true,_=>return None};
+        let shortcut=match v[2]{7=>ShortcutPreset::Seven,8=>ShortcutPreset::Eight,9=>ShortcutPreset::Nine,_=>return None};
+        Some(Self{composer,shortcut,language})
+    }
+}
+/// Missing data and invalid data are distinct; a corrupt/unknown version
+/// must not be overwritten by ordinary UI preference changes.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum PreferenceLoad{Missing,Loaded,Invalid}
+impl PreferenceLoad{
+    pub fn read(raw:Option<&str>)->(Preferences,Self){
+        match raw{
+            None=>(Preferences::DEFAULT,Self::Missing),
+            Some(raw)=>match Preferences::decode(raw){
+                Some(p)=>(p,Self::Loaded),
+                None=>(Preferences::DEFAULT,Self::Invalid),
+            },
+        }
+    }
+    pub fn may_write(self,explicit_reset:bool)->bool{self!=Self::Invalid||explicit_reset}
+}
+pub const PAGE_SIZE:usize=10;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum PageMove{Newest,Newer,Older,Oldest}
+/// Indices in newest-first order. Empty collections have no displayed page.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct HistoryPage{pub index:usize,pub pages:usize,pub start:usize,pub end:usize,pub total:usize}
+impl HistoryPage{
+    pub fn new(total:usize,requested:usize)->Self{
+        let pages=total.div_ceil(PAGE_SIZE);
+        let index=requested.min(pages.saturating_sub(1));
+        let start=index*PAGE_SIZE;
+        let end=start.saturating_add(PAGE_SIZE).min(total);
+        Self{index,pages,start,end,total}
+    }
+    pub fn moved(self,direction:PageMove)->Self{
+        let requested=match direction{
+            PageMove::Newest=>0,PageMove::Newer=>self.index.saturating_sub(1),
+            PageMove::Older=>self.index.saturating_add(1),PageMove::Oldest=>self.pages.saturating_sub(1),
+        };
+        Self::new(self.total,requested)
+    }
+    pub fn newest_first<'a,T>(&self,rows:&'a [T])->impl Iterator<Item=&'a T>{
+        rows.iter().rev().skip(self.start).take(self.end-self.start)
+    }
+    pub fn newest_matching<'a,T,F>(&self,rows:&'a [T],mut matches:F)->impl Iterator<Item=&'a T>
+    where F:FnMut(&T)->bool+'a{
+        rows.iter().rev().filter(move |r|matches(*r)).skip(self.start).take(self.end-self.start)
+    }
+}
+/// Remember only a successfully opened/rendered top-level screen in memory.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct NavigationMemory<T>{default:T,last:T}
+impl<T:Copy> NavigationMemory<T>{
+    pub const fn new(default:T)->Self{Self{default,last:default}}
+    pub fn resolve(&self,explicit:Option<T>)->T{explicit.unwrap_or(self.last)}
+    pub fn commit(&mut self,screen:T){self.last=screen;}
+    pub fn reset(&mut self){self.last=self.default;}
+}
+/// Fixed output labels, never pass raw host/storage errors into an export.
+pub fn storage_label(status:&str)->&'static str{
+    match status{
+        "Waiting for account"|"Not loaded"=>"not_loaded",
+        "Historical archive loaded"|"Saved journal loaded"|"Saved observations loaded"|"Saved rank history loaded"|"Historical leaderboard loaded"=>"loaded",
+        "Legacy hits loaded; original retained"=>"legacy_loaded",
+        "Archive not returned (absent or read error)"|"Journal v3 not returned (absent or read error)"|"Catalog/rank archive not returned (absent or read error)"|"Rank archive not returned (absent or read error)"|"Board archive not returned (absent or read error)"=>"absent_or_read_error",
+        "Invalid or unsupported archive; writes blocked"|"Invalid journal; writes blocked"|"Invalid observations archive; writes blocked"|"Invalid rank archive; writes blocked"|"Invalid board archive; writes blocked"=>"invalid_writes_blocked",
+        "Write queued by host"|"Journal write queued by host"|"Observations write queued by host"|"Rank write queued by host"|"Rank correction queued by host"=>"write_queued_not_confirmed",
+        "Storage changed; reload required"|"Initial write uncertain; reload required"=>"reload_required",
+        "Host storage error; disk not confirmed"|"Journal storage error; disk not confirmed"|"Observations storage error; disk not confirmed"|"Rank storage error; disk not confirmed"|"Board storage error; disk not confirmed"=>"storage_error",
+        "Archive rejected non-increasing record"|"Journal rejected entry (order, validity or counter overflow)"=>"record_rejected",
+        _=>"unknown",
+    }
+}
+/// UI-only storage presentation. Loaded and queued are not durability claims.
+pub fn storage_display(status:&str)->(&'static str,bool){
+    match storage_label(status){
+        "not_loaded"=>("Not loaded",false),
+        "loaded"=>("Loaded",false),
+        "legacy_loaded"=>("Legacy loaded",false),
+        "write_queued_not_confirmed"=>("Queued · unconfirmed",false),
+        "absent_or_read_error"=>("Absent / read error",true),
+        "invalid_writes_blocked"=>("Invalid · writes blocked",true),
+        "storage_error"=>("Storage error",true),
+        "reload_required"=>("Reload required",true),
+        "record_rejected"=>("Record rejected",true),
+        _=>("Unknown status",true),
+    }
+}
+/// Recheck the destination before a first write from an absent/ambiguous
+/// read, or from the legacy public Hits fallback. Preserve this status
+/// on rejected mutations until a write is actually attempted.
+pub fn needs_initial_storage_check(status:&str)->bool{
+    matches!(storage_label(status),"absent_or_read_error"|"legacy_loaded")
+}
+/// A missing/invalid read may create an empty in-memory placeholder. It is
+/// not evidence that the underlying record contained zero entries.
+pub fn storage_count_known(status:&str)->bool{
+    matches!(storage_label(status),"loaded"|"legacy_loaded"|"write_queued_not_confirmed"|"storage_error"|"record_rejected")
+}
+/// The known host version format is a date/build plus short hex revision.
+/// Unrecognized formats are omitted, not echoed.
+pub fn host_version_label(value:&str)->&str{
+    let Some((date,hash))=value.split_once('-')else{return "unrecognized";};
+    let mut parts=date.split('.');
+    for len in [4,2,2,4]{
+        if !parts.next().is_some_and(|p|p.len()==len&&p.bytes().all(|b|b.is_ascii_digit())){return "unrecognized";}
+    }
+    if parts.next().is_some()||hash.len()!=7||!hash.bytes().all(|b|b.is_ascii_hexdigit()){return "unrecognized";}
+    value
+}
+/// Only aggregate diagnostics. No gameplay values, IDs, timestamps, raw
+/// messages, rejection strings, arbitrary errors, credentials or paths.
+#[derive(Clone,Debug,Default)]
+pub struct DiagnosticReport{
+    pub account_available:bool,pub live_state:bool,pub stale:bool,pub rejection_present:bool,
+    pub parser:[u64;5],pub updates:[u32;3],pub owners:[u32;3],pub restored_skipped:u32,
+    pub board_rejected:u32,pub board_counts:[usize;3],pub rank_counts:[usize;3],
+    pub archive_count:usize,pub journal_count:usize,pub journal_total:u64,pub quote_count:usize,
+    pub ui_errors:u32,pub composer_registered:bool,pub shortcut_registered:bool,pub shortcut_callbacks:u32,
+}
+impl DiagnosticReport{
+    pub fn render(&self,version:&'static str,host:&str,statuses:[&str;8])->String{
+        use std::fmt::Write as _;
+        let mut out=format!("Snowball Lab diagnostics v1\nplugin: {version}\nhost: {}\nruntime: WASM; gateway: incoming only\n",host_version_label(host));
+        let _=writeln!(out,"account_available: {}; live_state: {}; stale: {}; rejection_present: {}",self.account_available,self.live_state,self.stale,self.rejection_present);
+        let [a,d,r,w,c]=self.parser;
+        let _=writeln!(out,"parser: accepted={a}; duplicates={d}; rejected={r}; window={w}; cooldowns={c}");
+        let [r,i,u]=self.updates;let [v,f,n]=self.owners;
+        let _=writeln!(out,"updates: routed={r}; ignored={i}; uncertain={u}\nowners: verified={v}; foreign={f}; unverified={n}\nrestored_skipped: {}",self.restored_skipped);
+        let _=writeln!(out,"archive: {} segments\njournal: {} retained; {} cumulative\ncatalog: {} quotes\nleaderboard_rejected: {}",self.archive_count,self.journal_count,self.journal_total,self.quote_count,self.board_rejected);
+        for (i,label) in ["hits","coins","pelted"].into_iter().enumerate(){
+            let _=writeln!(out,"{label}: {} snapshots; {} personal rank records",self.board_counts[i],self.rank_counts[i]);
+        }
+        for (name,status) in ["archive","journal","catalog_hits_rank","board_hits","board_coins","board_pelted","rank_coins","rank_pelted"].into_iter().zip(statuses){
+            let _=writeln!(out,"storage_{name}: {}",storage_label(status));
+        }
+        let _=writeln!(out,"ui_errors: {}\ncomposer_registered: {}\nshortcut_registered: {}; callbacks={}",self.ui_errors,self.composer_registered,self.shortcut_registered,self.shortcut_callbacks);
+        out.push_str("Storage results are not disk confirmation. Counts describe local observations; report excludes raw messages and identifiers.\n");
+        out
+    }
+}
+/// Equal counts mean no accepted journal event has been evicted.
+pub fn all_events_retained(total:u64,retained:usize)->bool{
+    u64::try_from(retained).ok()==Some(total)
+}
+/// Presentation precision only; model arithmetic remains unrounded.
+pub fn delta_tenths(value:f64)->i64{(value*10.0).round() as i64}
+pub fn delta_label(value:i64)->String{
+    if value==0{"0.0".to_owned()}else{format!("{:+.1}",value as f64/10.0)}
+}
+/// Only positive improvements are highlighted. Ties at displayed precision
+/// are intentional; the no-purchase baseline is zero.
+pub fn best_positive(values:impl Iterator<Item=i64>)->Option<i64>{
+    values.filter(|&v|v>0).max()
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]fn journal_retention_view_merges_only_equal_counts(){
+        assert!(all_events_retained(108,108));assert!(all_events_retained(128,128));
+        assert!(!all_events_retained(129,128));assert!(!all_events_retained(1,2));
+    }
+    #[test]fn diagnostic_counts_distinguish_missing_reads_and_in_memory_data(){
+        for status in ["Waiting for account","Not loaded","Archive not returned (absent or read error)","Invalid journal; writes blocked","unrecognized"]{
+            assert!(!storage_count_known(status),"{status}");
+        }
+        for status in ["Historical archive loaded","Legacy hits loaded; original retained","Journal write queued by host","Rank storage error; disk not confirmed","Archive rejected non-increasing record"]{
+            assert!(storage_count_known(status),"{status}");
+        }
+    }
+    #[test]fn initial_storage_check_distinguishes_ambiguous_and_loaded_states(){
+        for status in ["Archive not returned (absent or read error)","Journal v3 not returned (absent or read error)",
+            "Catalog/rank archive not returned (absent or read error)","Rank archive not returned (absent or read error)",
+            "Board archive not returned (absent or read error)","Legacy hits loaded; original retained"]{
+            assert!(needs_initial_storage_check(status));
+        }
+        for status in ["Historical archive loaded","Saved journal loaded","Write queued by host","Storage changed; reload required","Initial write uncertain; reload required","Invalid journal; writes blocked"]{
+            assert!(!needs_initial_storage_check(status));
+        }
+    }
+    #[test]fn diagnostic_storage_presentation_preserves_uncertainty(){
+        for (status,label,warning) in [
+            ("Waiting for account","Not loaded",false),
+            ("Saved journal loaded","Loaded",false),
+            ("Legacy hits loaded; original retained","Legacy loaded",false),
+            ("Rank correction queued by host","Queued · unconfirmed",false),
+            ("Journal v3 not returned (absent or read error)","Absent / read error",true),
+            ("Invalid board archive; writes blocked","Invalid · writes blocked",true),
+            ("Host storage error; disk not confirmed","Storage error",true),
+            ("Archive rejected non-increasing record","Record rejected",true),
+            ("unexpected host status","Unknown status",true),
+        ]{assert_eq!(storage_display(status),(label,warning));}
+    }
+    #[test]fn signed_deltas_and_positive_max_at_display_precision(){
+        assert_eq!(delta_label(delta_tenths(-0.02)),"0.0");
+        assert_eq!(delta_label(delta_tenths(28.84)),"+28.8");
+        assert_eq!(delta_label(delta_tenths(-60.4)),"-60.4");
+        assert_eq!(best_positive([-8,0,-1].into_iter()),None);
+        assert_eq!(best_positive(std::iter::empty()),None);
+        assert_eq!(best_positive([28,28,-1].into_iter()),Some(28));
+    }
+    #[test]fn preferences_roundtrip_all_presets_and_composer_states(){
+        for composer in [false,true]{
+            for shortcut in ShortcutPreset::ALL{
+                for language in [crate::locale::Language::English,crate::locale::Language::Russian]{
+                    let p=Preferences{composer,shortcut,language};
+                    assert_eq!(Preferences::decode(&p.encode()),Some(p));
+                }
+                assert_eq!(shortcut.key(),shortcut.digit().to_string());
+                assert_eq!(shortcut.label(),format!("Ctrl+Alt+{}",shortcut.key()));
+            }
+        }
+        assert_eq!(Preferences::DEFAULT.shortcut,ShortcutPreset::Nine);
+        assert!(Preferences::DEFAULT.composer);
+    }
+    #[test]fn preferences_reject_bad_version_values_and_extra_fields(){
+        for v in [vec![2,1,9],vec![2,1,9,2],vec![1,2,9],vec![1,1,6],vec![1,1,9,1],vec![1,1]]{
+            assert_eq!(Preferences::decode(&crate::storage_codec::encode_numbers(&v)),None);
+        }
+        for raw in ["","[1,1,9,0]","[1,+1,9,0]","[1,1,9,0,0]"]{assert_eq!(Preferences::decode(raw),None);}
+        assert_eq!(Preferences::decode(&" ".repeat(129)),None);
+    }
+    #[test]fn preferences_read_legacy_v1_without_losing_choices(){
+        let old=crate::storage_codec::encode_numbers(&[1,0,8]);
+        let p=Preferences::decode(&old).unwrap();
+        assert_eq!(p,Preferences{composer:false,shortcut:ShortcutPreset::Eight,language:crate::locale::Language::English});
+        assert_eq!(Preferences::decode(&p.encode()),Some(p));
+    }
+    #[test]fn preferences_missing_and_invalid_load_differ(){
+        let (p,s)=PreferenceLoad::read(None);assert_eq!(p,Preferences::DEFAULT);assert_eq!(s,PreferenceLoad::Missing);
+        let (p,s)=PreferenceLoad::read(Some("bad"));assert_eq!(p,Preferences::DEFAULT);assert_eq!(s,PreferenceLoad::Invalid);
+        assert!(!s.may_write(false));assert!(s.may_write(true));
+        let p=Preferences{composer:false,shortcut:ShortcutPreset::Eight,language:crate::locale::Language::Russian};
+        assert_eq!(PreferenceLoad::read(Some(&p.encode())),(p,PreferenceLoad::Loaded));
+    }
+    #[test]fn pending_action_expires_on_observed_account_roundtrip(){
+        let mut current=ActionEpoch::default();let ticket=current;
+        assert!(current.accepts(ticket));current.account_changed();assert!(!current.accepts(ticket));
+        current.account_changed();assert!(!current.accepts(ticket));
+        assert!(current.accepts(current));
+    }
+    #[test]fn pending_action_expires_after_composer_remount(){
+        let mut current=ActionEpoch::default();let ticket=current;
+        current.composer_changed();current.composer_changed();
+        assert!(!current.accepts(ticket));assert!(current.accepts(current));
+    }
+    #[test]fn segment_span_uses_only_accepted_observations(){
+        let mut s=ObservationSpan::default();
+        assert_eq!(s.elapsed(),None);
+        s.observe(1,"waiting for fresh stats",1);assert_eq!(s.bounds(),None);
+        s.observe(10,"stats accepted",1000);assert_eq!(s.elapsed(),Some(0));
+        s.observe(10,"event accepted",6000);
+        for outcome in ["duplicate","cooldown; unchanged","empty; unchanged","invalid","shop observed; not imported"]{
+            s.observe(10,outcome,9000);
+        }
+        assert_eq!(s.bounds(),Some((1000,6000)));assert_eq!(s.elapsed(),Some(5000));
+        s.observe(10,"stats accepted",11000);assert_eq!(s.elapsed(),Some(10000));
+    }
+    #[test]fn segment_span_clock_reversal_is_sticky_until_reset(){
+        let mut s=ObservationSpan::default();
+        s.observe(1,"stats accepted",1000);
+        s.observe(1,"event accepted",2000);s.observe(1,"event accepted",1500);
+        assert_eq!(s.elapsed(),None);
+        s.observe(1,"stats accepted",3000);assert_eq!(s.elapsed(),None);
+        s.observe(2,"stats accepted",4000);assert_eq!(s.elapsed(),Some(0));
+        s.observe(2,"event accepted",4000);assert_eq!(s.elapsed(),Some(0));
+        s.observe(2,"event accepted",5000);assert_eq!(s.elapsed(),Some(1000));
+        s=ObservationSpan::default();assert_eq!(s.bounds(),None);
+    }
+    #[test]fn wilson_matches_reference_small_samples(){
+        let (lo,hi)=wilson95(2,3).unwrap();
+        assert!((lo-11.76208).abs()<0.001&&(hi-76.92758).abs()<0.001);
+        let (lo,hi)=wilson95(4,6).unwrap();
+        assert!((lo-16.81803).abs()<0.001&&(hi-68.73261).abs()<0.001);
+    }
+    #[test]fn wilson_empty_extremes_and_large_counts(){
+        assert_eq!(wilson95(0,0),None);
+        let (lo,hi)=wilson95(0,1).unwrap();assert_eq!(lo,0.0);assert!(hi>79.0&&hi<80.0);
+        let (lo2,hi2)=wilson95(1,0).unwrap();assert_eq!(hi2,100.0);assert!((lo2-(100.0-hi)).abs()<1e-10);
+        let (lo,hi)=wilson95(u32::MAX,u32::MAX).unwrap();
+        assert!(lo<50.0&&hi>50.0&&hi-lo<0.01);
+    }
+    #[test]fn wilson_interval_narrows_at_same_observed_rate(){
+        let (a,b)=wilson95(2,3).unwrap();let (c,d)=wilson95(20,30).unwrap();
+        assert!(c>a&&d<b&&d-c<b-a);
+    }
+    #[test]fn navigation_remembers_success_and_explicit_open(){
+        let mut n=NavigationMemory::new(0);
+        assert_eq!(n.resolve(None),0);n.commit(3);
+        assert_eq!(n.resolve(None),3);assert_eq!(n.resolve(Some(0)),0);
+        // Resolving a requested screen is not a successful commit.
+        assert_eq!(n.resolve(None),3);n.commit(0);assert_eq!(n.resolve(None),0);
+    }
+    #[test]fn navigation_reset_clears_previous_account_selection(){
+        let mut n=NavigationMemory::new(0);n.commit(4);n.reset();
+        assert_eq!(n.resolve(None),0);
+    }
+    #[test]fn diagnostic_storage_status_is_allowlisted(){
+        assert_eq!(storage_label("Write queued by host"),"write_queued_not_confirmed");
+        assert_eq!(storage_label("Invalid journal; writes blocked"),"invalid_writes_blocked");
+        for status in ["Storage changed; reload required","Initial write uncertain; reload required"]{
+            assert_eq!(storage_label(status),"reload_required");assert!(!storage_count_known(status));assert_eq!(storage_display(status),("Reload required",true));
+        }
+        assert_eq!(storage_label("Journal v3 not returned (absent or read error)"),"absent_or_read_error");
+        assert_eq!(storage_label("secret_token C:/private/123456789012345678"),"unknown");
+    }
+    #[test]fn diagnostic_host_version_is_strict(){
+        assert_eq!(host_version_label("2026.12.01.1955-39ea140"),"2026.12.01.1955-39ea140");
+        for bad in ["","host/user","2026.12.01.1955-39ea140 extra","2026.12.01.1955-123456789012345678","2026.12.01.1955-xyz1234","2026.12.01.1955.01-abcdef0"]{
+            assert_eq!(host_version_label(bad),"unrecognized");
+        }
+    }
+    #[test]fn diagnostic_export_has_fixed_fields_and_no_raw_status(){
+        let d=DiagnosticReport{parser:[15,0,2,18,1],journal_count:20,journal_total:140,..DiagnosticReport::default()};
+        let raw=d.render("test-build","private/path",["secret_token 123456789012345678";8]);
+        assert!(raw.contains("accepted=15; duplicates=0; rejected=2; window=18; cooldowns=1"));
+        assert!(raw.contains("journal: 20 retained; 140 cumulative"));
+        assert_eq!(raw.matches(": unknown").count(),8);
+        for secret in ["secret_token","123456789012345678","private/path"]{assert!(!raw.contains(secret));}
+        assert!(raw.ends_with('\n'));
+    }
+    #[test]fn freshness_only_moves_on_accepted_state(){
+        let mut f=Freshness::default();
+        for outcome in ["duplicate","shop observed; not imported","cooldown; unchanged","empty; unchanged","ignored old response","waiting for fresh stats","invalid"]{f.observe(outcome,10);}
+        assert_eq!(f,Freshness::default());
+        f.observe("stats accepted",20);f.observe("event accepted",30);
+        f.observe("duplicate",40);f.observe("cooldown; unchanged",50);
+        assert_eq!(f,Freshness{accepted:Some(30),stats:Some(20)});
+        f.observe("stats accepted",60);
+        assert_eq!(f,Freshness{accepted:Some(60),stats:Some(60)});
+    }
+    #[test]fn freshness_uses_actual_receipt_clock_and_resets(){
+        let mut f=Freshness::default();
+        f.observe("stats accepted",100);f.observe("event accepted",90);
+        assert_eq!(f.accepted,Some(90));assert_eq!(f.stats,Some(100));
+        assert_eq!(80u64.checked_sub(f.accepted.unwrap()),None);
+        f=Freshness::default();assert_eq!((f.accepted,f.stats),(None,None));
+    }
+    #[test]fn receipt_age_distinguishes_missing_zero_and_clock_reversal(){
+        assert_eq!(receipt_age(None,1000),ReceiptAge::Unknown);
+        assert_eq!(receipt_age(Some(1000),1000),ReceiptAge::Elapsed(0));
+        assert_eq!(receipt_age(Some(1000),1234),ReceiptAge::Elapsed(234));
+        assert_eq!(receipt_age(Some(1001),1000),ReceiptAge::ClockReversed);
+    }
+    #[test]fn progress_palette_is_bounded_monotonic_and_keeps_partial_cells(){
+        assert_eq!(segment_palette(0),0);assert_eq!(segment_palette(1000),20);
+        assert_eq!(segment_palette(500),10);assert_eq!(segment_palette(860),17);
+        assert_eq!(segment_palette(1),1);assert_eq!(segment_palette(999),19);
+        for i in 1..=1000{
+            assert!(segment_palette(i)>=segment_palette(i-1));
+            assert!(i.abs_diff(segment_palette(i)*50)<=50);
+        }
+    }
+    #[test]fn accuracy_fill_is_fractional_bounded_and_unknown_when_empty(){
+        assert_eq!(accuracy_fill(0,0),None);
+        assert_eq!(accuracy_fill(0,1),Some(0));
+        assert_eq!(accuracy_fill(1,0),Some(1000));
+        assert_eq!(accuracy_fill(162,116),Some(583));
+        assert_eq!(accuracy_fill(1,2),Some(333));
+        assert_eq!(accuracy_fill(u32::MAX,u32::MAX),Some(500));
+        assert_eq!(accuracy_fill(u32::MAX,0),Some(1000));
+    }
+    #[test]fn accuracy_is_unknown_without_throws_and_widens_counts(){
+        assert_eq!(accuracy(0,0),None);assert_eq!(accuracy(4,6),Some(40.0));
+        assert_eq!(accuracy(u32::MAX,u32::MAX),Some(50.0));
+    }
+    #[test]fn history_empty_and_single_page(){
+        for n in [0,1,10]{
+            let p=HistoryPage::new(n,usize::MAX);
+            assert_eq!((p.index,p.start,p.end),(0,0,n));
+            assert_eq!(p.pages,usize::from(n!=0));
+            for d in [PageMove::Newest,PageMove::Newer,PageMove::Older,PageMove::Oldest]{assert_eq!(p.moved(d),p);}
+        }
+    }
+    #[test]fn history_every_retained_row_exactly_once(){
+        for n in [11,20,32,128,256,1024]{
+            let rows:Vec<_>=(0..n).collect();
+            let first=HistoryPage::new(n,0);
+            let mut shown=Vec::new();
+            for index in 0..first.pages{
+                let p=HistoryPage::new(n,index);
+                shown.extend(p.newest_first(&rows).copied());
+            }
+            assert_eq!(shown,rows.iter().rev().copied().collect::<Vec<_>>());
+        }
+    }
+    #[test]fn history_moves_and_clamps_at_boundaries(){
+        let first=HistoryPage::new(128,0);
+        let last=first.moved(PageMove::Oldest);
+        assert_eq!((last.index,last.pages,last.start,last.end),(12,13,120,128));
+        assert_eq!(last.moved(PageMove::Older),last);
+        assert_eq!(first.moved(PageMove::Newer),first);
+        assert_eq!(last.moved(PageMove::Newest),first);
+        assert_eq!(last.moved(PageMove::Newer).moved(PageMove::Older),last);
+        let reduced=HistoryPage::new(11,last.index);
+        assert_eq!((reduced.index,reduced.start,reduced.end),(1,10,11));
+    }
+    #[test]fn history_refresh_tracks_newest_relative_order(){
+        let mut rows:Vec<_>=(0..10).collect();
+        let p=HistoryPage::new(rows.len(),0);
+        rows.push(10);
+        let refreshed=HistoryPage::new(rows.len(),p.index);
+        assert_eq!(refreshed.newest_first(&rows).copied().collect::<Vec<_>>(),(1..=10).rev().collect::<Vec<_>>());
+        assert_eq!(refreshed.moved(PageMove::Older).newest_first(&rows).copied().collect::<Vec<_>>(),vec![0]);
+    }
+    #[test]fn same_screen_skips_clean_nav(){
+        let s=ViewState::default();
+        for tag in 0..5{assert!(!s.update_nav(tag,2,2));}
+    }
+    #[test]fn transition_updates_only_two_buttons(){
+        let s=ViewState::default();
+        assert_eq!((0..5).filter(|&tag|s.update_nav(tag,1,3)).collect::<Vec<_>>(),vec![1,3]);
+    }
+    #[test]fn failed_nav_retries_every_button_until_success(){
+        let mut s=ViewState::default();s.nav_finished(false);
+        for tag in 0..5{assert!(s.update_nav(tag,2,2));}
+        s.nav_finished(false);assert!(s.update_nav(4,2,3));
+        s.nav_finished(true);assert!(!s.update_nav(4,2,3));
+    }
+    #[test]fn failed_body_blocks_actions_until_rebuilt(){
+        let mut s=ViewState::default();assert!(s.body_valid());
+        s.body_failed();assert!(!s.body_valid());s.nav_finished(true);assert!(!s.body_valid());
+        s.body_ready();assert!(s.body_valid());
+    }
+}

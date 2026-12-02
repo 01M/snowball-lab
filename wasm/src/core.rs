@@ -22,7 +22,20 @@ pub enum Response {
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Purchase { pub index:usize,pub level:u32,pub from:u32,pub to:u32,pub balance:u32 }
 #[derive(Clone, Debug, Default)]
-pub struct Review { pub hits:u32, pub misses:u32, pub coins:u32, pub spent:u64, pub throw_chance:Option<u32>,pub mixed_chance:bool }
+pub struct Review {
+    pub hits:u32,pub misses:u32,pub coins:u32,pub spent:u64,
+    pub throw_chance:Option<u32>,pub mixed_chance:bool,
+    pub collections:u32,pub collected:u32,pub purchases:u32,
+    pub chance_sum:u64,pub opening_balance:u32,
+}
+impl Review{
+    pub fn throws(&self)->u64{u64::from(self.hits)+u64::from(self.misses)}
+    pub fn net(&self)->i128{i128::from(self.coins)-i128::from(self.spent)}
+    pub fn mean_listed_chance(&self)->Option<f64>{
+        let n=self.throws();
+        (n>0).then(||self.chance_sum as f64/n as f64)
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Tracker {
     pub state: Option<Stats>, pub review: Review, pub stale: Option<&'static str>,
@@ -255,7 +268,7 @@ impl Tracker {
             self.reconciliation=if self.state.is_none(){"initial snapshot"}
                 else if self.stale.is_some(){"recovered from stale"}
                 else if matched{"matched"}else{"snapshot differs"};
-            if !matched||self.stale.is_some(){self.review=Review::default();self.segment=id;}
+            if !matched||self.stale.is_some(){self.review=Review{opening_balance:fresh.coins,..Review::default()};self.segment=id;}
             self.state=Some(fresh);self.stale=None;
             self.accepted=self.accepted.saturating_add(1);return "stats accepted";
         }
@@ -272,7 +285,9 @@ impl Tracker {
             Response::Collect{gained,left,capacity}=>{
                 if gained==0||capacity!=s.capacity||left>capacity||s.balls.checked_add(gained)!=Some(left){return self.reject("collection inventory mismatch");}
                 let Some(n)=s.collected.checked_add(gained) else{return self.reject("collection overflow");};
-                s.balls=left;s.collected=n;
+                let Some(collected)=review.collected.checked_add(gained) else{return self.reject("segment collection overflow");};
+                let Some(collections)=review.collections.checked_add(1) else{return self.reject("segment collection count overflow");};
+                s.balls=left;s.collected=n;review.collected=collected;review.collections=collections;
             }
             Response::Purchase(p)=>{
                 let Some(&(level,max))=s.upgrades.get(p.index) else{return self.reject("invalid purchase item");};
@@ -289,7 +304,8 @@ impl Tracker {
                 let Some(spent)=review.spent.checked_add(u64::from(o.cost)) else{return self.reject("purchase total overflow");};
                 s.coins=p.balance;s.upgrades[p.index].0=p.level;
                 match p.index{0=>s.capacity=p.to,1=>{},2=>s.chance=p.to,3=>s.cooldown=p.to,_=>unreachable!()}
-                review.spent=spent;
+                let Some(purchases)=review.purchases.checked_add(1) else{return self.reject("segment purchase count overflow");};
+                review.spent=spent;review.purchases=purchases;
             }
             Response::Throw{hit,reward,left}=>{
                 if reward!=if hit{10}else{3}||s.balls.checked_sub(1)!=Some(left){return self.reject("throw inventory or reward mismatch");}
@@ -300,6 +316,8 @@ impl Tracker {
                 s.balls=left;s.coins=coins;s.hits=h;s.misses=m;
                 if let Some(chance)=review.throw_chance{review.mixed_chance|=chance!=s.chance;}
                 else{review.throw_chance=Some(s.chance);}
+                let Some(chance_sum)=review.chance_sum.checked_add(u64::from(s.chance)) else{return self.reject("segment chance sum overflow");};
+                review.chance_sum=chance_sum;
                 review.hits=review.hits.saturating_add(u32::from(hit));
                 review.misses=review.misses.saturating_add(u32::from(!hit));review.coins=earned;
             }
@@ -597,6 +615,51 @@ mod tests {
         assert_eq!(t.apply(4,4,Response::Throw{hit:false,reward:3,left:0}),"event accepted");
         assert_eq!(t.state.as_ref().unwrap().coins,227);assert_eq!(t.review.coins,13);assert_eq!(t.review.spent,40);
         assert_eq!(t.review.throw_chance,Some(54));assert!(t.review.mixed_chance);
+    }
+    #[test]fn segment_counts_non_throw_actions_and_flow(){
+        let mut t=seeded();
+        assert_eq!(t.review.opening_balance,254);
+        assert_eq!(t.apply(2,2,Response::Collect{gained:4,left:6,capacity:8}),"event accepted");
+        assert_eq!(t.apply(3,3,Response::Cooldown),"cooldown; unchanged");
+        let q=purchase_shop(&t);
+        let purchase=Response::Purchase(Purchase{index:2,level:2,from:54,to:58,balance:214});
+        assert_eq!(t.apply_with_shop(4,4,purchase.clone(),Some(&q)),"event accepted");
+        assert_eq!(t.apply(4,4,purchase),"duplicate");
+        assert_eq!((t.review.collections,t.review.collected,t.review.purchases,t.review.throws()),(1,4,1,0));
+        assert_eq!(t.review.net(),-40);assert_eq!(t.review.mean_listed_chance(),None);
+        assert_eq!(i128::from(t.state.as_ref().unwrap().coins)-i128::from(t.review.opening_balance),t.review.net());
+    }
+    #[test]fn segment_matching_stats_preserves_counters(){
+        let mut t=seeded();
+        assert_eq!(t.apply(2,2,Response::Collect{gained:4,left:6,capacity:8}),"event accepted");
+        assert_eq!(t.apply(3,3,Response::Throw{hit:true,reward:10,left:5}),"event accepted");
+        let mut fresh=t.state.clone().unwrap();fresh.times_hit+=1;
+        assert_eq!(t.apply(4,4,Response::Stats(fresh)),"stats accepted");
+        assert_eq!(t.segment,1);assert_eq!(t.review.collected,4);assert_eq!(t.review.throws(),1);
+        assert_eq!(t.review.opening_balance,254);assert_eq!(t.review.net(),10);
+        assert_eq!(t.review.mean_listed_chance(),Some(54.0));
+    }
+    #[test]fn segment_recovery_and_mismatch_reset_all_counters(){
+        for stale in [false,true]{
+            let mut t=seeded();
+            assert_eq!(t.apply(2,2,Response::Collect{gained:4,left:6,capacity:8}),"event accepted");
+            let mut fresh=t.state.clone().unwrap();
+            if stale{t.apply(3,3,Response::Invalid("unknown"));}else{fresh.coins+=1;}
+            let opening=fresh.coins;
+            assert_eq!(t.apply(4,4,Response::Stats(fresh)),"stats accepted");
+            assert_eq!(t.segment,4);assert_eq!(t.review.opening_balance,opening);
+            assert_eq!((t.review.collections,t.review.collected,t.review.purchases,t.review.throws(),t.review.net()),(0,0,0,0,0));
+            assert_eq!(t.review.mean_listed_chance(),None);
+        }
+    }
+    #[test]fn segment_mean_chance_weights_actual_throws_not_upgrades(){
+        let mut t=seeded();let q=purchase_shop(&t);
+        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
+        assert_eq!(t.apply_with_shop(3,3,Response::Purchase(Purchase{index:2,level:2,from:54,to:58,balance:224}),Some(&q)),"event accepted");
+        assert_eq!(t.review.mean_listed_chance(),Some(54.0));
+        assert_eq!(t.apply(4,4,Response::Throw{hit:false,reward:3,left:0}),"event accepted");
+        assert_eq!(t.review.mean_listed_chance(),Some(56.0));assert!(t.review.mixed_chance);
+        assert_eq!(t.review.net(),-27);assert_eq!(t.review.purchases,1);
     }
     #[test]fn last_rejection_survives_recovery(){
         let mut t=seeded();

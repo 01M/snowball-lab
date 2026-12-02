@@ -1,5 +1,195 @@
 # Changelog
 
+## 2.1.0 — Beyond the Snowball
+
+- Expanded local event history (1024) and segment archive (256), with cumulative journal totals after eviction, v3-to-v4 in-place reading, conservative initial-write protection and no deleted legacy history import.
+- Reworked five native screens: three leaderboard metrics, observed rank summaries, elapsed-time charts, journal and archive filters, pagination, retained JSON/CSV export, and retained/cumulative analytics.
+- Validated shop quotes and bounded offline upgrade comparisons/simulation, explicit timing assumptions, observed price catalog and combined offer cost.
+- English/Russian interface, optional Composer quick actions (copy only), opt-in desktop shortcut, local preferences and redacted diagnostics.
+- Stronger identity, stale-state, partial-edit, account and UI-event guards. Same plugin identity and gateway-only grant; no automated commands or outgoing game requests.
+- Independent chart modes: Wide SVG Trends, Text Balance; optional manual fallback due to host SVG registry limit. See release notes for upgrade and rollback cautions.
+- Prior dev.47: 166/166 native tests, native benchmark, clean WASM pack and normal upgrade/restart verified; dev.48 sampled host checks passed. Final native suite passed (166/166); corrected final WASM pack passed (303305 bytes). A chart callback compilation error was fixed without changing model, storage or chart defaults. User confirms final version works; uploaded component hash verified. See the [public release notes](wasm/RELEASE_NOTES.md) and [validation ledger](wasm/RELEASE_CHECKLIST.md).
+
+## 2.1.0-dev.49 — Independent chart defaults
+
+- Restore Wide SVG by default for Leaderboard Trends on user feedback; retain Text by default for Balance history. Independent in-memory mode selection, reset on account change/reload. Both retain Compact/Wide/Text and the SVG fallback warning.
+- Dev.48 host screenshots show 127 retained observations, zero UI errors and storage warnings, functioning Text charts and first-page boundary buttons. Installed host 2026.12.02.1126-eee357b. Exact dev.48 test/build/hash not supplied.
+- No changes to history, model, permissions or renderer algorithms. Shared host SVG registry remains limited; switching to Text avoids registering dynamic chart SVGs, not a global fix. Dev.49 native/build/host verification pending, 166 native tests expected.
+
+## 2.1.0-dev.48 — Final host feedback
+
+- Default to the verified Text chart renderer on load/account reset. Keep optional Wide/Compact SVG with an explicit blank-chart fallback hint. The host's global 1024-asset registry remains a limitation; no claim to fix its implementation.
+- Hide unavailable page moves and skip no-op boundary redraws. Clarify throw filters include cooldown/empty-inventory responses; remove duplicate export note. No schema, model or grant changes.
+- Dev.47 host screenshots confirm journal/archive filter counts, archive arithmetic, restored history vs live stats, and Russian Overview. Dev.48 requires a fresh build and targeted smoke test; 166 native tests expected, no new test execution claimed.
+
+## 2.1.0-dev.47 — Pre-validation review
+
+- Preserve ambiguous-read status across rejected journal/archive mutations; check both value and key presence before first writes to historical records, including legacy Hits fallback destination. If a record reappears or the first write returns an error, block further writes to that record until reload. No transactional absence/disk guarantee from SDK.
+- Clarify cumulative vs retained journal explanation and ambiguous empty state; display journal warnings, localize remaining two session decimal strings, remove production-only unused plot toggle.
+- One new storage status regression test (166 expected). No new features, storage schema, grants or model changes; combined native/WASM/host validation pending.
+
+## 2.1.0-dev.46 — Cross-screen polish
+
+- Tighten plugin-owned page/content gaps; distinguish leaderboard metric/view groups, keep exact receipt coverage in methodology and use locale-aware grouped integer values and neutral zero deltas.
+- Direct Wide / Compact / Text chart controls, shared scale and elapsed scope outside the plot grid; retain proven SVG tile dimensions and text fallback.
+- Compact empty current segment, separate cumulative and retained journal summaries with throws/hits/accuracy/collected, keep full export with journal heading and distinguish collects from hits.
+- Collapsible diagnostic explanations, explicit reconciliation and tracked response labels, fill percentages with near-capacity warning, simplified settings. No new persistence, SDK permissions or model changes.
+- One integer formatting regression test (165 expected); source-only candidate. Host layout/behavior, tests, build and performance not yet verified.
+
+## 2.1.0-dev.45 — Practical analytics
+
+- Journal filters (all, throws including failed attempts, collects including cooldown, purchases, stats), matching-count pagination and full retained export independent of filter.
+- Saved segment All / With throws and accuracy (undefined without throws); v1 does not identify collection/purchase activity. Personal rank retained last/best/worst and change per observation, including across page boundaries.
+- Clarify hits-first model objective, purchase gap vs upfront comparison, hour horizon and combined offer price. Keep Monte Carlo parameters unchanged after independent synthetic JS comparison (24 scenario cases; alternate 16+64 shortlist matched 256-run reference 24/24 versus current 23/24; only changed case improved reference mean hits by 0.172/hour; not proof of optimality or a WASM benchmark).
+- Four additional host-independent tests (164 expected), source only. No schema/grant changes relative to dev.44. Native, build and host tests pending.
+
+## 2.1.0-dev.44 — Bounded storage expansion
+
+- Retain 1024 journal events and 256 archive segments (8x), with independent 128/64 KiB decoder bounds and unchanged other storage limits. Journal v4 reads strict current v3 in place, preserving cumulative totals and retained rows even after historical eviction; no deleted legacy archive import or new keys. Archive v1 encoding unchanged.
+- Report exact journal evictions, unknown past archive evictions, consistent localized capacity labels, and guard initial writes against a key reappearing after ambiguous read. Failed initial writes require reload. SDK absence/error ambiguity and queued durability remain limitations.
+- Expand fixtures, add v3 upgrade, max-width and archive continuity tests, update synthetic benchmark. Native/WASM/host execution pending; no stable release. Older builds cannot read journal v4 or expanded archives; back up storage before updating.
+
+## 2.1.0-dev.43 — Screenshot-driven UI follow-up
+
+- Move secondary navigation and methodology actions before the scroll body, preserving error recovery. Use compact metric grids, fractional leaderboard indicators, exact-second window coverage.
+- Merge duplicate analytics until eviction; compact empty Review, color journal events and mark segment transitions within each page. Preserve data and exports.
+- Clarify per-offer affordability, comparison labels and model ending balance delta; single catalog table. Separate catalog and Hits rank counts; compact settings and status. Localize selected numeric displays.
+- Dev.42 passed native/WASM build; all five main sections reviewed via screenshots. Two additional tests (155 expected). Dev.43 validation pending; animation branch not merged.
+
+## 2.1.0-dev.42 — Diagnostics WASM build fix
+
+- Fix E0308 in content(): propagate diagnostics_view() errors and return the constructed root Node, as for other screens.
+- Dev.41 passed 153/153 native tests in 0.25 s; the pinned SDK compiler rejected the UI glue. Dev.42 requires a new WASM build. No new native tests or behavior changes beyond the corrected dispatch.
+
+## 2.1.0-dev.41 — Cross-screen consistency and empty-state audit (UI Polish 2.0, step 6)
+
+- Compact wrapping rows, remove repeated version strip, keep chart anchors and current-balance caveats visible, move methodology control before leaderboard data.
+- Distinguish missing reads from known zero in Storage, clarify in-memory counts, improve missing/empty archive, journal, rank and catalog states; disable unavailable exports. Keep account-not-present distinct from waiting for /stats.
+- Fix Russian Pelted terminology and shorten labels; audit direct literal translations and add two tests (153 expected).
+- Source audit only; grouped dev.38–41 build and host validation pending. No changes to parser, economy, storage schema or grants.
+
+## 2.1.0-dev.40 — Diagnostics and Settings (UI Polish 2.0, step 5)
+
+- Separate Status, Storage and Settings inside Diagnostics. Group parser, update and owner counters, preserve freshness and safety caveats.
+- Eight storage records in a labeled status table, explicit unavailable counts, queued writes unconfirmed; shared status source with unchanged diagnostics v1 export.
+- Compact preference sections and require active Settings for preference actions; language, Composer, shortcut policy and persisted format unchanged. Reset explanation includes English default.
+- One presentation regression test added (151 expected); native and host validation pending.
+
+## 2.1.0-dev.39 — Economy visual polish (UI Polish 2.0, step 4)
+
+- Compact shop and catalog effects, clear price/affordability and missing coins; preserve full receipt timestamps.
+- Separate no-purchase baseline and incremental hit/net coin comparison; highlight best positive displayed deltas, including ties. No model changes.
+- Group timing controls by scenario with disabled bounds; clarify simulation plans, signed results, completion and methodology.
+- Two presentation tests added (150 expected); native and host validation pending.
+
+## 2.1.0-dev.38 — Balance scopes and reading order (UI Polish 2.0, steps 2/3)
+
+- Filter balance graph by 15m, 1h, all retained or exact active tracker segment, anchored to latest retained receipt and monotonic clock suffix. Distinguish empty and same-time scopes; leave journal summaries and exports unchanged.
+- Improve Braille proportions and use a sixth informational cell in Wide Trends; keep both renderers and preserve true gaps. Show essential caveats with expandable methodology in Leaderboard and Session.
+- Put personal rank before public scores and current segment before archived segments, including stale and empty states. Use wide throw count and fractional accuracy indicators in Review.
+- Three native tests added (148 expected). Dev.37 host screenshots confirm both renderers; dev.38 compilation and visual checks pending.
+
+## 2.1.0-dev.37 — Compact Overview and chart layout (UI Polish 2.0, step 2b)
+
+- Add Account statistics heading; one metrics grid, tighter label/value spacing, consistent upgrade groups and observed effects. Move account-wide counters above upgrades; remove routine storage footer from Overview (Diagnostics retains it).
+- Unify bar geometry with a bounded 21-state fill palette; exact numeric values unchanged. Wide Trends two columns, Compact one, same plot tile count.
+- Remove invisible local PNG experiment after real dev.36 screenshots. Add optional local Braille text renderer for balance and Trends; distinct runs, bounded raster, no new SVG assets. Default remains SVG, actual font support and layout pending.
+- Four native tests added (145 expected). No changes to game rules, storage keys or permissions. Dev.37 build pending.
+
+## 2.1.0-dev.36 — Chart clarity and local image probe (UI Polish 2.0, step 2a)
+
+- Keep existing tiled chart sizes; thicken lines and distinguish balance segment boundaries, including singleton segments, without connecting gaps. Add explicit scale/elapsed time and plotted segment counts. Compact repeated leaderboard metadata and distinguish current chart size from switch action.
+- Inspect pinned SDK image and icon paths; add a manually enabled synthetic PNG capability probe in Diagnostics. No additional permission, account data in images, or production renderer change. Host visibility and SVG cache behavior require testing.
+- One new native regression test (141 expected). Native/WASM and real-client visual validation pending.
+
+## 2.1.0-dev.35 — Overview visual hierarchy (UI Polish 2.0, step 1)
+
+- Group balance and hits, and pair each inventory/accuracy label and figure with its own fractional indicator and compact context. Reuse the same metrics for the clearly labeled historical Overview. Keep stale and empty states explicit; no unknown-accuracy bar.
+- Replace redundant technical lines with a single accepted-snapshot receipt age, distinguishing missing receipt and clock reversal. Move exact accepted and verified stats receipt timestamps and caveat to Diagnostics. Keep upgrades ahead of secondary segment context.
+- Two new native tests (140 expected); existing shortcut preset test now covers labels. Build and visual validation pending. Main is based on tested dev.33; dev.34 animation branch remains separate. No game storage, parsing or grants changes.
+
+## 2.1.0-dev.33 — Regression hardening (polish step 8)
+
+- Guard pending Quick Actions dialog across detected account transitions and Composer unmount/remount, including language changes. Track account epochs on rendered pages to catch observed A→B→A before redraw. Same-tag host events after redraw cannot be uniquely attributed.
+- Invalidate exact personal rank evidence on routed recognized malformed leaderboard rows while retaining historical public snapshots. Do not remove unrelated newer personal evidence.
+- Three added native tests (138 expected); static review complete for this pass, compiler, host integration and performance checks pending. No game storage schema/key, grant or automation changes.
+
+## 2.1.0-dev.32 — Bounded model cache and performance harness (polish step 7)
+
+- Reuse unchanged deterministic Monte Carlo scenarios for the same complete validated model input; changing a single interval need not recompute the other two. Preserve seeds, sequence scoring, retention and storage write timing.
+- Skip strictly disjoint tile segments before floating-point clipping; keep boundary behavior. Fix Refresh button label on language changes.
+- Add a standalone optimized synthetic native benchmark and controlled Phoenix measurement protocol. Three added native tests (135 expected). Actual timings, build and host measurements pending.
+
+## 2.1.0-dev.31 — English/Russian presentation (polish step 6b)
+
+- Add English/Russian selector in Diagnostics; translate navigation, screen labels, dynamic messages, durations, upgrade effects, event descriptions, known statuses and Quick Actions. Unknown canonical strings fall back to English. Parser, logs and canonical exports remain language-independent.
+- Persist language in the existing UI preference record using schema 2; read schema 1 with English default and preserve Composer/preset choices. Only explicit changes write preferences. Reset restores English; no game data schema/key or permission changes.
+- Clarify empty history/storage states. Three added native tests (132 expected); compilation, actual full translation coverage, language switching, persistence and host layout remain pending.
+
+## 2.1.0-dev.30 — Persistent UI preferences (polish step 6a)
+
+- Add Composer entry opt-out and retry, three selectable Ctrl+Alt digit presets (7/8/9) and explicit UI preference reset in Diagnostics. Key interception remains off after plugin reload; change preset while disabled. Guard callbacks against inactive presets.
+- Store only Composer visibility and selected preset in a separate checksummed preferences record. Installation-wide, no account identifiers. Preserve invalid records until explicit reset; distinguish queued writes from disk confirmation. Existing game keys, schemas and grants unchanged.
+- Three added native test cases (129 expected). Actual build, host mount/unmount, key callbacks and preference restoration pending. Russian localization remains a separate unfinished substep.
+
+## 2.1.0-dev.29 — Observation span and statistical uncertainty (polish step 5)
+
+- Show current segment first/last accepted-state receipt and elapsed observation span, including idle time. Ignore rejected, duplicate, cooldown and non-state events; keep span frozen while stale and reset on segment/account change. Backwards receipt clock steps invalidate duration until a new segment.
+- Share one host-independent Wilson 95% interval calculator for common-chance session samples and separate retained listed-chance groups. Use widened counts, explicit empty sample handling, and bounded endpoints. Do not pool mixed-chance throws or present marginal intervals as simultaneous tests or fairness evidence.
+- Five added host-independent tests (126 expected), no storage or grant changes. Native/WASM compilation and real-client verification pending.
+
+## 2.1.0-dev.28 — Navigation memory, catalog timestamps and diagnostics (polish step 4)
+
+- Remember successful top-level screen, subviews and historical page positions while the same account session remains active; reset on account change or plugin reload. Quick Actions Open statistics explicitly opens Overview. Detect previous-account body actions and redraw Overview instead of applying them.
+- Display existing validated offer receipt UTC and effect units in Catalog; distinguish upgrades without observed offers. No inferred prices.
+- Add explicit Copy diagnostics (clipboard only): typed aggregate counts, boolean flags, allowlisted storage statuses and strictly recognized host version. Excludes IDs, raw messages, gameplay values, paths and arbitrary errors; actual clipboard delivery pending.
+- Five added host-independent tests (121 expected). No storage schema/key, grant or game logic changes. Native/WASM compilation and real-client verification pending.
+
+## 2.1.0-dev.27 — Retained history pagination (polish step 3)
+
+- Show all retained journal entries, personal rank records in each category and saved observation segments in ten-row newest-first pages. Add Newest/Newer/Older/Oldest controls, range labels and disabled boundary buttons.
+- Keep separate page indices; clamp to current retained length, reset on account change, panel reopen and rank category change. Ignore page actions for the wrong section and redraw on detected account change. Pages are relative to the newest retained record and may shift when observations arrive.
+- Export still copies all retained journal rows regardless of current page. No changes to retention limits, schemas, keys, grants or game behavior. Four added host-independent tests (116 expected); compilation and live verification pending.
+
+## 2.1.0-dev.26 — Navigation and chart layout (polish step 2)
+
+- Place top-level navigation and Refresh outside a dedicated 520px bounded scroll body; wrap main navigation when needed. Preserve redraw recovery in the body container. The host can still scroll the outer modal on very short windows. Remove redundant Back to shop.
+- Use wide (18×2) or compact (12×1) SVG tile grids for leaderboard trends and journal balances. Move trend labels above plots, clip on both axes with common scales, preserve vertical same-X transitions and segment gaps. Toggle size locally; default wide, reset on account change. No external images or network calls.
+- Four additional host-independent tests (112 expected), including seam clipping, vertical changes, common scales and disconnected journal segments. Native/WASM build, actual Phoenix layout and performance verification pending. No storage or grant changes.
+
+## 2.1.0-dev.25 — Observation freshness and rank presentation (polish step 1)
+
+- Record accepted-state and verified stats receipt times separately in account-session memory. Cooldowns, duplicates, shop and rejected responses do not advance state freshness. Archive and journal writes share the same receipt timestamp for an event. Display account accuracy and segment accuracy separately; age does not guarantee current state.
+- Show last known own rank with explicit historical label and receipt time when no live own response matches the latest public snapshot. Saved rank history is never promoted to live evidence. Applies to all three categories.
+- Clarify missing-storage ambiguity in status messages and Diagnostics; no change to storage API, schemas, keys or permissions. Temporary journal cleanup remains removed.
+- Five added host-independent tests (108 expected); native/WASM compilation and real-client verification pending. Navigation and charts remain the next polish step.
+
+## 2.1.0-dev.24 — Remove verified temporary journal cleanup
+
+- Remove both obsolete journal deletion calls and the associated log/comment. Journal v3 storage and all other keys remain unchanged. No migration, game logic or grant changes.
+- Dev.23 passed 103 native tests and clean WASM packing; principal live Windows/Phoenix checks, matching exports and normal restart restoration were reported successful. Disk inspection confirmed old journal keys absent and v3 counters intact. Record evidence and outstanding live negative cases in the release checklist.
+- Record purchased Aim Training VI and observed level VII quote. Final candidate build and smoke validation pending; stable v2.0.0 unchanged.
+
+## 2.1.0-dev.23 — Build inputs and release documentation (audit step 10)
+
+- Fix the stale manual source copy list: discover the complete src tree, copy missing files, verify hashes and reject changed or unexpected existing sources in a reused SDK checkout. Check existing output before preparation. This addresses missing storage_codec.rs and ui_state.rs in clean WASM builds.
+- Refresh architecture and build documentation, distinguish current development from stable download, and consolidate outstanding verification and temporary journal cleanup into a canonical release checklist.
+- No game logic, storage schema or grant changes. 103 expected native tests, unchanged; PowerShell build script execution, native tests and WASM/Phoenix validation pending.
+
+## 2.1.0-dev.22 — UI recovery and navigation (audit step 9)
+
+- Detach an outdated body when building its replacement fails and reject body actions until a successful redraw. Keep top-level navigation and Refresh for recovery; count UI errors and explain local-only refresh. SDK insert/remove return no status, so visual delivery is not confirmed.
+- Update only old/new navigation buttons on normal screen transitions; retry all buttons after an update failure. Catalog is accessible as a regular Economy subtab.
+- Header and shortcut refresh an existing page instead of doing nothing; Quick Actions has a scoped dialog guard, still only copies literal commands or opens local statistics. Required initialization handles are published after both gateway subscriptions succeed.
+- Four additional host-independent UI state tests (103 expected); native/WASM compilation and real-client verification pending. No storage or grant changes.
+
+## 2.1.0-dev.21 — Session review semantics (audit step 8)
+
+- Count verified collections, collected snowballs and purchases within the active observation segment. Track opening balance and show gross earnings, spending and net observed flow even before the first throw.
+- Compare observed accuracy with the throw-weighted mean listed chance, not the current upgrade value. Keep common-chance Wilson intervals only for non-mixed samples. Current listed chance is shown separately.
+- Matching stats preserve segment counters; mismatch or stale recovery resets them with a new opening balance. Historic archive rows remain gross earnings only; no inferred historical expenses, schema or grant changes.
+- Four additional host-independent tests (99 expected); native/WASM compilation and real-client validation pending.
+
 ## 2.1.0-dev.20 — Storage and rendering overhead (audit step 7)
 
 - Use a shared numeric checksum and direct-to-String encoder for board, archive, journal and history. Preallocate numeric buffers; preserve exact serialized bytes and schema.

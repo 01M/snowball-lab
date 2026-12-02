@@ -1,0 +1,25 @@
+# Performance validation (dev.32)
+
+## Static review
+
+- Persistence is bounded: 2,048 public snapshots per category, 32 saved segments, 128 journal rows, 128 rank rows per category, up to 40 catalog offers, and 4,096 dedup entries. A full board write serializes 24,578 numeric payload fields plus checksum. The host queues writes; no disk acknowledgment. Retain immediate queueing rather than introducing a debounce that could lose additional observations.
+- Full retained boards are shared by Rc for view rendering. Archive clone is at most 32 rows; pagination copies at most ten rank/journal entries. No full tracker dedup map cloned for display.
+- Wide charts have 36 SVG icons per plot, 180 for five leaderboard plots versus 60 in compact mode. This is a node count, not measured memory or GPU cost. Integer disjoint rejection avoids unnecessary floating-point clipping but leaves the same output geometry. The host still renders each tile.
+- Simulation uses 65 candidate sequences for four offers, 16 screening and 64 held-out runs for selected and baseline sequences per scenario. The cache holds only one complete input and three scenarios. Repeated validated identical offers need not invalidate the cache; actual changed inputs miss. No changes to trials, seeds, or selection rules.
+- Page, shortcut and Composer handles are owned resources. Dropping handles and detaching prior bodies is visible in source, not proof the host releases all resources. Do not claim leak-free behavior without measurement.
+
+## Native measurement
+
+From the repository root run `rustc --edition=2024 -O .\wasm\bench.rs -o $env:TEMP\snowball-dev32-bench.exe` and execute that binary (see README for guarded commands). Run three times with the same power state and idle background; retain output, compiler version, commit and CPU. Fixtures are synthetic, at the retained limits, validated by round-trip assertions. The 40-quote fixture stresses codec capacity, not actual observed game levels. Median and nearest-rank p95 represent single operations after three warmups; no performance acceptance threshold is assumed. Native timings are not WASM/host/disk timings.
+
+## Phoenix measurement (manual, after build)
+
+Use same host version, machine, channel and window size; no automated commands or input. Record exact plugin build/hash. Compare dev.23 and the final candidate only if feasible without changing or deleting history; otherwise document the difference in stored rows and test current candidate alone.
+
+1. With Phoenix normally restarted, close panel, wait for idle. Record Phoenix process private memory and working set (include relevant processes consistently), CPU and current Diagnostics.
+2. Open/close panel manually 20 times on Overview. Repeat in groups of 10 on Leaderboard Trends (Wide and Compact) and Session Saved analytics. Record memory after each group with panel closed and after an idle period, not only peak. Record visible glitches/errors. Keep channel activity and other applications stable; note if they change.
+3. For each chart size, record approximate open/redraw latency from screen recording if available; state method and resolution. Compare narrow and normal windows. Repeat a few times to distinguish cold and warm redraws.
+4. Open Simulation with validated shop; repeat Refresh, change only interval A, open Simulation again. Compare Comparison and Simulation B/C outputs before/after. Record responsiveness and native benchmark output; do not infer host timings from it.
+5. Check Diagnostics for errors and normal restart persistence. Growing working set alone is not proof of a leak; repeat cycles and compare private memory after idle. Do not force GC, delete cache, kill process or change settings merely to improve measurements.
+
+Dev.33 synthetic optimized native measurements were executed and recorded in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), section 6 (one run, rustc 1.100.1). Full-record encoded sizes: board 213020 B, archive 3549 B, journal 9135 B, history 7206 B. These are fixture sizes, not host limits or disk durability. Dev.47 repeated the optimized native harness successfully (one run, 2026-12-02; compiler version not included in log). Full-record encoded sizes: board 213020 B, archive 28190 B, journal 73502 B, history 7206 B. Archive/journal increased capacity 8x; median encode/decode 0.1629/0.1485 ms and 0.2545/0.2719 ms respectively. Full simulation median/p95 5.2448/6.2390 ms; same cache 0.0002/0.0002 ms. See release checklist section 13 for full timings. No need for speculative optimization based on this native run. Phoenix measurements remain pending. See [ROADMAP.md](ROADMAP.md), stages 1 and 9.

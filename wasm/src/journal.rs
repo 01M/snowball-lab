@@ -1,12 +1,30 @@
 //! Bounded journal and cumulative totals of accepted incoming observations.
 use crate::core::{Response,Tracker};
-pub const LIMIT:usize=128;
+pub const LIMIT:usize=1024;
+const V3_LIMIT:usize=128;
+const V3_MAX_BYTES:usize=32_768;
+pub const SCHEMA:u64=4;
 const WIDTH:usize=9;
 const TOTAL_WIDTH:usize=6;
-const MAX_BYTES:usize=32_768;
+// 114 bytes/row is a conservative legal decimal-field bound, plus header/checksum.
+const MAX_BYTES:usize=128*1024;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Event{Snapshot,Collect(u32),Hit,Miss,CollectCooldown,ThrowCooldown,Empty,Purchase{index:u8,cost:u32}}
+/// Presentation-only filters: include unsuccessful attempts in Throws/Collects.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum EventFilter{All,Throws,Collects,Purchases,Stats}
+impl EventFilter{
+    pub fn matches(self,event:Event)->bool{
+        match self{
+            Self::All=>true,
+            Self::Throws=>matches!(event,Event::Hit|Event::Miss|Event::ThrowCooldown|Event::Empty),
+            Self::Collects=>matches!(event,Event::Collect(_)|Event::CollectCooldown),
+            Self::Purchases=>matches!(event,Event::Purchase{..}),
+            Self::Stats=>event==Event::Snapshot,
+        }
+    }
+}
 impl Event{
     pub fn from_response(r:&Response,command:&str)->Option<Self>{
         match (r,command){
@@ -141,24 +159,60 @@ impl Totals{
         Self::from_numbers(&prefix)
     }
 }
-pub const BALANCE_TILES:u32=12;
+use crate::board::{PlotSize,tile_path};
 /// Receipt-time plot of the newest nondecreasing clock suffix. Never connect
 /// distinct observation segments; points and lines are display-only.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum BalanceWindow{All,Minutes15,Hour1,Current(u64)}
+impl BalanceWindow{
+    /// Time windows end at the last retained receipt, not the wall clock.
+    /// Filter the latest monotonic suffix before applying time/segment scope.
+    fn rows(self,entries:&[Entry])->&[Entry]{
+        let start=entries.windows(2).rposition(|w|w[1].time<w[0].time).map_or(0,|i|i+1);
+        let rows=&entries[start..];
+        let Some(last)=rows.last()else{return rows;};
+        match self{
+            Self::All=>rows,
+            Self::Minutes15|Self::Hour1=>{
+                let duration=if self==Self::Minutes15{900_000}else{3_600_000};
+                let cutoff=last.time.saturating_sub(duration);
+                &rows[rows.partition_point(|e|e.time<cutoff)..]
+            }
+            Self::Current(segment)=>{
+                if segment==0||last.segment!=segment{return &rows[rows.len()..];}
+                &rows[rows.partition_point(|e|e.segment<segment)..]
+            }
+        }
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum BalanceCoverage{Empty,SameReceiptTime,Plot}
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct BalancePlot{
     pub first:u64,pub last:u64,pub min:u32,pub max:u32,pub count:usize,
     pub runs:Vec<Vec<(u32,u32)>>,
+    pub size:PlotSize,
 }
 impl BalancePlot{
-    pub fn tile(&self,tile:u32)->String{
+    /// Number of observation segments represented in the plotted clock range,
+    /// not the whole retained journal.
+    pub fn segment_count(&self)->usize{self.runs.len()}
+    pub fn tile(&self,col:u32,row:u32)->String{
+        use std::fmt::Write as _;
         let mut svg=String::new();
-        if tile>=BALANCE_TILES{return svg;}
-        let left=tile*24;let right=left+24;
+        if col>=self.size.columns()||row>=self.size.rows(){return svg;}
+        let left=col*24;let top=row*24;
         for run in &self.runs{
-            svg.push_str(&format!(r#"<path d="{}" stroke="currentColor" stroke-width="1.5" fill="none"/>"#,crate::board::tile_path(run,tile)));
-            for &(x,y) in run{
-                if x>=left&&(x<right||(tile+1==BALANCE_TILES&&x==right)){
-                    svg.push_str(&format!(r#"<circle cx="{}" cy="{y}" r="0.9" fill="currentColor"/>"#,x-left));
+            let path=tile_path(run,self.size,col,row);
+            if !path.is_empty(){let _=write!(svg,r#"<path d="{path}" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>"#);}
+            for (i,&(x,y)) in run.iter().enumerate(){
+                // Larger boundary markers distinguish actual segment ends,
+                // including a one-point segment. Interior observations stay small.
+                let radius=if i==0||i+1==run.len(){2}else{1};
+                // Include overlapping marker edges on both sides of tile seams.
+                if x.saturating_add(radius)>=left&&x<=left+24+radius&&y.saturating_add(radius)>=top&&y<=top+24+radius{
+                    let cx=i64::from(x)-i64::from(left);let cy=i64::from(y)-i64::from(top);
+                    let _=write!(svg,r#"<circle cx="{cx}" cy="{cy}" r="{radius}" fill="currentColor"/>"#);
                 }
             }
         }
@@ -188,9 +242,19 @@ impl Journal{
         out.chance_groups=groups.into_iter().map(|(chance,(hits,misses))|(chance,hits,misses)).collect();
         out
     }
-    pub fn balance_plot(&self)->Option<BalancePlot>{
-        let start=self.entries.windows(2).rposition(|w|w[1].time<w[0].time).map_or(0,|i|i+1);
-        let rows=&self.entries[start..];
+    pub fn balance_plot(&self,size:PlotSize)->Option<BalancePlot>{
+        self.balance_plot_window(size,BalanceWindow::All)
+    }
+    pub fn balance_coverage(&self,window:BalanceWindow)->BalanceCoverage{
+        let rows=window.rows(&self.entries);
+        match (rows.first(),rows.last()){
+            (Some(first),Some(last)) if first.time!=last.time=>BalanceCoverage::Plot,
+            (Some(_),Some(_))=>BalanceCoverage::SameReceiptTime,
+            _=>BalanceCoverage::Empty,
+        }
+    }
+    pub fn balance_plot_window(&self,size:PlotSize,window:BalanceWindow)->Option<BalancePlot>{
+        let rows=window.rows(&self.entries);
         let first=rows.first()?.time;let last=rows.last()?.time;
         let duration=last.checked_sub(first)?;
         if duration==0{return None;}
@@ -200,12 +264,12 @@ impl Journal{
         let mut runs:Vec<Vec<(u32,u32)>>=vec![];let mut previous=None;
         for e in rows{
             if previous!=Some(e.segment){runs.push(vec![]);previous=Some(e.segment);}
-            let x=(u128::from(e.time-first)*u128::from(BALANCE_TILES*24)/u128::from(duration)) as u32;
-            let y=if span==0{12}else{21-((u64::from(e.coins-min)*18+span/2)/span) as u32};
+            let x=(u128::from(e.time-first)*u128::from(size.width())/u128::from(duration)) as u32;
+            let y=size.y(u64::from(e.coins-min),span);
             let run=runs.last_mut().expect("segment started");
             if run.last()!=Some(&(x,y)){run.push((x,y));}
         }
-        Some(BalancePlot{first,last,min,max,count:rows.len(),runs})
+        Some(BalancePlot{first,last,min,max,count:rows.len(),runs,size})
     }
     pub fn push(&mut self,e:Entry)->bool{
         if self.account==0||!e.valid()||self.entries.last().is_some_and(|p|e.message<=p.message||e.segment<p.segment){return false;}
@@ -249,7 +313,7 @@ impl Journal{
     }
     pub fn encode(&self)->String{
         let mut v=Vec::with_capacity(3+TOTAL_WIDTH+self.entries.len()*WIDTH);
-        v.extend([3,self.account,self.entries.len() as u64]);
+        v.extend([SCHEMA,self.account,self.entries.len() as u64]);
         v.extend(self.totals.numbers());
         for e in &self.entries{
             let (kind,amount)=e.event.numbers();
@@ -265,10 +329,12 @@ impl Journal{
             let t=token.trim();if t.is_empty()||!t.bytes().all(|b|b.is_ascii_digit()){return None;}
             v.push(t.parse::<u64>().ok()?);
         }
-        let h=v.pop()?;if v.len()<3||v[0]!=3||v[1]!=account||checksum(&v)!=h{return None;}
+        let h=v.pop()?;if v.len()<3||v[1]!=account||checksum(&v)!=h{return None;}
+        let schema=v[0];
+        let limit=match schema{3 if raw.len()<=V3_MAX_BYTES=>V3_LIMIT,SCHEMA=>LIMIT,_=>return None};
         let n=usize::try_from(v[2]).ok()?;
         let header=3+TOTAL_WIDTH;
-        if n>LIMIT||v.len()!=header+WIDTH*n{return None;}
+        if n>limit||v.len()!=header+WIDTH*n{return None;}
         let mut j=Self::new(account);
         // Rebuild retained contributions to validate the stored cumulative totals.
         for x in v[header..].chunks_exact(WIDTH){
@@ -278,8 +344,10 @@ impl Journal{
         }
         let totals=Totals::from_numbers(&v[3..header])?;
         let prefix=totals.without(j.totals)?;
-        // Eviction is possible only once the retained window has filled.
-        if prefix.observations>0&&n!=LIMIT{return None;}
+        // A v3 prefix requires the old full window. In v4 an already-evicted
+        // v3 journal can grow from 128 to 1024 without losing cumulative totals.
+        // Neither format can legitimately have evicted rows with <128 retained.
+        if prefix.observations>0&&(n<V3_LIMIT||(schema==3&&n!=V3_LIMIT)){return None;}
         j.totals=totals;
         Some(j)
     }
@@ -293,6 +361,27 @@ mod tests{
         let event=Event::from_response(&r,command);
         let outcome=t.apply(id,id,r);
         event.and_then(|e|Entry::accepted(t,e,outcome,id,id*1000)).is_some_and(|e|j.push(e))
+    }
+    #[test]fn event_filters_partition_all_observations(){
+        let cases=[(Event::Snapshot,EventFilter::Stats),(Event::Collect(4),EventFilter::Collects),
+            (Event::Hit,EventFilter::Throws),(Event::Miss,EventFilter::Throws),
+            (Event::CollectCooldown,EventFilter::Collects),(Event::ThrowCooldown,EventFilter::Throws),
+            (Event::Empty,EventFilter::Throws),(Event::Purchase{index:2,cost:40},EventFilter::Purchases)];
+        for (event,expected) in cases{
+            assert!(EventFilter::All.matches(event));
+            for f in [EventFilter::Throws,EventFilter::Collects,EventFilter::Purchases,EventFilter::Stats]{
+                assert_eq!(f.matches(event),f==expected);
+            }
+        }
+        let mut j=Journal::new(42);
+        for id in 1..=35{assert!(j.push(entry(id,if id%2==0{Event::Hit}else{Event::Snapshot})));}
+        let before=j.encode();
+        let f=EventFilter::Throws;
+        let p=crate::ui_state::HistoryPage::new(j.entries.iter().filter(|r|f.matches(r.event)).count(),1);
+        let ids=p.newest_matching(&j.entries,|r|f.matches(r.event)).map(|r|r.message).collect::<Vec<_>>();
+        assert_eq!(ids,vec![14,12,10,8,6,4,2]);
+        assert_eq!(j.encode(),before);
+        assert_eq!(j.export_json().matches("\"receipt_ms\":").count(),35);
     }
     #[test]fn replay_observed_arithmetic(){
         let mut t=Tracker::default();let mut j=Journal::new(42);
@@ -320,7 +409,7 @@ mod tests{
     }
     #[test]fn bounded_and_ordered(){
         let mut j=Journal::new(42);
-        for message in 1..=200{assert!(j.push(Entry{message,time:message,segment:1,event:Event::Snapshot,balls:0,capacity:5,coins:0,chance:50}));}
+        for message in 1..=LIMIT as u64+72{assert!(j.push(Entry{message,time:message,segment:1,event:Event::Snapshot,balls:0,capacity:5,coins:0,chance:50}));}
         assert_eq!(j.entries.len(),LIMIT);assert_eq!(j.entries[0].message,73);
         assert!(!j.push(j.entries[0].clone()));
         assert_eq!(Journal::decode(&j.encode(),42),Some(j));
@@ -345,19 +434,80 @@ mod tests{
         let s=j.summary();assert_eq!((s.observations,s.segments,s.hits,s.misses,s.earned,s.spent,s.net()),(5,2,1,1,13,164,-151));
         assert_eq!(s.chance_groups,vec![(70,1,1)]);
         assert_eq!(Journal::decode(&j.encode(),42).unwrap().summary(),s);
-        assert_eq!(j.balance_plot().unwrap().runs.len(),2);
+        assert_eq!(j.balance_plot(PlotSize::Compact).unwrap().runs.len(),2);
     }
     #[test]fn balance_plot_breaks_and_clock_rollback(){
         let mut j=Journal::new(42);
         for (message,time,segment,coins) in [(1,1000,1,100),(2,2000,1,200),(3,3000,3,250),(4,500,3,300),(5,1000,3,350),(6,1500,6,350)]{
             assert!(j.push(Entry{message,time,segment,event:Event::Snapshot,balls:0,capacity:5,coins,chance:50}));
         }
-        let p=j.balance_plot().unwrap();
+        let p=j.balance_plot(PlotSize::Compact).unwrap();
         assert_eq!((p.first,p.last,p.min,p.max,p.count),(500,1500,300,350,3));
         assert_eq!(p.runs,vec![vec![(0,21),(144,3)],vec![(288,3)]]);
-        assert!(p.tile(11).contains("circle"));assert!(p.tile(BALANCE_TILES).is_empty());
+        assert!(p.tile(11,0).contains("circle"));assert!(p.tile(12,0).is_empty());
         assert_eq!(j.summary().observations,6);
-        let empty=Journal::new(42);assert!(empty.balance_plot().is_none());assert_eq!(empty.summary(),Summary::default());
+        let empty=Journal::new(42);assert!(empty.balance_plot(PlotSize::Compact).is_none());assert_eq!(empty.summary(),Summary::default());
+    }
+    #[test]fn balance_windows_include_cutoff_and_preserve_scope(){
+        let mut j=Journal::new(42);
+        for (message,time,segment,coins) in [(1,100,1,100),(2,900_000,1,200),(3,2_700_000,3,300),(4,3_600_000,3,400),(5,3_600_001,5,500)]{
+            assert!(j.push(Entry{message,time,segment,event:Event::Snapshot,balls:0,capacity:5,coins,chance:50}));
+        }
+        let p=j.balance_plot_window(PlotSize::Wide,BalanceWindow::Minutes15).unwrap();
+        assert_eq!((p.first,p.last,p.min,p.max,p.count,p.segment_count()),(3_600_000,3_600_001,400,500,2,2));
+        let p=j.balance_plot_window(PlotSize::Wide,BalanceWindow::Hour1).unwrap();
+        assert_eq!((p.first,p.count),(100,5));
+        assert_eq!(j.balance_coverage(BalanceWindow::Current(5)),BalanceCoverage::SameReceiptTime);
+        assert_eq!(j.balance_coverage(BalanceWindow::Current(3)),BalanceCoverage::Empty);
+        assert_eq!(j.balance_coverage(BalanceWindow::Current(0)),BalanceCoverage::Empty);
+        assert_eq!(j.summary().observations,5);
+    }
+    #[test]fn balance_windows_after_clock_reversal_and_current_segment(){
+        let mut j=Journal::new(42);
+        for (message,time,segment,coins) in [(1,10_000,1,100),(2,20_000,1,200),(3,500,3,300),(4,600,3,310),(5,600,3,320)]{
+            assert!(j.push(Entry{message,time,segment,event:Event::Snapshot,balls:0,capacity:5,coins,chance:50}));
+        }
+        for scope in [BalanceWindow::All,BalanceWindow::Hour1,BalanceWindow::Current(3)]{
+            let p=j.balance_plot_window(PlotSize::Compact,scope).unwrap();
+            assert_eq!((p.first,p.last,p.min,p.max,p.count,p.segment_count()),(500,600,300,320,3,1));
+            assert_eq!(p.runs[0][1].0,p.runs[0][2].0);
+        }
+        assert_eq!(j.balance_coverage(BalanceWindow::Current(4)),BalanceCoverage::Empty);
+    }
+    #[test]fn balance_window_includes_exact_cutoff(){
+        let mut j=Journal::new(42);
+        for (message,time) in [(1,99),(2,100),(3,900_100)]{
+            assert!(j.push(Entry{message,time,segment:1,event:Event::Snapshot,balls:0,capacity:5,coins:100,chance:50}));
+        }
+        let p=j.balance_plot_window(PlotSize::Compact,BalanceWindow::Minutes15).unwrap();
+        assert_eq!((p.first,p.last,p.count),(100,900_100,2));
+        assert_eq!(j.balance_coverage(BalanceWindow::Minutes15),BalanceCoverage::Plot);
+    }
+    #[test]fn balance_marks_segment_boundaries_without_bridging_gaps(){
+        let p=BalancePlot{first:100,last:200,min:10,max:20,count:4,
+            runs:vec![vec![(0,10),(12,10),(24,10)],vec![(72,10)]],size:PlotSize::Wide};
+        assert_eq!(p.segment_count(),2);
+        let first=p.tile(0,0);
+        assert!(first.contains(r#"cx="0" cy="10" r="2""#));
+        assert!(first.contains(r#"cx="12" cy="10" r="1""#));
+        assert!(first.contains(r#"cx="24" cy="10" r="2""#));
+        let next=p.tile(1,0);
+        assert!(!next.contains("<path"));assert!(next.contains(r#"cx="0" cy="10" r="2""#));
+        assert!(!p.tile(2,0).contains("<path"));
+        assert!(p.tile(3,0).contains(r#"cx="0" cy="10" r="2""#));
+        assert!(!p.tile(3,0).contains("<path"));
+    }
+    #[test]fn wide_balance_preserves_gaps_and_same_time_changes(){
+        let mut j=Journal::new(42);
+        for (message,time,segment,coins) in [(1,1000,1,100),(2,1000,1,200),(3,2000,1,200),(4,3000,4,100)]{
+            assert!(j.push(Entry{message,time,segment,event:Event::Snapshot,balls:0,capacity:5,coins,chance:50}));
+        }
+        let p=j.balance_plot(PlotSize::Wide).unwrap();
+        assert_eq!(p.runs,vec![vec![(0,45),(0,3),(216,3)],vec![(432,45)]]);
+        assert!(p.tile(0,0).contains("M0.00 24.00 L0.00 3.00"));
+        assert!(!p.tile(17,1).contains("<path"));
+        assert!(p.tile(17,1).contains("circle"));
+        assert!(p.tile(18,1).is_empty());
     }
     #[test]fn export_exact_purchase_and_reset(){
         let mut j=Journal::new(999_999_999_999_999_991);
@@ -371,7 +521,7 @@ mod tests{
         }
         let json=j.export_json();
         assert_eq!(json,concat!(
-            r#"{"schema_version":1,"scope":"retained_journal","retained_limit":128,"events":["#,
+            r#"{"schema_version":1,"scope":"retained_journal","retained_limit":1024,"events":["#,
             r#"{"receipt_ms":1000,"segment":1,"event":"stats","upgrade":null,"collected":0,"earned":0,"spent":0,"balls":20,"capacity":20,"coins":410,"listed_chance_pct":66},"#,
             r#"{"receipt_ms":2000,"segment":1,"event":"purchase","upgrade":"aim_training","collected":0,"earned":0,"spent":164,"balls":20,"capacity":20,"coins":246,"listed_chance_pct":70},"#,
             r#"{"receipt_ms":3000,"segment":2,"event":"stats","upgrade":null,"collected":0,"earned":0,"spent":0,"balls":20,"capacity":20,"coins":246,"listed_chance_pct":70}]}"#
@@ -402,18 +552,19 @@ mod tests{
     }
     #[test]fn export_empty_bounded_and_preserves_receipt_order(){
         let mut j=Journal::new(42);
-        assert_eq!(j.export_json(),r#"{"schema_version":1,"scope":"retained_journal","retained_limit":128,"events":[]}"#);
+        assert_eq!(j.export_json(),r#"{"schema_version":1,"scope":"retained_journal","retained_limit":1024,"events":[]}"#);
         assert_eq!(j.export_csv().lines().count(),1);
-        for message in 1..=200{
-            assert!(j.push(Entry{message,time:201-message,segment:message,event:Event::Snapshot,balls:0,capacity:5,coins:0,chance:50}));
+        let count=LIMIT as u64+72;
+        for message in 1..=count{
+            assert!(j.push(Entry{message,time:count+1-message,segment:message,event:Event::Snapshot,balls:0,capacity:5,coins:0,chance:50}));
         }
         let rows:Vec<_>=j.export_rows().collect();
         assert_eq!(rows.len(),LIMIT);
-        assert_eq!((rows[0].0,rows[0].1.time),(1,128));
-        assert_eq!((rows[LIMIT-1].0,rows[LIMIT-1].1.time),(128,1));
+        assert_eq!((rows[0].0,rows[0].1.time),(1,LIMIT as u64));
+        assert_eq!((rows[LIMIT-1].0,rows[LIMIT-1].1.time),(LIMIT as u32,1));
         assert_eq!(j.export_csv().lines().count(),LIMIT+1);
         assert!(j.export_csv().lines().all(|l|l.split(',').count()==12));
-        assert!(j.export_json().len()<MAX_BYTES);
+        assert_eq!(j.export_json().matches("\"receipt_ms\":").count(),LIMIT);
     }
     fn entry(message:u64,event:Event)->Entry{
         Entry{message,time:message,segment:1,event,balls:20,capacity:20,coins:100,chance:54}
@@ -429,7 +580,7 @@ mod tests{
     }
     #[test]fn cumulative_survives_eviction_and_reload(){
         let mut j=Journal::new(42);
-        for id in 1..=200{
+        for id in 1..=1100{
             let event=match id%5{
                 0=>Event::Hit,1=>Event::Miss,2=>Event::Collect(4),
                 3=>Event::Purchase{index:2,cost:164},_=>Event::Snapshot,
@@ -438,13 +589,13 @@ mod tests{
         }
         let t=j.cumulative();
         assert_eq!((t.observations,t.hits,t.misses,t.purchases,t.earned(),t.spent,t.collected,t.net()),
-            (200,40,40,40,520,6560,160,-6040));
-        assert_eq!(j.summary().observations,128);
+            (1100,220,220,220,2860,36080,880,-33220));
+        assert_eq!(j.summary().observations,LIMIT);
         let mut restored=Journal::decode(&j.encode(),42).unwrap();
         assert_eq!(restored,j);
-        assert!(restored.push(entry(201,Event::Hit)));
-        assert_eq!(restored.cumulative().earned(),530);
-        assert_eq!(restored.cumulative().observations,201);
+        assert!(restored.push(entry(1101,Event::Hit)));
+        assert_eq!(restored.cumulative().earned(),2870);
+        assert_eq!(restored.cumulative().observations,1101);
         assert_eq!(restored.entries.len(),LIMIT);
     }
     #[test]fn fresh_journal_rejects_legacy_and_starts_empty(){
@@ -477,25 +628,65 @@ mod tests{
             let mut v=original.clone();v[index]=value;
             assert!(Journal::decode(&rechecksum(v),42).is_none());
         }
-        // A full window allows a prefix, but it must itself be arithmetically possible.
-        for id in 2..=128{assert!(j.push(entry(id,Event::Snapshot)));}
+        // An expanded window can retain a migrated prefix; that prefix must be feasible.
+        for id in 2..=V3_LIMIT as u64{assert!(j.push(entry(id,Event::Snapshot)));}
         let mut v=encoded_numbers(&j);v[3]=129;v[4]=3;
         assert!(Journal::decode(&rechecksum(v),42).is_none());
     }
     #[test]fn cumulative_overflow_rejects_without_mutation(){
         let mut j=Journal::new(42);
-        for id in 1..=128{assert!(j.push(entry(id,Event::Snapshot)));}
+        for id in 1..=LIMIT as u64{assert!(j.push(entry(id,Event::Snapshot)));}
         let mut v=encoded_numbers(&j);v[3]=u64::MAX;
         let mut restored=Journal::decode(&rechecksum(v),42).unwrap();
         let before=restored.clone();
-        assert!(!restored.push(entry(129,Event::Hit)));assert_eq!(restored,before);
+        assert!(!restored.push(entry(LIMIT as u64+1,Event::Hit)));assert_eq!(restored,before);
         let huge=Totals{observations:u64::MAX,hits:u64::MAX,..Totals::default()};
         assert!(huge.valid());assert_eq!(huge.earned(),10*u128::from(u64::MAX));
+    }
+    #[test]fn v3_migration_preserves_evicted_prefix_and_grows(){
+        let mut old=Journal::new(42);
+        for id in 1..=200{assert!(old.push(entry(id,if id%2==0{Event::Hit}else{Event::Miss})));}
+        old.entries.drain(..72);
+        let mut raw=encoded_numbers(&old);raw[0]=3;
+        let mut restored=Journal::decode(&rechecksum(raw),42).unwrap();
+        assert_eq!(restored,old);
+        assert!(restored.push(entry(201,Event::Hit)));
+        assert_eq!(restored.entries.len(),129);
+        assert_eq!(restored.cumulative().observations,201);
+        assert_eq!((restored.cumulative().hits,restored.cumulative().misses),(101,100));
+        assert_eq!(Journal::decode(&restored.encode(),42),Some(restored.clone()));
+        let mut wrong_schema=encoded_numbers(&restored);wrong_schema[0]=3;
+        assert!(Journal::decode(&rechecksum(wrong_schema),42).is_none());
+        for id in 202..=LIMIT as u64+73{assert!(restored.push(entry(id,Event::Snapshot)));}
+        assert_eq!(restored.entries.len(),LIMIT);
+        assert_eq!(restored.entries[0].message,74);
+        assert_eq!(restored.cumulative().observations-restored.entries.len() as u64,73);
+        assert_eq!(Journal::decode(&restored.encode(),42),Some(restored));
+    }
+    #[test]fn v3_partial_and_invalid_prefix(){
+        let mut old=Journal::new(42);
+        for id in 1..=117{assert!(old.push(entry(id,Event::Snapshot)));}
+        let mut raw=encoded_numbers(&old);raw[0]=3;
+        assert_eq!(Journal::decode(&rechecksum(raw.clone()),42),Some(old));
+        raw[3]+=1;
+        assert!(Journal::decode(&rechecksum(raw.clone()),42).is_none());
+        raw[0]=SCHEMA;
+        assert!(Journal::decode(&rechecksum(raw),42).is_none());
+    }
+    #[test]fn maximum_width_expanded_journal_roundtrip(){
+        let mut j=Journal::new(u64::MAX);
+        for i in 0..LIMIT as u64{
+            let id=u64::MAX-LIMIT as u64+i;
+            assert!(j.push(Entry{message:id,time:u64::MAX-i,segment:id,event:Event::Purchase{index:3,cost:u32::MAX},balls:u32::MAX,capacity:u32::MAX,coins:u32::MAX,chance:100}));
+        }
+        let raw=j.encode();
+        assert!(raw.len()>V3_MAX_BYTES&&raw.len()<=MAX_BYTES);
+        assert_eq!(Journal::decode(&raw,u64::MAX),Some(j));
     }
     #[test]fn invalid_storage_and_account(){
         let j=Journal::new(42);let raw=j.encode();
         assert!(Journal::decode(&raw,43).is_none());
-        assert!(Journal::decode(&raw.replacen("[3,","[4,",1),42).is_none());
+        assert!(Journal::decode(&raw.replacen("[4,","[5,",1),42).is_none());
         assert!(Journal::decode(&" ".repeat(MAX_BYTES+1),42).is_none());
         assert!(Event::from_numbers(2,1).is_none());
         assert!(Event::from_numbers(1,0).is_none());

@@ -1,9 +1,10 @@
 //! Bounded local archive, independent of host API. Numeric JSON, schema v1.
 //! The checksum detects accidental corruption, not deliberate tampering.
 use crate::core::{Stats,Tracker};
-const LIMIT:usize=32;
+pub const LIMIT:usize=256;
 const WIDTH:usize=24;
-const MAX_BYTES:usize=32768;
+// 214 bytes/row is a conservative legal decimal-field bound.
+const MAX_BYTES:usize=64*1024;
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Record {
     pub segment:u64,pub message:u64,pub time:u64,pub stats:Stats,
@@ -13,6 +14,8 @@ pub struct Record {
 pub struct Archive {pub account:u64,pub records:Vec<Record>}
 use crate::storage_codec::{checksum,encode_numbers};
 impl Record{
+    /// v1 archives can establish successful throws, not absence of other activity.
+    pub fn has_throws(&self)->bool{self.hits!=0||self.misses!=0}
     pub fn from_tracker(t:&Tracker,message:u64,time:u64)->Option<Self>{
         if t.stale.is_some(){return None;}
         let r=Self{segment:t.segment,message,time,stats:t.state.clone()?,
@@ -99,10 +102,15 @@ mod tests{
     fn record(id:u64)->Record{
         Record{segment:id,message:id,time:123456,stats:stats(),hits:0,misses:0,earned:0,matched:false}
     }
+    #[test]fn throws_filter_does_not_infer_idle(){
+        let mut r=record(1);assert!(!r.has_throws());
+        r.misses=1;r.earned=3;assert!(r.has_throws());
+        r.misses=0;r.hits=1;r.earned=10;assert!(r.has_throws());
+    }
     #[test]fn roundtrip(){let mut a=Archive::new(42);assert!(a.push(record(1)));assert_eq!(Archive::decode(&a.encode(),42),Some(a));}
     #[test]fn wrong_account(){let a=Archive::new(42);assert!(Archive::decode(&a.encode(),43).is_none());}
     #[test]fn corrupted(){let mut a=Archive::new(42);a.push(record(1));assert!(Archive::decode(&a.encode().replace(",216,",",217,"),42).is_none());assert!(Archive::decode("garbage",42).is_none());}
-    #[test]fn bounded(){let mut a=Archive::new(42);for id in 1..=100{assert!(a.push(record(id)));}assert_eq!(a.records.len(),32);assert_eq!(a.records[0].segment,69);assert_eq!(Archive::decode(&a.encode(),42),Some(a));}
+    #[test]fn bounded(){let mut a=Archive::new(42);for id in 1..=LIMIT as u64+68{assert!(a.push(record(id)));}assert_eq!(a.records.len(),LIMIT);assert_eq!(a.records[0].segment,69);assert_eq!(Archive::decode(&a.encode(),42),Some(a));}
     #[test]fn replace_segment(){let mut a=Archive::new(42);a.push(record(1));let mut r=record(1);r.message=2;r.hits=1;r.earned=10;r.stats.hits+=1;r.stats.coins+=10;r.stats.balls-=1;assert!(a.push(r.clone()));assert_eq!(a.records,vec![r]);assert!(!a.push(record(1)));assert!(!a.push(record(2)));assert!(a.push(record(3)));assert_eq!(a.records.len(),2);}
     #[test]fn invalid_record(){let mut a=Archive::new(42);let mut r=record(1);r.earned=100;assert!(!a.push(r));let mut r=record(1);r.stats.balls=21;assert!(!a.push(r));}
     #[test]fn historical_not_live(){let mut a=Archive::new(42);a.push(record(5));let restored=Archive::decode(&a.encode(),42).unwrap();let mut t=Tracker::default();assert!(t.state.is_none());assert_eq!(restored.last().unwrap().stats.coins,216);t.apply(6,6,Response::Stats(stats()));assert_eq!(t.segment,6);assert!(a.push(Record::from_tracker(&t,6,123456).unwrap()));assert_eq!(a.records.len(),2);}
@@ -121,6 +129,27 @@ mod tests{
         t.apply(18,18,Response::Invalid("unknown"));assert!(Record::from_tracker(&t,18,123456).is_none());
         t.apply(19,19,Response::Stats(stats()));assert_eq!(t.segment,19);
         assert!(a.push(Record::from_tracker(&t,19,123456).unwrap()));assert_eq!(a.records.len(),2);
+    }
+    #[test]fn old_archive_grows_without_losing_rows(){
+        let mut old=Archive::new(42);
+        for id in 1..=32{assert!(old.push(record(id)));}
+        let mut restored=Archive::decode(&old.encode(),42).unwrap();
+        for id in 33..=LIMIT as u64{assert!(restored.push(record(id)));}
+        assert_eq!(&restored.records[..32],&old.records[..]);
+        assert_eq!(Archive::decode(&restored.encode(),42),Some(restored));
+    }
+    #[test]fn maximum_width_expanded_archive_roundtrip(){
+        let mut a=Archive::new(u64::MAX);
+        for i in 0..LIMIT as u64{
+            let mut r=record(u64::MAX-LIMIT as u64+i);
+            r.time=u64::MAX-i;
+            r.stats=Stats{balls:u32::MAX,capacity:u32::MAX,coins:u32::MAX,hits:u32::MAX,misses:0,times_hit:u32::MAX,collected:u32::MAX,chance:100,cooldown:u32::MAX,upgrades:[(10,10);4]};
+            r.hits=429_496_729;r.earned=4_294_967_290;r.matched=true;
+            assert!(a.push(r));
+        }
+        let raw=a.encode();
+        assert!(raw.len()>32768&&raw.len()<=MAX_BYTES);
+        assert_eq!(Archive::decode(&raw,u64::MAX),Some(a));
     }
     #[test]fn schema_and_length(){let a=Archive::new(42);assert!(Archive::decode(&a.encode().replacen("[1,","[2,",1),42).is_none());assert!(Archive::decode(&" ".repeat(MAX_BYTES+1),42).is_none());}
 }

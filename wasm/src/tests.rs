@@ -5,5 +5,8 @@ mod economy;
 mod history;
 mod journal;
 mod storage_codec;
-mod automation;
-mod executor;
+mod ui_state;
+mod locale;
+mod chart_text;
+
+mod bridge;

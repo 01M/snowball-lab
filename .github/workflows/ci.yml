@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'wasm/src/**'
+      - 'wasm/Cargo.toml'
+      - 'wasm/build.ps1'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/release.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'wasm/src/**'
+      - 'wasm/Cargo.toml'
+      - 'wasm/build.ps1'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install nightly-2026-11-20 --profile minimal --component rust-src --target wasm32-unknown-unknown
+          if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed' }
+          rustc +nightly-2026-11-20 --version
+
+      - name: Run native regression tests
+        shell: pwsh
+        run: |
+          $test = Join-Path $env:RUNNER_TEMP 'snowball-tests.exe'
+          rustc +nightly-2026-11-20 --edition=2024 --test ./wasm/src/tests.rs -o $test
+          if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
+          & $test
+          if ($LASTEXITCODE -ne 0) { throw 'Native tests failed' }
+
+      - name: Install pinned Binaryen
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'binaryen'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $archive = Join-Path $dir 'binaryen.tar.gz'
+          Invoke-WebRequest 'https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-windows.tar.gz' -OutFile $archive
+          $expected = '17a2cbeac6b5693c5fbafab3838d3c65fd9c1eb38b05f5baec6c657e8c84995b'
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Binaryen archive checksum mismatch' }
+          tar -xzf $archive -C $dir
+          if ($LASTEXITCODE -ne 0) { throw 'Binaryen extraction failed' }
+          $tool = @(Get-ChildItem $dir -Recurse -File -Filter wasm-opt.exe)
+          if ($tool.Count -ne 1) { throw 'Expected exactly one wasm-opt.exe' }
+          $tool[0].Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $tool[0].FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'wasm-opt failed' }
+
+      - name: Build optimized WASM
+        shell: pwsh
+        run: |
+          ./wasm/build.ps1 -OutputDir ./wasm/out/ci
+
+      - name: Verify component and write checksum
+        shell: pwsh
+        run: |
+          $wasm = './wasm/out/ci/snowball-lab.wasm'
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $wasm).Path)
+          if ($bytes.Length -lt 8 -or [BitConverter]::ToString($bytes, 0, 8) -ne '00-61-73-6D-0D-00-01-00') { throw 'Not a WebAssembly component' }
+          $hash = (Get-FileHash $wasm -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  snowball-lab.wasm" | Set-Content ./wasm/out/ci/SHA256SUMS.txt -Encoding ascii
+          "WASM: $($bytes.Length) bytes; SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snowball-wasm
+          path: |
+            wasm/out/ci/snowball-lab.wasm
+            wasm/out/ci/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

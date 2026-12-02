@@ -14,6 +14,8 @@ foreach ($tool in @('git','rustup','cargo','wasm-opt')) {
 if ((Test-Path -LiteralPath $WorkDir) -and -not $Reuse) { throw "WorkDir already exists; use -Reuse for the dedicated SDK checkout." }
 $WorkDir = [IO.Path]::GetFullPath($WorkDir)
 $OutputDir = [IO.Path]::GetFullPath($OutputDir)
+$file = Join-Path $OutputDir 'snowball-lab.wasm'
+if (Test-Path -LiteralPath $file) { throw "Output already exists; choose a fresh OutputDir." }
 if (-not (Test-Path -LiteralPath $WorkDir)) {
     git clone --no-checkout https://github.com/sunbird-tools/sunbird.git $WorkDir
     git -C $WorkDir checkout --detach $commit
@@ -22,25 +24,44 @@ $head = (git -C $WorkDir rev-parse HEAD).Trim()
 if ($head -ne $commit) { throw "Unexpected SDK revision: $head" }
 # Stable plugin identity. A dedicated pinned SDK checkout may be reused.
 $plugin = Join-Path $WorkDir 'plugins/snowball-lab'
+# Enumerate the complete source tree instead of a manually maintained module list.
+$sourceRoot = Join-Path $PSScriptRoot 'src'
+$sourceFiles = @(Get-ChildItem -LiteralPath $sourceRoot -File -Recurse | Sort-Object FullName)
+$relativeFiles = @('Cargo.toml') + @($sourceFiles | ForEach-Object {
+    Join-Path 'src' ([IO.Path]::GetRelativePath($sourceRoot, $_.FullName))
+})
+if ($sourceFiles.Count -eq 0 -or -not (Test-Path -LiteralPath (Join-Path $sourceRoot 'lib.rs') -PathType Leaf)) {
+    throw 'Missing plugin source tree.'
+}
+# Refuse changed or unexpected files in a reused checkout. Never delete or overwrite
+# a differing source; use a new dedicated WorkDir for another revision.
 if (Test-Path -LiteralPath $plugin) {
-    foreach ($rel in @('Cargo.toml','src/lib.rs','src/core.rs','src/archive.rs','src/tests.rs','src/board.rs','src/economy.rs','src/history.rs','src/journal.rs','src/storage_codec.rs','src/automation.rs','src/executor.rs')) {
+    $expected = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($rel in $relativeFiles) { [void]$expected.Add($rel.Replace([char]92, [char]47)) }
+    $existingSource = Join-Path $plugin 'src'
+    if (Test-Path -LiteralPath $existingSource) {
+        foreach ($existing in Get-ChildItem -LiteralPath $existingSource -File -Recurse) {
+            $rel = [IO.Path]::GetRelativePath($plugin, $existing.FullName).Replace([char]92, [char]47)
+            if (-not $expected.Contains($rel)) { throw "Unexpected existing source: $($existing.FullName)" }
+        }
+    }
+    foreach ($rel in $relativeFiles) {
         $existing = Join-Path $plugin $rel
         if ((Test-Path -LiteralPath $existing) -and ((Get-FileHash -LiteralPath $existing).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $rel)).Hash)) { throw "Different existing source: $existing" }
     }
 }
-New-Item -ItemType Directory -Path (Join-Path $plugin 'src') -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Cargo.toml') -Destination $plugin
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/lib.rs') -Destination (Join-Path $plugin 'src/lib.rs')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/core.rs') -Destination (Join-Path $plugin 'src/core.rs')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/archive.rs') -Destination (Join-Path $plugin 'src/archive.rs')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/tests.rs') -Destination (Join-Path $plugin 'src/tests.rs')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/board.rs') -Destination (Join-Path $plugin 'src/board.rs')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/economy.rs') -Destination (Join-Path $plugin 'src/economy.rs')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/history.rs') -Destination (Join-Path $plugin 'src/history.rs')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/journal.rs') -Destination (Join-Path $plugin 'src/journal.rs')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/storage_codec.rs') -Destination (Join-Path $plugin 'src/storage_codec.rs')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/automation.rs') -Destination (Join-Path $plugin 'src/automation.rs')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src/executor.rs') -Destination (Join-Path $plugin 'src/executor.rs')
+foreach ($rel in $relativeFiles) {
+    $source = Join-Path $PSScriptRoot $rel
+    $destination = Join-Path $plugin $rel
+    New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+    if (-not (Test-Path -LiteralPath $destination)) {
+        Copy-Item -LiteralPath $source -Destination $destination
+    }
+    if ((Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $destination).Hash) {
+        throw "Source verification failed: $rel"
+    }
+}
+Write-Host "Verified $($sourceFiles.Count) source files plus Cargo.toml"
 $manifest = Join-Path $WorkDir 'plugins/Cargo.toml'
 $original = Get-Content -LiteralPath $manifest -Raw
 $anchor = 'members  = ['
@@ -49,8 +70,7 @@ if (-not $original.Contains('"snowball-lab"')) {
     $original.Replace($anchor, ($anchor + [Environment]::NewLine + '  "snowball-lab",')) | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
 }
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
-$file = Join-Path $OutputDir 'snowball-lab.wasm'
-if (Test-Path -LiteralPath $file) { throw "Output already exists; choose a fresh OutputDir." }
+if (Test-Path -LiteralPath $file) { throw "Output appeared during preparation; choose a fresh OutputDir." }
 if (-not ((rustup toolchain list) -match '^nightly-2026-11-20-')) {
     rustup toolchain install nightly-2026-11-20 --profile minimal --component rust-src --target wasm32-unknown-unknown
 }
