@@ -1,4 +1,4 @@
-//! Explicit bounded diagnostic test plan; never chooses participants.
+//! Explicit bounded diagnostic test plan; only configured participant labels are permitted.
 use crate::{model::Command,bridge_protocol::{Frame,Kind,Status,ResultCode,Command as WireCommand}};
 
 pub fn parse(input:&str)->Result<Vec<Command>, &'static str>{
@@ -38,13 +38,34 @@ pub fn verify(before:Frame,after:Frame,command:Command)->Result<(),&'static str>
     };
     if valid{Ok(())}else{Err("result is refused, unknown, or inventory delta disagrees")}
 }
-/// The user supplies display labels and chooses the participant manually.
+pub fn clean_label(s:&str)->String{
+    s.trim().trim_start_matches('@').replace(['\u{fe0e}','\u{fe0f}'],"").to_lowercase()
+}
+/// Exact accessible label only; no prefix, substring or index matching.
+pub fn candidate_matches(label:&str,own:&str,target:&str)->bool{
+    !label.contains(['\r','\n'])&&target_matches(&format!("/throw target:@{label}"),own,target)
+}
+/// The displayed label is only an additional guard.
 /// This is only an additional guard, not a Discord account-ID verification.
 pub fn target_matches(draft:&str,own:&str,target:&str)->bool{
-    fn clean(s:&str)->String{s.trim().trim_start_matches('@').replace(['\u{fe0e}','\u{fe0f}'],"").to_lowercase()}
+
     let Some(chosen)=draft.strip_prefix("/throw target:@")else{return false;};
-    let (a,b,c)=(clean(chosen),clean(own),clean(target));
+    let (a,b,c)=(clean_label(chosen),clean_label(own),clean_label(target));
     !a.is_empty()&&!b.is_empty()&&!c.is_empty()&&b!=c&&a==c&&!chosen.contains(['\r','\n'])
+}
+/// Test-only candidate policy. Never treats a list position as identity.
+pub fn eligible_candidate(labels:&[(&str,bool)],own:&str,fixed:Option<&str>)->Option<usize>{
+    let own=clean_label(own);
+    if own.is_empty(){return None;}
+    let eligible=|i:usize|{
+        let name=labels[i].0;
+        let normalized=clean_label(name);
+        !normalized.is_empty()&&!name.contains(['\r','\n'])&&normalized!=own
+            &&fixed.is_none_or(|f|clean_label(f)==normalized)
+            &&labels.iter().filter(|(n,_)|clean_label(n)==normalized).count()==1
+    };
+    (0..labels.len()).find(|&i|labels[i].1&&eligible(i))
+        .or_else(||(0..labels.len()).find(|&i|eligible(i)))
 }
 #[cfg(test)]
 mod tests{
@@ -72,6 +93,21 @@ mod tests{
         }
         assert!(verify(a,frame(4,17,798,WireCommand::Throw,ResultCode::Hit),Command::Throw).is_err());
         assert!(verify(a,frame(3,17,799,WireCommand::Throw,ResultCode::Hit),Command::Throw).is_err());
+    }
+    #[test]fn dynamic_candidate_policy(){
+        assert_eq!(eligible_candidate(&[("Self",true)],"Self",None),None);
+        assert_eq!(eligible_candidate(&[("Self",true),("Peer",false)],"Self",None),Some(1));
+        assert_eq!(eligible_candidate(&[("Peer",true),("Other",false)],"Self",None),Some(0));
+        assert_eq!(eligible_candidate(&[("Peer",true),("peer",false)],"Self",None),None);
+        assert_eq!(eligible_candidate(&[("Peer",true)],"Self",Some("Other")),None);
+        assert_eq!(eligible_candidate(&[("Peer",false)],"",None),None);
+    }
+    #[test]fn exact_accessible_candidate_only(){
+        assert!(candidate_matches("Example ☃️","Self","Example ☃"));
+        assert!(!candidate_matches("Example extra","Self","Example"));
+        assert!(!candidate_matches("Example example123","Self","Example"));
+        assert!(!candidate_matches("Self","Self","Self"));
+        assert!(!candidate_matches("","Self","Example"));
     }
     #[test]fn exact_manual_target_guard(){
         assert!(target_matches("/throw target:@Example ☃️","Self","Example ☃"));

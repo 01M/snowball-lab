@@ -154,3 +154,25 @@ and copy button, exact composer and target label inputs, a fixed delay,
 an explicit submission consent checkbox, and a live process log. Stop
 terminates the local process; it cannot revoke input already submitted.
 No GUI runtime test is implied by the CI syntax check.
+
+### Companion 0.8.1
+
+The launcher copies the pairing key on Start and captures the unique focused
+empty composer after verified /stats. The operator must focus the authorized
+test channel; the captured label is retained for all subsequent guards.
+
+In an authorized test environment where all selectable participants are
+approved, leave Target blank for dynamic test selection. Supply your exact
+own display label. The picker may contain a changing subset of participants.
+Companion checks one visible Members / Участники picker, skips the configured
+own label and ambiguous duplicate labels, prefers an eligible highlighted
+item, or requests one SelectionItem.Select and verifies the next observation
+before Tab. It never uses index zero as proof of identity. The draft must
+exactly match the selected accessible label and differ from self before Enter.
+When no eligible candidate appears it waits for the picker to change within
+the existing bounded timeout, then stops without submitting. It leaves
+the draft untouched on refusal. A fixed target remains optional.
+UIA accessible names can be composite or stale; this is not account-ID
+verification. Dynamic selection is untested with the real provider.
+No automatic action on a manually changed target in dynamic mode.
+Existing protocol v2 and installed WASM remain compatible.

@@ -8,7 +8,7 @@ Add-Type -AssemblyName System.Drawing
 $exe = Join-Path $PSScriptRoot 'snowball-companion.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Place launcher.ps1 next to snowball-companion.exe.' }
 $form = [Windows.Forms.Form]::new()
-$form.Text = 'Snowball Companion 0.8.0'
+$form.Text = 'Snowball Companion 0.8.1'
 $form.ClientSize = [Drawing.Size]::new(700, 660)
 $form.MinimumSize = [Drawing.Size]::new(720, 700)
 $form.StartPosition = 'CenterScreen'
@@ -48,21 +48,22 @@ $key=New-Text ([guid]::NewGuid().ToString('N'))
 $key.ReadOnly=$true
 $key.UseSystemPasswordChar=$true
 Add-Field 1 'Pairing key' $key
-$label=New-Text 'Написать #test-channel'
-Add-Field 2 'Composer label' $label
+$label=New-Text 'Auto (focus the test channel after /stats)'
+$label.ReadOnly=$true
+Add-Field 2 'Channel binding' $label
 $plan=New-Text 'collect,throw'
 Add-Field 3 'Actions (1–8)' $plan
 $own=New-Text ''
 Add-Field 4 'Own display name' $own
 $target=New-Text ''
-Add-Field 5 'Target display name' $target
+Add-Field 5 'Target (optional)' $target
 $gap=[Windows.Forms.NumericUpDown]::new()
 $gap.Minimum=1
 $gap.Maximum=60
 $gap.Value=5
 Add-Field 6 'Gap (seconds)' $gap
 $consent=[Windows.Forms.CheckBox]::new()
-$consent.Text='I permit real submissions in this authorized test environment.'
+$consent.Text='Authorized test only; all selectable participants are approved.'
 $consent.Dock='Fill'
 $layout.Controls.Add($consent,0,7)
 $layout.SetColumnSpan($consent,2)
@@ -96,14 +97,15 @@ $script:stdout=$null
 $script:stderr=$null
 function Append-Log([string]$line) {
     if($log.TextLength -gt 100000){$log.Text=$log.Text.Substring($log.TextLength-50000)}
-    $log.AppendText($line+[Environment]::NewLine)
+    $log.AppendText(('[{0:HH:mm:ss}] {1}' -f [DateTime]::Now,$line)+[Environment]::NewLine)
+    if($line.StartsWith('Bound composer: ')){ $label.Text=$line.Substring(16) }
 }
 function Set-Running([bool]$running) {
     $start.Enabled=-not $running
     $new.Enabled=-not $running
     $stop.Enabled=$running
     $mode.Enabled=-not $running
-    foreach($c in @($label,$plan,$own,$target,$gap,$consent)){ $c.Enabled=(-not $running -and $mode.SelectedIndex -eq 1) }
+    foreach($c in @($plan,$own,$target,$gap,$consent)){ $c.Enabled=(-not $running -and $mode.SelectedIndex -eq 1) }
 }
 $mode.Add_SelectedIndexChanged({Set-Running ($null -ne $script:worker)})
 $copy.Add_Click({[Windows.Forms.Clipboard]::SetText($key.Text)})
@@ -113,8 +115,8 @@ $start.Add_Click({
         $argv=@('--bridge')
         if($mode.SelectedIndex -eq 1) {
             if(-not $consent.Checked){throw 'Confirm authorized testing first.'}
-            if([string]::IsNullOrWhiteSpace($label.Text)){throw 'Enter the exact composer label.'}
-            $argv=@('--run-plan',$plan.Text,'--allow-submit','--test-composer',$label.Text,'--self-display',$own.Text,'--target-display',$target.Text,'--gap-seconds',[string]$gap.Value)
+            $argv=@('--run-plan',$plan.Text,'--allow-submit','--capture-composer','--confirm-target','--self-display',$own.Text,'--target-display',$target.Text,'--gap-seconds',[string]$gap.Value)
+            if([string]::IsNullOrWhiteSpace($target.Text)){ $argv+= '--dynamic-test-target' }
         }
         $info=[Diagnostics.ProcessStartInfo]::new()
         $info.FileName=$exe
@@ -127,11 +129,13 @@ $start.Add_Click({
         $info.Environment['SNOWBALL_BRIDGE_KEY']=$key.Text
         foreach($a in $argv){$info.ArgumentList.Add($a)}
         $log.Clear()
+        [Windows.Forms.Clipboard]::SetText($key.Text)
+        $label.Text='Auto (focus the test channel after /stats)'
         $script:worker=[Diagnostics.Process]::Start($info)
         $script:stdout=$script:worker.StandardOutput.ReadLineAsync()
         $script:stderr=$script:worker.StandardError.ReadLineAsync()
         Set-Running $true
-        Append-Log 'Copy the key into Sunbird, then start the diagnostic stream. For a test plan, manually request self /stats and focus the empty composer.'
+        Append-Log 'Pairing key copied. Paste into Sunbird, then start the diagnostic stream. For a test plan, manually request self /stats and focus the empty composer.'
     } catch { Append-Log $_.Exception.Message }
 })
 $stop.Add_Click({

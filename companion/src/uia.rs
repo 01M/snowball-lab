@@ -322,7 +322,74 @@ impl Drop for PlanBridge{
         if let Some(w)=self.worker.take(){let _=w.join();}
     }
 }
-fn run_plan(commands:Vec<Command>,label:&str,own:&str,target:&str,gap:u64)->std::result::Result<(),Box<dyn std::error::Error>>{
+/// Test-only selection from one observed picker. A successful Select is
+/// not proof of selection; Tab requires a second, independent UIA read.
+enum TargetConfirmation { Wait, Selected(String), Accepted(String), NoEligible, Refused }
+fn confirm_highlighted_target(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+    label:&str,draft:&str,own:&str,fixed:Option<&str>,pending:Option<&str>)->Result<TargetConfirmation>{
+    use TargetConfirmation::*;
+    unsafe{
+        let Some(item)=guarded_composer(automation,hwnd,label)? else{return Ok(Refused);};
+        let value=item.GetCurrentPattern(UIA_ValuePatternId)?.cast::<IUIAutomationValuePattern>()?;
+        let document=item.GetCurrentPattern(UIA_TextPatternId)?.cast::<IUIAutomationTextPattern>()?;
+        if draft!="/throw target:"||value.CurrentIsReadOnly()?.as_bool()
+            ||value.CurrentValue()?.to_string()!=draft||document.DocumentRange()?.GetText(-1)?.to_string()!=draft{
+            return Ok(Wait);
+        }
+        let root=automation.ElementFromHandle(hwnd)?;
+        let items=root.FindAll(TreeScope_Descendants,&automation.CreateTrueCondition()?)?;
+        let mut picker:Option<IUIAutomationElement>=None;
+        let mut candidates=Vec::new();
+        for i in 0..items.Length()?{
+            let e=items.GetElement(i)?;
+            if e.CurrentControlType().ok()!=Some(UIA_ListItemControlTypeId)
+                ||!e.CurrentIsOffscreen().is_ok_and(|b|!b.as_bool())
+                ||!e.CurrentIsEnabled().is_ok_and(|b|b.as_bool()){continue;}
+            let Ok(name)=e.CurrentName()else{continue;};
+            let Ok(pattern)=e.GetCurrentPattern(UIA_SelectionItemPatternId).and_then(|p|p.cast::<IUIAutomationSelectionItemPattern>())else{continue;};
+            let Ok(container)=pattern.CurrentSelectionContainer()else{continue;};
+            if container.CurrentControlType().ok()!=Some(UIA_ListControlTypeId)
+                ||!container.CurrentIsOffscreen().is_ok_and(|b|!b.as_bool())
+                ||container.GetCurrentPattern(UIA_SelectionPatternId).is_err(){continue;}
+            let name_of_list=container.CurrentName()?.to_string();
+            if !matches!(name_of_list.as_str(),"Участники"|"Members"){continue;}
+            if let Some(first)=picker.as_ref(){
+                if !automation.CompareElements(first,&container)?.as_bool(){return Ok(Refused);}
+            }else{picker=Some(container);}
+            candidates.push((name.to_string(),pattern.CurrentIsSelected()?.as_bool(),pattern));
+        }
+        if candidates.is_empty(){return Ok(Wait);}
+        let labels:Vec<_>=candidates.iter().map(|(n,s,_)|(n.as_str(),*s)).collect();
+        let wanted=pending.or(fixed);
+        let Some(index)=crate::plan::eligible_candidate(&labels,own,wanted)else{
+            return Ok(if pending.is_some(){Refused}else{NoEligible});
+        };
+        let (name,selected,pattern)=&candidates[index];
+        if candidates.iter().filter(|(_,s,_)|*s).count()!=1{return Ok(Wait);}
+        for key in [VK_CONTROL,VK_MENU,VK_SHIFT,VK_LWIN,VK_RWIN,VK_TAB,VK_RETURN]{
+            if GetAsyncKeyState(i32::from(key.0))<0{return Ok(Wait);}
+        }
+        if GetForegroundWindow()!=hwnd||value.CurrentValue()?.to_string()!=draft
+            ||document.DocumentRange()?.GetText(-1)?.to_string()!=draft{return Ok(Refused);}
+        if !*selected{
+            if pending.is_some(){return Ok(Wait);}
+            pattern.Select()?;
+            println!("Candidate selection requested; waiting for independent UIA verification.");
+            return Ok(Selected(name.clone()));
+        }
+        if !pattern.CurrentIsSelected()?.as_bool(){return Ok(Refused);}
+        let events=[KEYBD_EVENT_FLAGS(0),KEYEVENTF_KEYUP].map(|flags|INPUT{
+            r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{
+                wVk:VK_TAB,wScan:0,dwFlags:flags,time:0,dwExtraInfo:0
+            }}
+        });
+        let inserted=SendInput(&events,std::mem::size_of::<INPUT>() as i32);
+        if inserted!=2{return Ok(Refused);}
+        println!("Unique highlighted test candidate accepted; awaiting exact draft verification.");
+        Ok(Accepted(name.clone()))
+    }
+}
+fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
     use crate::{plan,bridge_protocol::Kind};
     println!("LOCAL BOUNDED TEST PLAN: {} actions. Real submission enabled; permitted test environments only.",commands.len());
     println!("Start diagnostic stream in Snowball Lab, then close panel and manually run /stats. Do not send other commands during the plan.");
@@ -345,6 +412,19 @@ fn run_plan(commands:Vec<Command>,label:&str,own:&str,target:&str,gap:u64)->std:
     let hwnd=unsafe{GetForegroundWindow()};
     let mut title=[0u16;512];let len=unsafe{GetWindowTextW(hwnd,&mut title)};
     if len<=0||!String::from_utf16_lossy(&title[..len as usize]).ends_with("Discord"){return Err("foreground window is not Discord".into());}
+    let root=unsafe{automation.ElementFromHandle(hwnd)?};
+    let initial=snapshot(&automation,&root,true)?.ok_or("no unique visible composer")?;
+    if unsafe{GetForegroundWindow()}!=hwnd||!initial.focused||initial.read_only
+        ||!initial.value.is_empty()||initial.document.as_ref()!=Some(&initial.value)
+        ||!initial.suggestions.is_empty()||!initial.argument_lists.is_empty(){
+        return Err("cannot bind: focus the empty composer in the authorized test channel".into());
+    }
+    let bound_label=initial.composer_name;
+    if bound_label.trim().is_empty()||requested_label.is_some_and(|s|s!=bound_label.as_str()){
+        return Err("composer label missing or differs from configured channel".into());
+    }
+    let label=bound_label.as_str();
+    println!("Bound composer: {label}");
     let deadline=Instant::now()+Duration::from_secs(180);
     let total=commands.len();
     for (index,command) in commands.into_iter().enumerate(){
@@ -354,6 +434,9 @@ fn run_plan(commands:Vec<Command>,label:&str,own:&str,target:&str,gap:u64)->std:
         let mut phase_start=Instant::now();
         let mut submit_started=None;
         let mut observed=None;
+        let mut target_tab_sent=false;
+        let mut chosen_target:Option<String>=None;
+        let mut no_target_reported=false;
         loop{
             if Instant::now()>=deadline||phase_start.elapsed()>Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}){
                 return Err("plan stopped: timeout; result may be unknown; no retry".into());
@@ -373,11 +456,31 @@ fn run_plan(commands:Vec<Command>,label:&str,own:&str,target:&str,gap:u64)->std:
                 if !s.focused||!s.value.is_empty()||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){return Err("plan stopped: composer changed while awaiting result".into());}
                 if let Some(f)=observed{baseline=f;break;}
             }else{
+                if confirm_target&&p.phase==Phase::AwaitManualTarget&&!target_tab_sent
+                    &&s.value=="/throw target:"&&s.suggestions.is_empty(){
+                    if bridge.poll()?.is_some(){return Err("Tracker changed before target confirmation".into());}
+                    let fixed=if dynamic_target{None}else{Some(target)};
+                    match confirm_highlighted_target(&automation,hwnd,label,&s.value,own,fixed,chosen_target.as_deref())?{
+                        TargetConfirmation::Selected(name)=>{chosen_target=Some(name);thread::sleep(Duration::from_millis(500));continue;},
+                        TargetConfirmation::Accepted(name)=>{chosen_target=Some(name);target_tab_sent=true;thread::sleep(Duration::from_millis(500));continue;},
+                        TargetConfirmation::NoEligible=>{
+                            if !no_target_reported{println!("No unique eligible non-self test candidate visible. Waiting for the picker to change; no Enter.");no_target_reported=true;}
+                        },
+                        TargetConfirmation::Refused=>return Err("target confirmation refused or incomplete; no retry".into()),
+                        TargetConfirmation::Wait=>{},
+                    }
+                }
                 let old=p.phase;
                 let mut outcome=p.observe(&s,label);
                 if let Outcome::Act(action)=outcome{
-                    if action==Action::Submit&&command==Command::Throw&&!plan::target_matches(&s.value,own,target){
-                        return Err("plan stopped: selected target label does not match configured non-self target".into());
+                    if action==Action::Submit&&command==Command::Throw{
+                        let expected=if dynamic_target{
+                            if !target_tab_sent{return Err("dynamic target was not independently confirmed; no submission".into());}
+                            chosen_target.as_deref().ok_or("missing selected candidate")?
+                        }else{target};
+                        if !plan::target_matches(&s.value,own,expected){
+                            return Err("plan stopped: final target label differs or equals self; no submission".into());
+                        }
                     }
                     if bridge.poll()?.is_some(){return Err("plan stopped: Tracker changed before UI action".into());}
                     let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
@@ -387,7 +490,11 @@ fn run_plan(commands:Vec<Command>,label:&str,own:&str,target:&str,gap:u64)->std:
                 }
                 if old!=p.phase{phase_start=Instant::now();println!("phase: {:?} -> {:?}",old,p.phase);}
                 match outcome{
-                    Outcome::TargetRequired=>println!("Choose the configured consenting test participant manually with Tab. Do not press Enter."),
+                    Outcome::TargetRequired=>println!("{}",if dynamic_target{
+                        "Inspecting live member picker for an unambiguous non-self test participant; no fixed nickname required."
+                    }else if confirm_target{
+                        "Waiting for the configured highlighted target. If exact UIA name cannot be verified, select it manually with Tab. Do not press Enter."
+                    }else{"Choose the configured consenting test participant manually with Tab. Do not press Enter."}),
                     Outcome::Stop(reason)=>return Err(format!("plan stopped: {reason}").into()),
                     Outcome::SubmitRequested=>println!("Enter requested once; awaiting matching Tracker observation."),
                     _=>{}
@@ -426,6 +533,9 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut interval_ms = 500u64;
     let mut plan_commands=None;
     let mut allow_submit=false;
+    let mut capture_composer=false;
+    let mut confirm_target=false;
+    let mut dynamic_target=false;
     let mut own=String::new();let mut target=String::new();let mut gap=5u64;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -440,6 +550,9 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 plan_commands=Some(crate::plan::parse(&args.next().ok_or("missing plan")?)?);
             }
             "--allow-submit" => allow_submit=true,
+            "--capture-composer" => capture_composer=true,
+            "--confirm-target" => confirm_target=true,
+            "--dynamic-test-target" => dynamic_target=true,
             "--self-display" => own=args.next().ok_or("missing own display label")?,
             "--target-display" => target=args.next().ok_or("missing target display label")?,
             "--gap-seconds" => {gap=args.next().ok_or("missing gap")?.parse()?;if !(1..=60).contains(&gap){return Err("gap must be 1..=60 seconds".into());}}
@@ -461,7 +574,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
             "--help" | "-h" => {
                 println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--focus-test|--prepare throw|collect --test-composer LABEL] [--send-once]");
-                println!("Explicit test plan: --run-plan collect,throw --allow-submit --test-composer LABEL --self-display OWN --target-display TARGET [--gap-seconds 1..60]");
+                println!("Explicit test plan: --run-plan collect,throw --allow-submit (--capture-composer | --test-composer LABEL) --self-display OWN --target-display TARGET [--confirm-target] [--dynamic-test-target] [--gap-seconds 1..60]");
                 return Ok(());
             }
             _ => return Err(format!("unknown argument: {arg}").into()),
@@ -469,13 +582,21 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(commands)=plan_commands{
         if !allow_submit||send_once||prepare.is_some()||focus_test{return Err("plan requires --allow-submit and cannot be combined with preparation modes".into());}
-        let label=test_composer.as_deref().filter(|s|!s.trim().is_empty()).ok_or("plan requires --test-composer")?;
-        if commands.contains(&Command::Throw)&&!crate::plan::target_matches(&format!("/throw target:@{target}"),&own,&target){
-            return Err("throw plan requires distinct --self-display and --target-display labels".into());
+        let label=test_composer.as_deref().filter(|s|!s.trim().is_empty());
+        if capture_composer==label.is_some(){return Err("choose --capture-composer or an exact --test-composer label".into());}
+        if dynamic_target&&(!confirm_target||!target.trim().is_empty()){
+            return Err("--dynamic-test-target requires --confirm-target and no fixed target".into());
         }
-        return run_plan(commands,label,&own,&target,gap);
+        if commands.contains(&Command::Throw){
+            if dynamic_target{
+                if crate::plan::clean_label(&own).is_empty(){return Err("dynamic test target requires own display label".into());}
+            }else if !crate::plan::target_matches(&format!("/throw target:@{target}"),&own,&target){
+                return Err("throw plan requires distinct --self-display and --target-display labels".into());
+            }
+        }
+        return run_plan(commands,label,&own,&target,gap,confirm_target,dynamic_target);
     }
-    if allow_submit{return Err("--allow-submit requires --run-plan".into());}
+    if allow_submit||capture_composer||confirm_target||dynamic_target{return Err("plan flags require --run-plan".into());}
     if send_once && prepare.is_none() { return Err("--send-once requires --prepare throw or collect".into()); }
     if focus_test && prepare.is_some() { return Err("choose one control test".into()); }
     if (focus_test || prepare.is_some()) && test_composer.as_ref().map_or(true, |s| s.trim().is_empty()) {

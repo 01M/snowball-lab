@@ -49,3 +49,10 @@ requires manual target selection with a display-label guard. No account-ID
 validation or deterministic interaction correlation is claimed. The
 Windows launcher uses PowerShell 7 and WinForms; CI packages it and checks
 its syntax. The native UI and live test plan require runtime verification.
+
+## 0.8.1
+Native-only launcher improvements, explicit foreground composer binding
+and bounded dynamic selection within an approved test picker, with exact final draft verification.
+No new bridge endpoint or WASM change. No account-ID proof; manual
+selection fallback. Main advanced independently after auto.8; no merge
+is performed in this native-only iteration.

@@ -3,33 +3,36 @@ use std::{io::{self, Read, Write}, net::{TcpListener, TcpStream}, time::{Duratio
 use crate::bridge_protocol::{self,ADDRESS,PATH,MAX_BODY,Frame,Receiver};
 const MAX_HEADER:usize=4096;
 
-fn headers(raw: &[u8], key: &str) -> Option<usize> {
-    let text = std::str::from_utf8(raw).ok()?;
-    let mut lines = text.split("\r\n");
-    if lines.next()? != format!("POST {PATH} HTTP/1.1") { return None; }
-    let mut len = None;
-    let mut auth = None;
-    let mut host = None;
-    let mut kind = None;
-    for line in lines {
-        let (name,value) = line.split_once(':')?;
-        let value = value.trim();
-        if name.eq_ignore_ascii_case("content-length") {
-            if len.is_some() || !value.bytes().all(|b| b.is_ascii_digit()) { return None; }
-            len = value.parse::<usize>().ok();
-            if len.is_none() { return None; }
-        } else if name.eq_ignore_ascii_case("authorization") {
-            if auth.replace(value).is_some() { return None; }
-        } else if name.eq_ignore_ascii_case("host") {
-            if host.replace(value).is_some() { return None; }
-        } else if name.eq_ignore_ascii_case("content-type") {
-            if kind.replace(value).is_some() { return None; }
-        } else if ["transfer-encoding","expect","origin"].iter().any(|n|name.eq_ignore_ascii_case(n)) {
-            return None;
+fn headers(raw: &[u8], key: &str) -> Result<usize, &'static str> {
+    let text=std::str::from_utf8(raw).map_err(|_|"invalid HTTP header encoding")?;
+    let mut lines=text.split("\r\n");
+    if lines.next()!=Some(format!("POST {PATH} HTTP/1.1").as_str()){
+        return Err("unsupported HTTP method, path or version");
+    }
+    let(mut len,mut auth,mut host,mut kind)=(None,None,None,None);
+    for line in lines{
+        let(name,value)=line.split_once(':').ok_or("malformed HTTP header")?;
+        let value=value.trim();
+        if name.eq_ignore_ascii_case("content-length"){
+            if len.is_some()||value.is_empty()||!value.bytes().all(|b|b.is_ascii_digit()){
+                return Err("invalid or duplicate content length");
+            }
+            len=Some(value.parse::<usize>().map_err(|_|"invalid content length")?);
+        }else if name.eq_ignore_ascii_case("authorization"){
+            if auth.replace(value).is_some(){return Err("duplicate authorization header");}
+        }else if name.eq_ignore_ascii_case("host"){
+            if host.replace(value).is_some(){return Err("duplicate host header");}
+        }else if name.eq_ignore_ascii_case("content-type"){
+            if kind.replace(value).is_some(){return Err("duplicate content type");}
+        }else if ["transfer-encoding","expect","origin"].iter().any(|n|name.eq_ignore_ascii_case(n)){
+            return Err("unsupported HTTP header");
         }
     }
-    if auth.and_then(|s|s.strip_prefix("Bearer ")) != Some(key) || host != Some(ADDRESS) || kind != Some("text/plain") { return None; }
-    len.filter(|n| (1..=MAX_BODY).contains(n))
+    if host!=Some(ADDRESS){return Err("unexpected HTTP host");}
+    if kind!=Some("text/plain"){return Err("unexpected content type");}
+    let token=auth.and_then(|s|s.strip_prefix("Bearer ")).ok_or("missing or invalid authorization header")?;
+    if token!=key{return Err("pairing key mismatch");}
+    len.filter(|n|(1..=MAX_BODY).contains(n)).ok_or("missing or out-of-range content length")
 }
 
 fn read_request(stream: &mut TcpStream, key: &str, deadline: Instant) -> Result<Frame,&'static str> {
@@ -53,7 +56,7 @@ fn read_request(stream: &mut TcpStream, key: &str, deadline: Instant) -> Result<
         if parsed.is_none() {
             if let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") {
                 if end+4 > MAX_HEADER { return Err("header too large"); }
-                let Some(len) = headers(&data[..end],key) else { return Err("HTTP header, host or authentication invalid"); };
+                let len=headers(&data[..end],key)?;
                 parsed = Some((end+4,len));
             } else if data.len() >= MAX_HEADER { return Err("header too large"); }
         }
@@ -127,12 +130,12 @@ mod tests{
         format!("POST {PATH} HTTP/1.1\r\nHost: {ADDRESS}\r\nContent-Type: text/plain\r\nAuthorization: Bearer {KEY}\r\nContent-Length: 30{extra}")
     }
     #[test]fn auth_and_headers(){
-        assert_eq!(headers(request("").as_bytes(),KEY),Some(30));
-        for extra in ["\r\nContent-Length: 30","\r\nTransfer-Encoding: chunked","\r\nOrigin: https://example.com","\r\nExpect: 100-continue","\r\nHost: 127.0.0.1:48761"]{assert!(headers(request(extra).as_bytes(),KEY).is_none());}
-        assert!(headers(request("").as_bytes(),"wrong").is_none());
-        assert!(headers(request("").replace("30","9999").as_bytes(),KEY).is_none());
-        assert!(headers(request("").replace(PATH,"/v1/snapshot").as_bytes(),KEY).is_none());
-        assert!(headers(request("").replace("Bearer ","").as_bytes(),KEY).is_none());
+        assert_eq!(headers(request("").as_bytes(),KEY),Ok(30));
+        for extra in ["\r\nContent-Length: 30","\r\nTransfer-Encoding: chunked","\r\nOrigin: https://example.com","\r\nExpect: 100-continue","\r\nHost: 127.0.0.1:48761"]{assert!(headers(request(extra).as_bytes(),KEY).is_err());}
+        assert_eq!(headers(request("").as_bytes(),"wrong"),Err("pairing key mismatch"));
+        assert!(headers(request("").replace("30","9999").as_bytes(),KEY).is_err());
+        assert!(headers(request("").replace(PATH,"/v1/snapshot").as_bytes(),KEY).is_err());
+        assert!(headers(request("").replace("Bearer ","").as_bytes(),KEY).is_err());
     }
     #[test]fn actual_loopback_request(){
         let listener=TcpListener::bind("127.0.0.1:0").unwrap();
