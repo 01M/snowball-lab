@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.43: UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 host screenshots confirm both renderers; dev.41 native tests passed; WASM failed, dev.42 build passed and visual review of all main sections completed; dev.43 running UI evidenced; exact build/test log pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
+Status at dev.44 (source candidate): UI Polish 2.0 in progress (section 6). Dev.33 build, native tests, benchmark and principal integration checks documented below; dev.36 host screenshots available; dev.37 host screenshots confirm both renderers; dev.41 native tests passed; WASM failed, dev.42 build passed and visual review of all main sections completed; dev.43 running UI evidenced; exact build/test log pending. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -140,3 +140,9 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [x] Roadmap 1.2 static codec/call-site audit: [STORAGE_INVENTORY.md](STORAGE_INVENTORY.md). Identified v3 prefix/full-window migration blocker, independent byte/token limits, archive activity unknowns, old-reader behavior and ambiguous-read overwrite risk. User confirms old archives deleted; preserve current dev.43 formats, do not resurrect legacy archives.
 - [ ] Resolve these dependencies in 1.3–1.9; no code or native/WASM tests changed/executed in this documentation commit.
+
+## 9. Dev.44 storage expansion (source only)
+
+- [x] Implement 1024 journal / 256 archive, v3 strict read and v4 write at existing journal key, compatible archive v1 layout, bounded decoding, exact journal eviction count, localized limits and conservative initial-write protection. No legacy archive import, no changes to grants or outgoing actions.
+- [x] Add 5 native regression tests (expected 160); update full-capacity benchmark and pagination fixtures. Static review only, no successful compile claimed.
+- [ ] Native tests, clean pinned SDK pack/hash, full-capacity native benchmark, actual non-destructive upgrade/restart in Phoenix, retained JSON/CSV and chart responsiveness. Before update make a read-only backup copy of the active storage file after normal client close; no deletion. Dev.43 cannot read v4 or archive >32. Do not silently downgrade or restore a stale backup. Actual disk durability and absence/read-error ambiguity remain host limitations.

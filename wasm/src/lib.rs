@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.43.
+//! Snowball Bot observation; local archive 2.1.0-dev.44.
 mod core;
 mod archive;
 mod board;
@@ -264,7 +264,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.43: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.44: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -274,9 +274,10 @@ fn sync_account()->Option<u64>{
     });
     user
 }
+// Keep the existing key: v4 reads v3 in place and never forks history.
 fn journal_key(me:u64)->String{format!("snowball-journal-v3-{me}")}
 fn load_journal(me:u64){
-    // Fresh journal generation: never load or migrate older keys.
+    // Read current v3/v4 in place; never load deleted older keys.
     match storage::get(&journal_key(me)){
         Some(raw)=>match Journal::decode(&raw,me){
             Some(j)=>{JOURNAL.set(Some(j));JOURNAL_STATUS.set("Saved journal loaded");}
@@ -290,9 +291,14 @@ fn persist_journal(me:u64,event:journal::Event,outcome:&str,message:u64,time:u64
     let Some(entry)=entry else{return;};
     JOURNAL.with_borrow_mut(|slot|{
         let Some(j)=slot.as_mut() else{return;};
+        let initial_missing=JOURNAL_STATUS.with_borrow(|s|*s=="Journal v3 not returned (absent or read error)");
+        if initial_missing&&storage::get(&journal_key(me)).is_some(){
+            *slot=None;JOURNAL_STATUS.set("Storage changed; reload required");return;
+        }
         if j.account!=me||!j.push(entry){JOURNAL_STATUS.set("Journal rejected entry (order, validity or counter overflow)");return;}
         match storage::set(&journal_key(me),&j.encode()){
             Ok(())=>JOURNAL_STATUS.set("Journal write queued by host"),
+            Err(_) if initial_missing=>{*slot=None;JOURNAL_STATUS.set("Initial write uncertain; reload required");},
             Err(_)=>JOURNAL_STATUS.set("Journal storage error; disk not confirmed"),
         }
     });
@@ -322,10 +328,15 @@ fn persist(me:u64,message:u64,time:u64){
     let Some(r)=r else{return;};
     ARCHIVE.with_borrow_mut(|slot|{
         let Some(a)=slot.as_mut() else{return;};
+        let initial_missing=SAVE_STATUS.with_borrow(|s|*s=="Archive not returned (absent or read error)");
+        if initial_missing&&storage::get(&archive_key(me)).is_some(){
+            *slot=None;SAVE_STATUS.set("Storage changed; reload required");return;
+        }
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.43: storage error: {e:?}"));}
+            Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.44: storage error: {e:?}"));}
         }
     });
 }
@@ -487,7 +498,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.43: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.44: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -620,7 +631,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.43: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.44: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -1182,7 +1193,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.1.0-dev.43",&sunbird_version(),statuses);
+    let data=report.render("2.1.0-dev.44",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1318,12 +1329,12 @@ fn diagnostics_storage_view(root:&Node)->Result<(),String>{
     let labels=["Segment archive","Event journal","Catalog","Hits rank history","Hits snapshots","Coins snapshots","Pelted snapshots","Coins rank history","Pelted rank history"];
     let row_statuses=[statuses[0],statuses[1],statuses[2],statuses[2],statuses[3],statuses[4],statuses[5],statuses[6],statuses[7]];
     let counts=[
-        count(archive,32),
+        count(archive,archive::LIMIT),
         count(journal.map(|(n,_)|n),journal::LIMIT),
         count(catalog.map(|(q,_)|q),history::QUOTE_LIMIT),
         count(catalog.map(|(_,r)|r),history::RANK_LIMIT),
         count(boards[0],board::LIMIT),count(boards[1],board::LIMIT),count(boards[2],board::LIMIT),
-        count(ranks[0],128),count(ranks[1],128),
+        count(ranks[0],history::RANK_LIMIT),count(ranks[1],history::RANK_LIMIT),
     ];
     let table=grid_node(3)?;
     for label in ["DATA","IN MEMORY","STATUS"]{cell(&table,label,TextStyle::Label,None)?;}
@@ -1336,9 +1347,10 @@ fn diagnostics_storage_view(root:&Node)->Result<(),String>{
     root.insert(&table,None);
     text(root,"Catalog and Hits rank share one storage record. — means unavailable.",TextStyle::Muted,None)?;
     if let Some((retained,total))=journal.filter(|_|ui_state::storage_count_known(statuses[1])){
-        text(root,&lf!("Journal schema 3 · cumulative {total} · retained {retained}","Журнал, схема 3 · накоплено {total} · сохранено {retained}"),TextStyle::Body,None)?;
+        let evicted=total.saturating_sub(retained as u64);
+        text(root,&lf!("Journal · cumulative {total} · retained {retained} · evicted {evicted}","Журнал · накоплено {total} · сохранено {retained} · вытеснено {evicted}"),TextStyle::Body,None)?;
     }
-    text(root,"Segment archive schema 1 · original JS history remains separate.",TextStyle::Muted,None)?;
+    text(root,"Segment archive · prior eviction count unknown.",TextStyle::Muted,None)?;
     for (label,status) in labels.into_iter().zip(row_statuses){
         if ui_state::storage_display(status).1{
             text(root,&format!("{}: {}",tr(label),tr(status)),TextStyle::Muted,Some(GOLD))?;
@@ -1467,7 +1479,7 @@ fn content(screen: Hook) -> Result<Node,String>{
                 buttons.insert(&node(tag,component)?,None);
             }
             root.insert(&buttons,None);
-            text(&root,"Copy all retained entries (max 128) · no account/message IDs.",TextStyle::Muted,None)?;
+            text(&root,&lf!("Copy all retained entries (max {}) · no account/message IDs.","Все сохранённые записи (до {}) · без ID аккаунта и сообщений.",journal::LIMIT),TextStyle::Muted,None)?;
             journal_view(&root)?;return Ok(root);
         }
         if section==SessionSection::Analytics{journal_summary_view(&root)?;return Ok(root);}
@@ -1616,7 +1628,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.43", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.44", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1820,15 +1832,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.43",
-    version: "2.1.0-dev.43",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.44",
+    version: "2.1.0-dev.44",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.43".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.44".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1842,7 +1854,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.0-dev.43: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.44: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1972,7 +1984,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.43: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.44: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

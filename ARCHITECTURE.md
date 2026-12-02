@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.43); dev.33 passed 138 native tests, packing, principal live integration checks and the synthetic native benchmark. Further host/negative/performance checks remain pending. Dev.34 is isolated on experiment/ui-animation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
+The stable release is v2.0.0. The current development implementation is under [wasm](wasm) (2.1.0-dev.44); dev.33 passed 138 native tests, packing, principal live integration checks and the synthetic native benchmark. Further host/negative/performance checks remain pending. Dev.34 is isolated on experiment/ui-animation. The historical [JavaScript bundle](dist/snowball-lab-observer.js), earlier experiments and benchmarks are separate reference implementations, not the current WASM build inputs. The observer uses the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -23,11 +23,11 @@ Incoming gateway events
 | --- | --- |
 | src/lib.rs | Sunbird integration, routing, account lifecycle, storage adapters, native UI and model cache |
 | src/core.rs | Host-independent parsing, reconciliation, deduplication (4,096 entries), active segment counters |
-| src/archive.rs | Account-scoped historical snapshots, 32 segments |
+| src/archive.rs | Account-scoped historical snapshots, 256 segments |
 | src/board.rs | Three public top-ten categories, up to 2,048 snapshots per category, parsing and elapsed-time graphs |
 | src/economy.rs | Shop validation and offline projections |
 | src/history.rs | Observed upgrade catalog (40 quotes), personal rank history (128 per category) |
-| src/journal.rs | 128 retained accepted events, cumulative counters, retained graphs and JSON/CSV export |
+| src/journal.rs | 1024 retained accepted events, cumulative counters, retained graphs and JSON/CSV export |
 | src/storage_codec.rs | Shared numeric encoding and checksum |
 | src/ui_state.rs | Host-independent UI recovery and navigation state |
 | src/tests.rs | Native test entry point |
@@ -45,8 +45,8 @@ Incoming gateway events
 
 | Key | Scope / limit |
 | --- | --- |
-| snowball-archive-v1-{account} | Personal archive, 32 segments |
-| snowball-journal-v3-{account} | Journal schema 3, 128 rows + cumulative counters |
+| snowball-archive-v1-{account} | Personal archive, 256 segments |
+| snowball-journal-v3-{account} | Journal schema 4 (reads 3), 1024 rows + cumulative counters |
 | snowball-board-hits-v2 | Public Hits, 2,048 snapshots |
 | snowball-board-coins-v2 | Public Coins, 2,048 snapshots |
 | snowball-board-pelted-v2 | Public Pelted, 2,048 snapshots |
@@ -54,7 +54,7 @@ Incoming gateway events
 | snowball-rank-coins-v1-{account} | Personal Coins rank history |
 | snowball-rank-pelted-v1-{account} | Personal Pelted rank history |
 
-Hits may read the legacy snowball-board-v1 key if its category key is missing. Journal v3 does not read or migrate legacy v1/v2. Temporary account-scoped deletion in dev.18–23 was verified against the active installation's disk storage and removed in dev.24 (see [release checklist](wasm/RELEASE_CHECKLIST.md)). Older journal keys, if present in another installation, are ignored rather than migrated or deleted by dev.24. Other storage is unchanged. The stable plugin identity is snowball-lab; beta/RC and JavaScript use separate namespaces. Invalid decoded records block writes. Checksums detect accidental corruption, not deliberate tampering. Host storage get cannot distinguish absence from a read failure; set/delete queue writes and cannot confirm disk durability.
+Hits may read the legacy snowball-board-v1 key if its category key is missing. Journal v4 reads current v3 in place and never imports legacy v1/v2 keys. Dev.43 cannot read v4 or archives above its old limit; downgrade requires a compatible backup, with loss of newer observations if restored. Temporary account-scoped deletion in dev.18–23 was verified against the active installation's disk storage and removed in dev.24 (see [release checklist](wasm/RELEASE_CHECKLIST.md)). Older journal keys, if present in another installation, are ignored rather than migrated or deleted by dev.24. Other storage is unchanged. The stable plugin identity is snowball-lab; beta/RC and JavaScript use separate namespaces. Invalid decoded records block writes. Checksums detect accidental corruption, not deliberate tampering. Host storage get cannot distinguish absence from a read failure; set/delete queue writes and cannot confirm disk durability.
 
 ## Model and rendering
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.44 — Bounded storage expansion
+
+- Retain 1024 journal events and 256 archive segments (8x), with independent 128/64 KiB decoder bounds and unchanged other storage limits. Journal v4 reads strict current v3 in place, preserving cumulative totals and retained rows even after historical eviction; no deleted legacy archive import or new keys. Archive v1 encoding unchanged.
+- Report exact journal evictions, unknown past archive evictions, consistent localized capacity labels, and guard initial writes against a key reappearing after ambiguous read. Failed initial writes require reload. SDK absence/error ambiguity and queued durability remain limitations.
+- Expand fixtures, add v3 upgrade, max-width and archive continuity tests, update synthetic benchmark. Native/WASM/host execution pending; no stable release. Older builds cannot read journal v4 or expanded archives; back up storage before updating.
+
 ## 2.1.0-dev.43 — Screenshot-driven UI follow-up
 
 - Move secondary navigation and methodology actions before the scroll body, preserving error recovery. Use compact metric grids, fractional leaderboard indicators, exact-second window coverage.

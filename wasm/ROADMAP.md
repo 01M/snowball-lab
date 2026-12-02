@@ -4,6 +4,17 @@ Approved development direction, 2026-12-02. Baseline code: dev.43, db1ff2b8be5e9
 
 This is the implementation backlog; [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) remains the evidence ledger and release gate. Historical checkmarks apply only to the versions identified there. New features are proposals subject to feasibility, correctness and measured cost; explicitly document deferrals. Keep main observer-only and separate from automation experiments. Never delete existing history to pass a test, claim disk confirmation from a queued write, fabricate observations, or publish a stable release without explicit approval.
 
+## Current release scope (simplified, user-approved)
+
+The detailed sections below remain a technical reference, not a mandatory list of release features. Work in five cohesive blocks; avoid documentation-only micro-iterations.
+1. Storage: expand journal/archive, preserve current data, test compatibility and cost.
+2. Analytics: verify economy correctness, useful history filters and rank summary, clarify metrics.
+3. UI: screenshot-driven fixes, supported chart improvements, consistent layout and EN/RU.
+4. Validation: native/WASM tests, Phoenix, normal restart and practical performance; fix blockers.
+5. Release: documentation and stable publication only with explicit approval.
+
+Defer multi-level economy, optional optimization objectives/horizons, ambitious animation/renderer work and broad refactors unless cheap and demonstrably useful. Retain the release evidence gates. Existing data and observer-only scope are non-negotiable.
+
 ## 0. Baseline and evidence
 - [x] 0.1 Verify remote main, version and pinned SDK declaration. Local Windows checkout not inspected.
 - [ ] 0.2 Obtain exact dev.43 native test/build log and component hash (155 expected; screenshots demonstrate running dev.43, not test count).
@@ -14,10 +25,10 @@ Gate: reproducible baseline and evidence ledger; missing log remains open, not a
 ## 1. Storage and reliability
 - [x] 1.1 Inspect pinned Sunbird storage contract, desktop host limits, queue semantics and possible record/total quotas; distinguish source facts from empirical limits. Static findings: [STORAGE_RESEARCH.md](STORAGE_RESEARCH.md); empirical capacity and durability remain open.
 - [x] 1.2 Inventory codecs, keys, size bounds, memory/copy costs and existing fixtures. [STORAGE_INVENTORY.md](STORAGE_INVENTORY.md); legacy archives deleted per user, preserve current dev.43 formats only.
-- [ ] 1.3 Choose journal expansion strategy based on verified constraints.
-- [ ] 1.4 Evaluate archive expansion and other limits; avoid arbitrary increases.
-- [ ] 1.5 Preserve existing dev.43 data, validate upgrade and rollback; no recovery/import of deliberately deleted older archives, no destructive cleanup.
-- [ ] 1.6 Track evictions and observed/retained time range; distinguish unknown history from zero.
+- [x] 1.3 Implement bounded 1024-row journal, same key, v3 strict read / v4 write; source complete, execution pending.
+- [x] 1.4 Implement 256-row archive, same v1 encoding; other limits unchanged; execution pending.
+- [ ] 1.5 Upgrade code and fixtures implemented; verify native/WASM and real history continuity. No old deleted archive import. Downgrade to dev.43 after v4 write unsupported without a compatible backup.
+- [ ] 1.6 Exact journal eviction count shown; archive past eviction count unknown. Additional range metadata optional; runtime verify.
 - [ ] 1.7 Verify cumulative totals before/after eviction and account boundaries.
 - [ ] 1.8 Audit deduplication, malformed data, restoration and queued writes.
 - [ ] 1.9 Benchmark full records and validate normal restart; synthetic fixtures rather than corrupting live data.

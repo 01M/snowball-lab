@@ -194,6 +194,7 @@ pub fn storage_label(status:&str)->&'static str{
         "Archive not returned (absent or read error)"|"Journal v3 not returned (absent or read error)"|"Catalog/rank archive not returned (absent or read error)"|"Rank archive not returned (absent or read error)"|"Board archive not returned (absent or read error)"=>"absent_or_read_error",
         "Invalid or unsupported archive; writes blocked"|"Invalid journal; writes blocked"|"Invalid observations archive; writes blocked"|"Invalid rank archive; writes blocked"|"Invalid board archive; writes blocked"=>"invalid_writes_blocked",
         "Write queued by host"|"Journal write queued by host"|"Observations write queued by host"|"Rank write queued by host"|"Rank correction queued by host"=>"write_queued_not_confirmed",
+        "Storage changed; reload required"|"Initial write uncertain; reload required"=>"reload_required",
         "Host storage error; disk not confirmed"|"Journal storage error; disk not confirmed"|"Observations storage error; disk not confirmed"|"Rank storage error; disk not confirmed"|"Board storage error; disk not confirmed"=>"storage_error",
         "Archive rejected non-increasing record"|"Journal rejected entry (order, validity or counter overflow)"=>"record_rejected",
         _=>"unknown",
@@ -209,6 +210,7 @@ pub fn storage_display(status:&str)->(&'static str,bool){
         "absent_or_read_error"=>("Absent / read error",true),
         "invalid_writes_blocked"=>("Invalid · writes blocked",true),
         "storage_error"=>("Storage error",true),
+        "reload_required"=>("Reload required",true),
         "record_rejected"=>("Record rejected",true),
         _=>("Unknown status",true),
     }
@@ -409,6 +411,9 @@ mod tests{
     #[test]fn diagnostic_storage_status_is_allowlisted(){
         assert_eq!(storage_label("Write queued by host"),"write_queued_not_confirmed");
         assert_eq!(storage_label("Invalid journal; writes blocked"),"invalid_writes_blocked");
+        for status in ["Storage changed; reload required","Initial write uncertain; reload required"]{
+            assert_eq!(storage_label(status),"reload_required");assert!(!storage_count_known(status));assert_eq!(storage_display(status),("Reload required",true));
+        }
         assert_eq!(storage_label("Journal v3 not returned (absent or read error)"),"absent_or_read_error");
         assert_eq!(storage_label("secret_token C:/private/123456789012345678"),"unknown");
     }
@@ -481,7 +486,7 @@ mod tests{
         }
     }
     #[test]fn history_every_retained_row_exactly_once(){
-        for n in [11,20,32,128]{
+        for n in [11,20,32,128,256,1024]{
             let rows:Vec<_>=(0..n).collect();
             let first=HistoryPage::new(n,0);
             let mut shown=Vec::new();

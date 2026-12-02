@@ -27,7 +27,7 @@ fn main(){
         assert_eq!(board.push(board::Snapshot{id:MESSAGE+i,time:EPOCH+i*5000,scores}),board::Change::Added);
     }
     let mut archive=archive::Archive::new(ACCOUNT);
-    for i in 0..32u64{
+    for i in 0..archive::LIMIT as u64{
         let stats=core::Stats{balls:10,capacity:20,coins:170,hits:122,misses:104,times_hit:5,collected:232,chance:74,cooldown:18,upgrades:[(5,10),(3,5),(6,10),(3,5)]};
         assert!(archive.push(archive::Record{segment:MESSAGE+i,message:MESSAGE+i,time:EPOCH+i*5000,stats,hits:0,misses:0,earned:0,matched:false}));
     }
@@ -46,7 +46,7 @@ fn main(){
     for i in 0..history::RANK_LIMIT as u64{
         assert!(hist.observe_rank(&board::Personal{rank:42,hits:100+i as u32},MESSAGE+i,EPOCH+i*5000));
     }
-    assert_eq!((board.rows.len(),archive.records.len(),journal.entries.len(),hist.quotes.len(),hist.ranks.len()),(2048,32,128,40,128));
+    assert_eq!((board.rows.len(),archive.records.len(),journal.entries.len(),hist.quotes.len(),hist.ranks.len()),(board::LIMIT,archive::LIMIT,journal::LIMIT,history::QUOTE_LIMIT,history::RANK_LIMIT));
     let bb=board.encode();let aa=archive.encode();let jj=journal.encode();let hh=hist.encode();
     assert_eq!(board::Board::decode(&bb).as_ref(),Some(&board));
     assert_eq!(archive::Archive::decode(&aa,ACCOUNT).as_ref(),Some(&archive));
@@ -55,10 +55,10 @@ fn main(){
     println!("Encoded bytes: board={} archive={} journal={} history={}",bb.len(),aa.len(),jj.len(),hh.len());
     measure("board encode 2048",100,||black_box(&board).encode());
     measure("board decode 2048",100,||board::Board::decode(black_box(&bb)));
-    measure("archive encode 32",100,||black_box(&archive).encode());
-    measure("archive decode 32",100,||archive::Archive::decode(black_box(&aa),ACCOUNT));
-    measure("journal encode 128",100,||black_box(&journal).encode());
-    measure("journal decode 128",100,||journal::Journal::decode(black_box(&jj),ACCOUNT));
+    measure(&format!("archive encode {}",archive::LIMIT),100,||black_box(&archive).encode());
+    measure(&format!("archive decode {}",archive::LIMIT),100,||archive::Archive::decode(black_box(&aa),ACCOUNT));
+    measure(&format!("journal encode {}",journal::LIMIT),100,||black_box(&journal).encode());
+    measure(&format!("journal decode {}",journal::LIMIT),100,||journal::Journal::decode(black_box(&jj),ACCOUNT));
     measure("history encode 40+128",100,||black_box(&hist).encode());
     measure("history decode 40+128",100,||history::History::decode(black_box(&hh),ACCOUNT));
     measure("journal JSON export",100,||black_box(&journal).export_json());
