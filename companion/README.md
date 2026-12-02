@@ -1,31 +1,35 @@
-# Snowball Companion 0.1.0
+# Snowball Companion 0.2.0
 
 Independent Windows UI Automation diagnostic; no WASM or Sunbird changes.
 
-## Run
-
-From the repository root in PowerShell:
-
 ```powershell
 cargo test --manifest-path .\companion\Cargo.toml
-cargo run --manifest-path .\companion\Cargo.toml -- --seconds 45 --show-draft
+cargo run --manifest-path .\companion\Cargo.toml -- --seconds 120 --show-draft
 ```
 
-Switch to a private Discord test channel within five seconds, then manually
-try an empty composer, plain text, slash autocomplete, and a selected test
-command with a draft argument. Do not send. The probe samples only the bound
-foreground window and stops if focus leaves it. Ctrl+C also stops the probe.
-The default output hides draft contents; `--show-draft` explicitly includes
-them in the local console. No chat history, tokens, network traffic, persistent
-logs, input injection, selection changes, or command submission.
+Switch to Discord within five seconds. Manually open slash suggestions, select
+a test command, inspect its draft arguments, and cancel the draft without
+submitting. The default probe is read-only and stops when the bound window
+loses foreground status. Use Ctrl+C to stop it. Draft text is hidden unless
+`--show-draft` is set; selected suggestion labels and container names are
+printed locally. Avoid sharing private draft contents.
 
-The window-title suffix is a heuristic, not verified executable identity.
-A slash draft is not proof of a structured or submittable interaction.
-Suggestions are inferred from visible enabled slash-labelled list items with
-SelectionItemPattern, not from a localized menu title. UIA can expose stale
-or incomplete accessibility state, so this is a diagnostic only.
+Version 0.2 distinguishes empty/text/slash/argument-like drafts, suggestions
+with or without structural container evidence, and inconsistent text reads.
+These are observations, not proof of valid command structure, app identity,
+or readiness to submit. A matching selection container is a structural
+heuristic, not guaranteed proof of the command menu. Poll timing defaults to
+500 ms start-to-start when reads finish within that interval; use
+`--interval-ms 250..2000`. Reports include observation timing and an
+end-of-run sample summary. UIA calls are synchronous and can exceed the
+requested interval or session duration.
 
-The Windows dependency is pinned to 0.58.0. Cargo resolves transitive
-dependencies and generates Cargo.lock on first build; review and commit that
-lockfile after the first successful local build. Windows compilation and
-runtime behavior must be verified on a Windows machine.
+Optional `--focus-test` is a one-shot SetFocus test in a private test
+channel: click away from an empty composer, then observe the focus request
+and next snapshot. No text changes, selection changes, key simulation, or
+submission. The window title is only a heuristic; no executable identity
+or channel authorization is verified by the probe.
+
+Windows dependency remains pinned to 0.58.0. Cargo generates Cargo.lock on
+first local build; review it after successful Windows compilation. No
+network access at runtime, credentials, or persistent logs.
