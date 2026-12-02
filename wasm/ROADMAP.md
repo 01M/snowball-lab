@@ -13,10 +13,10 @@ Gate: reproducible baseline and evidence ledger; missing log remains open, not a
 
 ## 1. Storage and reliability
 - [x] 1.1 Inspect pinned Sunbird storage contract, desktop host limits, queue semantics and possible record/total quotas; distinguish source facts from empirical limits. Static findings: [STORAGE_RESEARCH.md](STORAGE_RESEARCH.md); empirical capacity and durability remain open.
-- [ ] 1.2 Inventory codecs, keys, size bounds, memory/copy costs and existing fixtures.
+- [x] 1.2 Inventory codecs, keys, size bounds, memory/copy costs and existing fixtures. [STORAGE_INVENTORY.md](STORAGE_INVENTORY.md); legacy archives deleted per user, preserve current dev.43 formats only.
 - [ ] 1.3 Choose journal expansion strategy based on verified constraints.
 - [ ] 1.4 Evaluate archive expansion and other limits; avoid arbitrary increases.
-- [ ] 1.5 Preserve old data, validate backward reads and migration/rollback; no destructive cleanup.
+- [ ] 1.5 Preserve existing dev.43 data, validate upgrade and rollback; no recovery/import of deliberately deleted older archives, no destructive cleanup.
 - [ ] 1.6 Track evictions and observed/retained time range; distinguish unknown history from zero.
 - [ ] 1.7 Verify cumulative totals before/after eviction and account boundaries.
 - [ ] 1.8 Audit deduplication, malformed data, restoration and queued writes.

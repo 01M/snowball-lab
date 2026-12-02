@@ -137,3 +137,6 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [x] Static review at pinned Sunbird 3c0869f: WIT, shared WASM write-behind map, full-file JSON serialization, atomic replacement, previous-failure reporting and memory/CPU configuration. No explicit byte/key quota in inspected storage paths. See [STORAGE_RESEARCH.md](STORAGE_RESEARCH.md).
 - [ ] Empirical storage capacity, migration/rollback, expanded fixture benchmarks and normal restart verification remain open. No runtime changes or tests in this documentation commit.
+
+- [x] Roadmap 1.2 static codec/call-site audit: [STORAGE_INVENTORY.md](STORAGE_INVENTORY.md). Identified v3 prefix/full-window migration blocker, independent byte/token limits, archive activity unknowns, old-reader behavior and ambiguous-read overwrite risk. User confirms old archives deleted; preserve current dev.43 formats, do not resurrect legacy archives.
+- [ ] Resolve these dependencies in 1.3–1.9; no code or native/WASM tests changed/executed in this documentation commit.
