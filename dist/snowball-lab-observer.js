@@ -1,11 +1,11 @@
 // @description Local personal Snowball statistics observer with native panel; no command execution
-// @version 0.8.0
+// @version 0.9.0
 // @author Snowball Lab
 // @permissions gateway
 (() => {
   'use strict';
   const bot='1572007031743713323', channel='1575194420809048094';
-  const prefix='[Snowball Observer v0.8.0] ';
+  const prefix='[Snowball Observer v0.9.0] ';
   const names=['Bigger Pockets','Snow Shovel','Aim Training','Warm Mittens'];
   const seen=new Map();
   let self=null, state=null, shop=null, latestId=null, stale=false;
@@ -48,6 +48,51 @@
     const items={};for(const n of names){const f=e.fields.find(f=>str(f?.name).includes(n));if(!f)return null;const match=str(f.name).match(/\(Lv\s*(\d+)\/(\d+)\)/);if(!match)return null;const p=pair(match[1]+'/'+match[2]);if(!p)return null;const current=str(f.value).match(/^Now:\s*([^\n]+)$/m);const next=plain(f.value).match(/^Next:\s*(.*?)\s+for\s+(\d+)\s*🪙\s*$/mu);if(!current||(!next&&p[0]!==p[1]))return null;const cost=next?Number(next[2]):null;if(cost!==null&&!Number.isSafeInteger(cost))return null;items[n]={level:p[0],max:p[1],current:current[1],next:next?next[1]:null,cost};}
     const coins=num(e.footer?.text,/You have\s+(\d+)\s+coins/);return {coins,items};
   }
+  // Retrospective personal statistics only. No timing, targeting or command controls.
+  let cohort=null, lastReconciliation='No previous fresh snapshot';
+  function newCohort(chance){
+    return {chance,hits:0,misses:0,coins:0};
+  }
+  function reconcile(previous,fresh,wasStale){
+    if(!previous)return {status:'initial snapshot',mismatches:[]};
+    const keys=['snowballs','capacity','coins','hits','misses','collected','chance','cooldown'];
+    const mismatches=keys.filter(k=>previous[k]!==fresh[k]);
+    if(names.some(n=>previous.upgrades[n].level!==fresh.upgrades[n].level||previous.upgrades[n].max!==fresh.upgrades[n].max))mismatches.push('upgrades');
+    return {status:wasStale?'recovered from stale state':mismatches.length?'snapshot differs':'matched',mismatches};
+  }
+  function acceptSnapshot(fresh){
+    const comparison=reconcile(state,fresh,stale);
+    lastReconciliation=comparison.status+(comparison.mismatches.length?': '+comparison.mismatches.join(', '):'');
+    if(!cohort||!state||stale||comparison.mismatches.length||cohort.chance!==fresh.chance)cohort=newCohort(fresh.chance);
+    log('reconciliation',comparison);
+  }
+  function recordOutcome(hit,reward){
+    if(!cohort||cohort.chance!==state.chance)cohort=newCohort(state.chance);
+    cohort={...cohort,hits:cohort.hits+(hit?1:0),misses:cohort.misses+(hit?0:1),coins:cohort.coins+reward};
+  }
+  function retrospective(c){
+    if(!c||!Number.isSafeInteger(c.hits)||!Number.isSafeInteger(c.misses)||c.hits<0||c.misses<0||!Number.isFinite(c.chance)||c.chance<0||c.chance>100)return null;
+    const n=c.hits+c.misses;
+    if(!Number.isSafeInteger(n)||n===0)return null;
+    const p=c.hits/n, nominal=c.chance/100, z=1.959963984540054, z2=z*z;
+    const center=(p+z2/(2*n))/(1+z2/n);
+    const half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/(1+z2/n);
+    return {n,observed:p,nominal,expected:n*nominal,low:Math.max(0,center-half),high:Math.min(1,center+half),earned:c.coins};
+  }
+  function retrospectiveText(){
+    const lines=['','SESSION REVIEW — observed personal throws only','Last stats reconciliation: '+lastReconciliation];
+    if(stale){lines.push('Review paused until a fresh manual /stats.');return lines;}
+    const v=retrospective(cohort);
+    if(!v){lines.push('No verified throws in the current observation segment yet.');return lines;}
+    const pct=x=>(100*x).toFixed(1)+'%';
+    lines.push('Throws: '+v.n+' | Hits: '+cohort.hits+' | Misses: '+cohort.misses,
+      'Observed '+pct(v.observed)+' | Listed chance '+pct(v.nominal),
+      '95% Wilson interval: '+pct(v.low)+'–'+pct(v.high),
+      'Expected hits: '+v.expected.toFixed(1)+' | Actual: '+cohort.hits,
+      'Gross coins observed: '+v.earned,
+      'Interval assumes independent outcomes; small samples are noisy.');
+    return lines;
+  }
   function report(source){persist();const total=state.hits+state.misses;log('state',{source,status:stale?'needs_stats':'observed',...state,accuracy:total?Math.round(state.hits/total*10000)/100:0,timesHitAsOfStats:true,shopKnown:!!shop});}
   // Discord IDs are decimal strings, never converted to unsafe JS numbers.
   const cmp=(a,b)=>a.length-b.length||(a<b?-1:a>b?1:0);
@@ -70,7 +115,7 @@
     if(latestId!==null&&cmp(m.id,latestId)<0){warn('out of order response');return;}
     latestId=m.id;
     if(command==='stats'){
-      const s=stats(m);if(!s){warn('unrecognized stats');return;}state=s;stale=false;if(shop&&names.some(n=>shop.items[n].level!==s.upgrades[n].level))shop=null;report('stats');return;
+      const s=stats(m);if(!s){warn('unrecognized stats');return;}acceptSnapshot(s);state=s;stale=false;if(shop&&names.some(n=>shop.items[n].level!==s.upgrades[n].level))shop=null;report('stats');return;
     }
     if(command==='upgrade'){
       const s=parseShop(m);
@@ -101,7 +146,7 @@
       const a=content.match(/\+(\d+)\s*🪙\s*coins\s*·\s*(\d+)\s*snowballs? left/u);
       if(!a||hit===miss){if(/Still winding up/i.test(content)){log('unapplied',{command,reason:'cooldown'});return;}if(/out of snowballs/i.test(content)&&state.snowballs===0){log('unapplied',{command,reason:'empty inventory'});return;}warn('unrecognized or inconsistent throw response');return;}
       const [coins,b]=a.slice(1).map(Number);if(coins!==(hit?10:3)||b!==state.snowballs-1||b<0){warn('throw inventory or reward mismatch');return;}
-      state={...state,snowballs:b,coins:state.coins+coins,hits:state.hits+(hit?1:0),misses:state.misses+(miss?1:0)};report('throw');
+      state={...state,snowballs:b,coins:state.coins+coins,hits:state.hits+(hit?1:0),misses:state.misses+(miss?1:0)};recordOutcome(hit,coins);report('throw');
     }
   }
   // Pure offline projection, no timers, no client actions, no network.
@@ -284,6 +329,7 @@
       `Hit chance: ${state.chance}% | Collect cooldown: ${state.cooldown}s`, '', 'UPGRADES'];
     for(const n of names){const u=state.upgrades[n];let line=`${n}: ${u.level}/${u.max}`;
       if(!stale && shop && shop.items[n].level===u.level){const item=shop.items[n];if(item.cost!==null)line+=` | Next: ${item.next} — ${item.cost} coins`;} rows.push(line);}
+    rows.push(...retrospectiveText());
     if(!shop||stale)rows.push('', 'Shop snapshot unavailable or stale.');
     else {rows.push(...economyText(state,shop));rows.push(...offlineMultiText(state,shop));}
     rows.push('', storageFailed?'Local storage error — snapshot not saved.':storageAvailable?'Last valid statistics saved locally.':'Local storage unavailable; session only.','Local snapshot at opening. Reopen to see newer observations.');
