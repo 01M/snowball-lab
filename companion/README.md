@@ -275,3 +275,10 @@ The desktop app now includes the existing bounded test-plan and cycle
 controls, encrypted local template library, persisted session settings,
 and clipboard staging/restoration. Authorization is never persisted and
 is cleared on configuration changes. The WPF launcher remains available.
+
+### Avalonia 0.11.2
+The desktop frontend now has overview/activity navigation, shared styles,
+connection indicators, bounded observation graphs, progress meters and
+an actual RenderScaling readout. Run CI for the first complete build.
+Visual correctness, scaling across monitors, clipboard round-trip and
+mixed bounded-session behavior require Windows integration tests.

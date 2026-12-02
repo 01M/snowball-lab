@@ -1,12 +1,29 @@
 <Application xmlns="https://github.com/avaloniaui"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  x:Class="Snowball.Desktop.App" RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <SolidColorBrush x:Key="AppBackground" Color="#11151D"/>
+    <SolidColorBrush x:Key="AppSurface" Color="#181F2B"/>
+    <SolidColorBrush x:Key="AppOutline" Color="#2C3749"/>
+    <SolidColorBrush x:Key="AppMuted" Color="#A5B2C7"/>
+    <SolidColorBrush x:Key="AppAccent" Color="#82D6FA"/>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme/>
     <Style Selector="TextBlock.eyebrow"><Setter Property="Foreground" Value="#8CCFF5"/><Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
-    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="#A5B2C7"/><Setter Property="FontSize" Value="13"/></Style>
+    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{StaticResource AppMuted}"/><Setter Property="FontSize" Value="13"/></Style>
     <Style Selector="TextBlock.metric"><Setter Property="FontSize" Value="27"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
-    <Style Selector="Border.panel"><Setter Property="Background" Value="#181F2B"/><Setter Property="BorderBrush" Value="#2C3749"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="20"/></Style>
-    <Style Selector="Button"><Setter Property="Padding" Value="14,9"/><Setter Property="CornerRadius" Value="7"/></Style>
+    <Style Selector="Border.panel"><Setter Property="Background" Value="{StaticResource AppSurface}"/><Setter Property="BorderBrush" Value="{StaticResource AppOutline}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="20"/></Style>
+    <Style Selector="TextBlock.section"><Setter Property="FontSize" Value="17"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="TextBlock.caption"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{StaticResource AppMuted}"/></Style>
+    <Style Selector="Button">
+      <Setter Property="Padding" Value="14,9"/><Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.12"/></Transitions></Setter>
+    </Style>
+    <Style Selector="Button:pointerover"><Setter Property="Opacity" Value=".88"/></Style>
+    <Style Selector="Button:pressed"><Setter Property="Opacity" Value=".75"/></Style>
+    <Style Selector="TextBox"><Setter Property="CornerRadius" Value="7"/><Setter Property="MinHeight" Value="34"/></Style>
+    <Style Selector="ComboBox"><Setter Property="CornerRadius" Value="7"/><Setter Property="MinHeight" Value="34"/></Style>
+    <Style Selector="TabItem"><Setter Property="Padding" Value="12,9"/></Style>
   </Application.Styles>
 </Application>

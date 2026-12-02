@@ -13,13 +13,16 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        var logBox = this.FindControl<TextBox>("LogBox") ?? throw new InvalidOperationException("Missing log control");
         model = new SessionViewModel();
         DataContext = model;
+        Opened += (_, _) => model.UpdateScaling(RenderScaling);
+        ScalingChanged += (_, _) => model.UpdateScaling(RenderScaling);
         timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         timer.Tick += (_, _) =>
         {
-            if (model.Drain()) logBox.CaretIndex = logBox.Text?.Length ?? 0;
+            if (model.Drain() && model.FollowLog && this.FindControl<TextBox>("LogBox") is { } logBox &&
+                logBox.IsEffectivelyVisible && logBox.SelectionStart == logBox.SelectionEnd)
+                logBox.CaretIndex = logBox.Text?.Length ?? 0;
         };
         timer.Start();
         Closing += OnWindowClosing;

@@ -20,6 +20,46 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private string own = "", target = "", actions = "collect,throw", steps = "8", gap = "5";
     private ThrowTemplate? selectedTemplate;
     private string progress = "—", channel = "Not bound", batch = "—";
+    private readonly ObservationHistory history = new();
+    private double inventoryPercent, progressPercent;
+    private bool followLog = true;
+    private string displayScaling = "DPI —";
+    public string DisplayScaling { get => displayScaling; private set => Set(ref displayScaling, value); }
+    internal void UpdateScaling(double scale) => DisplayScaling = $"DPI {scale * 100:0}%";
+    public bool FollowLog { get => followLog; set => Set(ref followLog, value); }
+    public double InventoryPercent { get => inventoryPercent; private set => Set(ref inventoryPercent, value); }
+    public double ProgressPercent { get => progressPercent; private set => Set(ref progressPercent, value); }
+    public double?[] InventoryHistory => history.Inventory;
+    public double?[] CoinHistory => history.Coins;
+    public bool HasHistory => history.Inventory.Any(x => x.HasValue);
+    public string CoinRange
+    {
+        get
+        {
+            var values = history.Coins.Where(x => x.HasValue).Select(x => x!.Value).ToArray();
+            return values.Length == 0 ? "Awaiting observation" : $"{values.Min():0}–{values.Max():0} coins";
+        }
+    }
+    public string ConnectionDetail => State switch
+    {
+        "Listening" => "Waiting for plugin stream",
+        "Receiving" => "Tracker observations received",
+        "Idle stream" => "Observation may be stale",
+        "Connecting" => "Starting local receiver",
+        "Stopping" => "Stopping local process",
+        "Completed" or "Stopped" => "Local receiver stopped",
+        "Error" => "Check session activity",
+        _ => "Local receiver offline"
+    };
+    public Avalonia.Media.IBrush StateBrush => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(State switch
+    {
+        "Receiving" => "#6FD9B0", "Error" => "#F2A5A9", "Idle stream" or "Stopping" => "#EDBD79",
+        "Listening" or "Connecting" => "#82D6FA", _ => "#8491A7"
+    }));
+    private void HistoryChanged()
+    {
+        Changed(nameof(InventoryHistory)); Changed(nameof(CoinHistory)); Changed(nameof(HasHistory)); Changed(nameof(CoinRange));
+    }
     public string[] Modes { get; } = ["Diagnostic stream", "Explicit test plan", "Bounded cooldown test cycle"];
     public ObservableCollection<ThrowTemplate> Templates { get; } = new();
     public int ModeIndex
@@ -68,7 +108,11 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     }
     private void Changed(string? name) => PropertyChanged?.Invoke(this, new(name));
     internal string Key => key;
-    public string State { get => state; private set => Set(ref state, value); }
+    public string State
+    {
+        get => state;
+        private set { if (state == value) return; Set(ref state, value); Changed(nameof(ConnectionDetail)); Changed(nameof(StateBrush)); }
+    }
     public string PairStatus { get => pairStatus; private set => Set(ref pairStatus, value); }
     public string Inventory { get => inventory; private set => Set(ref inventory, value); }
     public string Coins { get => coins; private set => Set(ref coins, value); }
@@ -172,7 +216,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         SessionRequest request;
         try { request = SessionRequest.Create(ModeIndex, Actions, Steps, Own, Target, Gap, SelectedTemplate, Consent); }
         catch (Exception ex) { Report(ex.Message); return; }
-        Clear(); Inventory = Coins = Cooldown = Batch = Progress = "—"; Channel = "Not bound"; Counters = "Waiting for observation";
+        Clear(); history.Reset(); HistoryChanged();
+        InventoryPercent = ProgressPercent = 0;
+        Inventory = Coins = Cooldown = Batch = Progress = "—"; Channel = "Not bound"; Counters = "Waiting for observation";
         SetRunning(true); State = "Connecting";
         TemplateClipboard.Lease? lease = null;
         try
@@ -215,7 +261,14 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     {
         var lines = worker.Drain().ToArray();
         if (lines.Length == 0) return false;
-        foreach (var line in lines) Observe(line);
+        bool graphChanged = false;
+        foreach (var line in lines)
+        {
+            graphChanged |= history.Observe(line);
+            if (line.StartsWith("Log queue overflow") || line.StartsWith("No snapshot for 60s")) graphChanged |= history.Gap();
+            Observe(line);
+        }
+        if (graphChanged) HistoryChanged();
         var text = Log + string.Join(Environment.NewLine, lines.Select(Stamp)) + Environment.NewLine;
         Log = text.Length > 80000 ? text[^50000..] : text;
         return true;
@@ -231,16 +284,30 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private void Observe(string line)
     {
         if (line.StartsWith("Bridge v3 listening")) { State = "Listening"; Activity = line; }
-        if (line.StartsWith("#")) { State = "Receiving"; Activity = line; }
-        if (line.Contains(" end |")) { Inventory = Coins = Cooldown = Batch = "—"; Counters = "Stream ended"; }
-        if (line.StartsWith("inventory: unavailable")) { Inventory = Coins = Cooldown = Batch = "—"; }
+        if (line.StartsWith("#"))
+        {
+            State = line.Contains(" | stale | ") || line.Contains(" | missing | ") ? "Idle stream" : "Receiving";
+            Activity = line;
+        }
+        if (line.Contains(" end |")) { Inventory = Coins = Cooldown = Batch = "—"; InventoryPercent = 0; Counters = "Stream ended"; }
+        if (line.StartsWith("inventory: unavailable")) { Inventory = Coins = Cooldown = Batch = "—"; InventoryPercent = 0; }
         var inv = Regex.Match(line, @"^inventory: (\d+/\d+) \| coins: (\d+)$");
-        if (inv.Success) { Inventory = inv.Groups[1].Value; Coins = inv.Groups[2].Value; Cooldown = Batch = "—"; }
+        if (inv.Success)
+        {
+            Inventory = inv.Groups[1].Value; Coins = inv.Groups[2].Value; Cooldown = Batch = "—";
+            var pair = Inventory.Split('/');
+            InventoryPercent = uint.TryParse(pair[0], out var b) && uint.TryParse(pair[1], out var c) && c > 0 && b <= c ? b * 100.0 / c : 0;
+        }
         var time = Regex.Match(line, @"^collect cooldown: (\d+)s \| refill threshold: (\d+)$");
         if (time.Success) { Cooldown = time.Groups[1].Value + "s"; Batch = time.Groups[2].Value; }
         if (line.StartsWith("Bound composer: ")) Channel = line["Bound composer: ".Length..];
         var step = Regex.Match(line, @"^Step (\d+)/(\d+): matching Tracker");
-        if (step.Success) Progress = step.Groups[1].Value + " / " + step.Groups[2].Value;
+        if (step.Success)
+        {
+            Progress = step.Groups[1].Value + " / " + step.Groups[2].Value;
+            if (int.TryParse(step.Groups[1].Value, out var done) && int.TryParse(step.Groups[2].Value, out var total) && total > 0)
+                ProgressPercent = Math.Clamp(done * 100.0 / total, 0, 100);
+        }
         if (line.StartsWith("Fresh stats") || line.StartsWith("Validated shop") || line.StartsWith("Plan step") ||
             line.StartsWith("Cycle waiting") || line.StartsWith("Cycle timing") || line.StartsWith("Step "))
             Activity = line;

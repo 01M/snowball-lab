@@ -27,3 +27,12 @@ do not modify the clipboard. No changes to Rust, WASM or wire protocol.
 The WPF launcher remains available. CI tests settings, template validation
 and argument constraints; Windows clipboard interoperability and visual
 behavior still need integration testing.
+
+## 0.11.2
+The dashboard separates overview and raw activity log, with shared dark
+style tokens, small interaction transitions, connection status, inventory
+and progress meters, and bounded observation charts. Charts display only
+received inventory/balance pairs, break on missing/stale/sequence gaps,
+and label the x-axis as observation order. The log follow toggle allows
+reading earlier output. Smoke tests cover observation history, gaps and
+retention. No changes to the execution contract, Rust or WASM.

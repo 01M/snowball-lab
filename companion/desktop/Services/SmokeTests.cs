@@ -46,6 +46,26 @@ internal static class SmokeTests
             if (!plan.Arguments.Contains("--cycle-steps") || !plan.Arguments.Contains("--clipboard-template")) return 11;
             try { ThrowTemplate.Parse("/throw target:@bad@label", new byte[8], template.MetaBytes); return 12; }
             catch (InvalidDataException) { }
+            var h = new ObservationHistory();
+            if (h.Observe("inventory: 2/20 | coins: 100")) return 14;
+            h.Observe("#1 start | observed | none / none");
+            if (!h.Observe("inventory: 20/20 | coins: 351") || h.Inventory.Single() != 100) return 15;
+            h.Observe("#2 event | observed | throw / hit");
+            h.Observe("inventory: 19/20 | coins: 361");
+            if (h.Inventory[^1] != 95 || h.Coins[^1] != 361) return 16;
+            h.Observe("#3 snapshot | stale | none / none");
+            if (h.Coins[^1] is not null) return 17;
+            h.Observe("#4 event | observed | stats / stats");
+            h.Observe("inventory: 18/20 | coins: 361");
+            if (h.Coins[^2] is not null || h.Inventory[^1] != 90) return 18;
+            for (int i = 5; i < 140; i++)
+            {
+                h.Observe($"#{i} snapshot | observed | none / none");
+                h.Observe("inventory: 1/20 | coins: 361");
+            }
+            if (h.Inventory.Length != ObservationHistory.Limit) return 19;
+            h.Reset();
+            if (h.Coins.Length != 0) return 20;
             return 0;
         }
         catch { return 5; }
