@@ -1,4 +1,5 @@
 mod model;
+mod prepare;
 
 #[cfg(windows)]
 mod uia;

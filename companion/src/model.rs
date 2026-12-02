@@ -14,6 +14,7 @@ pub struct ArgumentList {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
+    pub composer_name: String,
     pub focused: bool,
     pub read_only: bool,
     pub value: String,
@@ -99,7 +100,7 @@ pub fn is_command_label(name: &str) -> bool {
 mod tests {
     use super::*;
     fn snapshot(value: &str) -> Snapshot {
-        Snapshot { focused: true, read_only: false, value: value.into(),
+        Snapshot { composer_name: "test".into(), focused: true, read_only: false, value: value.into(),
             document: None, suggestions: Vec::new(), argument_lists: Vec::new() }
     }
     fn suggestion(container: Option<&str>) -> Suggestion {

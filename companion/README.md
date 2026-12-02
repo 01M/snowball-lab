@@ -1,4 +1,4 @@
-# Snowball Companion 0.3.0
+# Snowball Companion 0.4.0
 
 Independent Windows UI Automation diagnostic; no WASM or Sunbird changes.
 
@@ -23,23 +23,31 @@ $label = "Написать #⛄-snowball-bot"
 cargo run --manifest-path .\companion\Cargo.toml -- --seconds 45 --prepare throw --test-composer $label --inspect-arguments --show-draft
 ```
 
-Switch to Discord within five seconds and focus the empty composer. Keep
-hands off the keyboard while the preparation runs. It types only /throw
-(or /collect for --prepare collect), checks the accessible command and
-Snowball Bot label, optionally requests Select once, then uses Tab once
-only when the expected suggestion is observed selected. It checks the
-observed draft text, which is not proof of actual structured interaction.
-The process continues as an observer. For /throw, choose the target
-manually and cancel without submitting. Clear the draft before another run.
+Switch to Discord and focus the empty composer within five seconds.
+The first valid snapshot must be empty and focused in the named composer.
+Existing drafts, wrong composer labels, inconsistent readings, missing
+snapshots, unexpected changes and refused actions disarm preparation for
+the remainder of the run. There is no automatic restart after clearing
+a draft. The observer remains active.
 
-No Enter, submission, target selection, command loop, automatic cleanup,
-or retry. The selection and Tab behavior of the provider are unverified.
+The typed state machine issues at most one command-name input, one
+selection request if needed, and one Tab for the command menu, with
+fresh observations in between. The two command-name/Tab paths were
+observed working in v0.3 on Windows; the Select fallback is unverified.
+The automated phases have an eight-second per-phase observation limit.
+For throw, argument inspection is enabled automatically. After the
+expected draft is observed the component only observes; select a target
+manually and do not submit. It reports a mention-like draft after the
+picker closes and composer regains focus, not a verified user identity
+or valid interaction. For collect use --prepare collect instead. No
+Enter, submission, target selection, command loop, automatic cleanup,
+or retry. Clear the draft manually before another run.
+
 The foreground window and exact composer label are checked before action;
 these heuristics do not prove executable identity, channel authorization,
 or application identity. SendInput is global foreground input; a focus
 race remains possible. Switch windows to stop, or Ctrl+C. UIA calls are
 synchronous and intervals/timeouts are not hard guarantees.
-
 Optional --focus-test with --test-composer LABEL retains a one-shot focus
 test; use it separately in a test channel. No text changes in that mode.
 No network access at runtime, credentials, or persistent logs.

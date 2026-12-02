@@ -1,4 +1,5 @@
 use crate::model::{argument_like, is_command_label, ArgumentList, Command, Snapshot, Suggestion};
+use crate::prepare::{Action, Outcome, Phase, Preparation};
 use std::{thread, time::{Duration, Instant}};
 use windows::{
     core::{Interface, Result},
@@ -90,6 +91,7 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
         }
         if value.CurrentValue()?.to_string() != draft { return Ok(None); }
         Ok(Some(Snapshot {
+            composer_name: composer.CurrentName()?.to_string(),
             focused: composer.CurrentHasKeyboardFocus()?.as_bool(),
             read_only: value.CurrentIsReadOnly()?.as_bool(),
             value: draft,
@@ -323,7 +325,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut total_us = 0u128;
     let mut max_us = 0u128;
     let mut attempted = false;
-    let mut stage = 0u8; // 0: empty, 1: menu, 2: selected, 3: draft, 4: finished
+    let mut preparation = prepare.map(Preparation::new);
     let mut phase_start = Instant::now();
     while Instant::now() < deadline {
         if unsafe { GetForegroundWindow() } != hwnd {
@@ -332,7 +334,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         }
         let started = Instant::now();
         let observation = unsafe { automation.ElementFromHandle(hwnd) }
-            .and_then(|root| snapshot(&automation, &root, inspect_arguments));
+            .and_then(|root| snapshot(&automation, &root, inspect_arguments || prepare == Some(Command::Throw)));
         if unsafe { GetForegroundWindow() } != hwnd {
             println!("Foreground window changed during inspection; stopped.");
             break;
@@ -355,43 +357,49 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                         attempted = true;
                         println!("focus test: {:?}", control_probe(&automation, hwnd, label, Probe::Focus, &s.value));
                     }
-                    if let Some(command) = prepare {
-                        if stage > 0 && stage < 4 && phase_start.elapsed() > Duration::from_secs(8) {
-                            println!("prepare stopped: phase timeout (no retry)");
-                            stage = 4;
-                        }
-                        if agreed && !s.read_only && stage < 4 {
-                            let mut action = None;
-                            if stage == 0 && s.value.is_empty() && s.focused && s.suggestions.is_empty() {
-                                action = Some((Probe::Type(command), 1));
-                            } else if stage > 0 && command.draft_observed(&s.value) && s.suggestions.is_empty() {
-                                println!("prepare: expected draft text observed; no command sent");
-                                stage = 4;
-                            } else if (stage == 1 || stage == 2) && s.value == command.text() {
-                                let matches: Vec<_> = s.suggestions.iter().filter(|c| command.matches(&c.name)).collect();
-                                if matches.len() == 1 && matches[0].container.is_some() {
-                                    if matches[0].selected && s.suggestions.iter().filter(|c| c.selected).count() == 1 {
-                                        action = Some((Probe::Accept(command), 3));
-                                    } else if !matches[0].selected && stage == 1 {
-                                        action = Some((Probe::Select(command), 2));
-                                    }
-                                }
-                            } else if stage > 0 && !command.text().starts_with(&s.value) {
-                                println!("prepare stopped: unexpected draft");
-                                stage = 4;
-                            }
-                            if let Some((kind, next)) = action {
+                    if let Some(p) = preparation.as_mut() {
+                        if p.active() {
+                            let old_phase = p.phase;
+                            let timed_out = matches!(p.phase, Phase::AwaitMenu | Phase::AwaitSelection | Phase::AwaitDraft)
+                                && phase_start.elapsed() > Duration::from_secs(8);
+                            let mut outcome = if timed_out {
+                                p.stop("phase timeout (no retry)")
+                            } else {
+                                p.observe(&s, label)
+                            };
+                            if let Outcome::Act(action) = outcome {
                                 attempted = true;
-                                match control_probe(&automation, hwnd, label, kind, &s.value) {
-                                    Ok(true) => { stage = next; phase_start = Instant::now(); }
-                                    other => { println!("prepare stopped: {:?}", other); stage = 4; }
+                                let kind = match action {
+                                    Action::Type => Probe::Type(p.command),
+                                    Action::Select => Probe::Select(p.command),
+                                    Action::Accept => Probe::Accept(p.command),
+                                };
+                                let result = control_probe(&automation, hwnd, label, kind, &s.value);
+                                if !matches!(&result, Ok(true)) {
+                                    println!("control request: {:?}", result);
                                 }
+                                outcome = p.action_result(action, matches!(result, Ok(true)));
+                            }
+                            if old_phase != p.phase {
+                                println!("prepare phase: {:?} -> {:?}", old_phase, p.phase);
+                                phase_start = Instant::now();
+                            }
+                            match outcome {
+                                Outcome::TargetRequired => println!("prepare: /throw draft observed; select target manually. No further automated input."),
+                                Outcome::CollectDraftObserved => println!("prepare: /collect draft text observed; no command sent"),
+                                Outcome::TargetDraftObserved => println!("prepare: mention-like target draft observed; identity/interaction unverified; no command sent"),
+                                Outcome::Stop(reason) => println!("prepare stopped: {reason}"),
+                                _ => {}
                             }
                         }
                     }
                 }
             }
             Ok(None) => {
+                if let Some(p) = preparation.as_mut().filter(|p| p.active()) {
+                    p.stop("snapshot unavailable");
+                    println!("prepare stopped: snapshot unavailable");
+                }
                 failures += 1;
                 if !missing { println!("No stable unique visible chat-composer."); }
                 missing = true;
@@ -399,6 +407,10 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
             Err(error) => {
                 failures += 1;
+                if let Some(p) = preparation.as_mut().filter(|p| p.active()) {
+                    p.stop("UIA read failed");
+                    println!("prepare stopped: UIA read failed");
+                }
                 eprintln!("UIA read failed: {error}");
                 previous = None;
             }
@@ -410,7 +422,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             total_us as f64 / samples as f64 / 1000.0, max_us as f64 / 1000.0);
     }
     if (focus_test || prepare.is_some()) && !attempted { println!("Control test not attempted: no eligible snapshot."); }
-    if prepare.is_some() && stage > 0 && stage < 4 { println!("prepare interrupted before draft verification"); }
+    if preparation.as_ref().is_some_and(|p| p.active()) { println!("prepare interrupted before draft verification"); }
     println!("Probe finished.");
     Ok(())
 }
