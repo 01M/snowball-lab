@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-ui.1 — Native UI experiment (separate branch)
+
+- Independently mount optional header and composer buttons, with one Button root per mount. Missing slots do not block gateway observation.
+- Register optional local /snowlab command returning Reply only; render the last accepted snapshot with stale and missing-state labels. Keep gateway-only grants.
+- Add four host-independent summary tests; Rust compilation and Phoenix smoke testing remain pending.
+
 ## 2.1.0-dev.4 — Event journal
 
 - Save up to 128 validated incoming observations per account, including stats, collection, hit/miss, cooldown responses and empty inventory responses.

@@ -2,6 +2,10 @@
 
 The recommended installation is the ready-made [stable WASM release](https://github.com/01M/snowball-lab/releases/tag/v2.0.0). This guide is for development and building from source.
 
+## Native UI experiment (experiments/native-ui)
+
+Version 2.1.0-ui.1 adds optional header and composer entry buttons, plus a local /snowlab summary. Every mount/registration is independent of gateway subscription setup. The command displays local data only, and the plugin still has only the gateway grant. The 53-test suite and actual Phoenix UI compatibility need local verification. Build in a dedicated checkout with a fresh output directory; keep the stable binary available for rollback.
+
 ## Development status
 
 The main branch contains **2.1.0-dev.4**. Dev.1 timing controls and table updates were reported working in Phoenix. Dev.2 separates the shop, comparisons, simulation and timing settings into dedicated subviews. Dev.3 adds a saved upgrade catalog and personal rank history. Dev.4 adds an optional persistent event journal. Dev.2 through dev.4 await combined validation. Stable v2.0.0 remains unchanged.
