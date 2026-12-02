@@ -34,24 +34,24 @@ cd snowball-lab
 For an existing checkout, use `git pull --ff-only`.
 
 ```powershell
-$test = Join-Path $env:TEMP "snowball-dev43-tests.exe"
+$test = Join-Path $env:TEMP "snowball-dev44-tests.exe"
 rustc --edition=2024 --test .\wasm\src\tests.rs -o $test
 if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
 & $test
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
-pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev43
+pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\dev44
 if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
-explorer .\wasm\out\dev43
+explorer .\wasm\out\dev44
 ```
 
-The development suite contains 155 expected tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary for rollback. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The revised build script passed a clean dev.23 build with all ten source files verified. The polished candidate must be rebuilt.
+The development suite contains 160 expected tests. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary and pre-upgrade storage backup; do not silently downgrade after v4 writes. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The revised build script passed a clean dev.23 build with all ten source files verified. The polished candidate must be rebuilt.
 
 To build the released 2.0.0 source rather than development main, check out tag `v2.0.0` in a separate checkout and follow its build instructions.
 
 ## Journal export
 
-Open Session → Event journal and press Copy JSON or Copy CSV. Paste into a local editor. The export contains up to 128 retained accepted entries in receipt order, not the full account history or a backup of internal storage. Timestamps are Unix milliseconds, not server execution times. Segment numbers start at 1 per export and are not persistent identifiers. Snapshot rows report the observed balance; earned/spent describe only verified individual events and must not be added to balance values. Missing and evicted observations are not reconstructed.
+Open Session → Event journal and press Copy JSON or Copy CSV. Paste into a local editor. The export contains up to 1024 retained accepted entries in receipt order, not the full account history or a backup of internal storage. Timestamps are Unix milliseconds, not server execution times. Segment numbers start at 1 per export and are not persistent identifiers. Snapshot rows report the observed balance; earned/spent describe only verified individual events and must not be added to balance values. Missing and evicted observations are not reconstructed.
 
 JSON has schema_version 1, scope retained_journal, retained_limit and events. CSV has a header, comma delimiters, CRLF rows and schema_version in each row. Both formats include receipt_ms, segment, event, upgrade (null/empty if not applicable), collected, earned, spent, balls, capacity, coins and listed_chance_pct. Counts and balances are numeric. Event and upgrade names are fixed ASCII tokens, not raw server text. Export includes neither account nor message snowflakes; timestamps and gameplay statistics are still personal activity data. Do not combine repeated exports without accounting for overlapping observations. No clipboard write occurs on automatic refresh or when there are no entries; the host does not confirm clipboard success.
 
@@ -81,7 +81,7 @@ The [experiments directory](../experiments) preserves earlier development stages
 Run from the repository root with an optimized standalone Rust build (no host or network):
 
 ```powershell
-$bench = Join-Path $env:TEMP "snowball-dev43-bench.exe"
+$bench = Join-Path $env:TEMP "snowball-dev44-bench.exe"
 rustc --edition=2024 -O .\wasm\bench.rs -o $bench
 if ($LASTEXITCODE -ne 0) { throw "Benchmark build failed" }
 & $bench
