@@ -100,3 +100,13 @@ completion tests; Windows integration has not yet been verified.
 The session limits, input contract and visual layout are unchanged.
 
 The job smoke test uses only an inert local child. An abrupt launcher crash can still leave staged clipboard contents; restoration remains best-effort on ordinary exit. No claim is made of atomic process creation and assignment.
+
+Clipboard restore now retries a transient pre-write access failure at
+most twice, while revalidating the staged clipboard on every attempt.
+No retry follows an uncertain write; changed contents are preserved.
+The original clipboard remains in memory only, and the launcher stays
+busy until restoration finishes. This is best-effort, not an atomic
+clipboard transaction or crash recovery. Session results now count
+confirmed hits, misses and collects. Observation integrity failures
+request worker termination rather than continuing with an invalid
+dashboard. Synthetic recovery tests use no actual clipboard.

@@ -311,10 +311,16 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             InvalidateObservation();
             if (history.Gap()) HistoryChanged();
-            if (lease is not null) AddLog(lease.Restore());
-            LogChanged();
-            Consent = false;
-            SetRunning(false);
+            try
+            {
+                if (lease is not null) AddLog(await lease.RestoreAsync());
+                LogChanged();
+            }
+            finally
+            {
+                Consent = false;
+                SetRunning(false);
+            }
         }
     }
     internal void Stop()
@@ -346,7 +352,10 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                 InvalidateObservation();
                 graphChanged |= history.Gap();
                 State = "Error";
-                Report("Error: incomplete observation stream. Restart receiver to restore live metrics.");
+                Report("Error: incomplete observation stream. Stopping receiver; restart to restore live metrics.");
+                // Do not continue a session whose displayed evidence is lost.
+                try { worker.Stop(); }
+                catch (Exception ex) { Report("Error: stop failed: " + ex.GetType().Name); }
             }
             if (observation is not null)
             {
@@ -390,12 +399,13 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     {
         if (line.StartsWith("Bridge v3 listening")) { State = "Listening"; Activity = line; }
         if (line.StartsWith("Bound composer: ")) Channel = line["Bound composer: ".Length..];
+        if (sessionOutcome?.Faulted == true || observationReader.Faulted) return;
         var step = Regex.Match(line, @"^Step (\d+)/(\d+): matching Tracker");
-        if (step.Success)
+        if (step.Success && sessionOutcome is { } outcome)
         {
             Progress = step.Groups[1].Value + " / " + step.Groups[2].Value;
-            if (int.TryParse(step.Groups[1].Value, out var done) && int.TryParse(step.Groups[2].Value, out var total) && total > 0)
-                ProgressPercent = Math.Clamp(done * 100.0 / total, 0, 100);
+            if (int.TryParse(step.Groups[2].Value, out var total) && total > 0)
+                ProgressPercent = Math.Clamp(outcome.Confirmed * 100.0 / total, 0, 100);
         }
         if (line.StartsWith("Fresh stats") || line.StartsWith("Validated shop") || line.StartsWith("Plan step") ||
             line.StartsWith("Cycle waiting") || line.StartsWith("Cycle timing") || line.StartsWith("Step "))

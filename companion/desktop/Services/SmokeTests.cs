@@ -157,6 +157,24 @@ internal static class SmokeTests
                     if (!child.HasExited) { child.Kill(); child.WaitForExit(); }
                 }
             }
+            if (outcome.Hits != 1 || outcome.Misses != 0 || outcome.Collects != 1 ||
+                !outcome.Finish(0, false).Summary.Contains("Hits 1")) return 44;
+            var attempts = 0;
+            var recovered = ClipboardRecovery.RunAsync(() => ++attempts == 1 ? RestoreResult.Busy : RestoreResult.Restored,
+                () => Task.CompletedTask).GetAwaiter().GetResult();
+            if (recovered != RestoreResult.Restored || attempts != 2) return 45;
+            attempts = 0;
+            recovered = ClipboardRecovery.RunAsync(() => ++attempts == 1 ? RestoreResult.Busy : RestoreResult.Changed,
+                () => Task.CompletedTask).GetAwaiter().GetResult();
+            if (recovered != RestoreResult.Changed || attempts != 2) return 46;
+            attempts = 0;
+            recovered = ClipboardRecovery.RunAsync(() => { attempts++; return RestoreResult.Failed; },
+                () => Task.CompletedTask).GetAwaiter().GetResult();
+            if (recovered != RestoreResult.Failed || attempts != 1) return 47;
+            attempts = 0;
+            recovered = ClipboardRecovery.RunAsync(() => { attempts++; return RestoreResult.Busy; },
+                () => Task.CompletedTask).GetAwaiter().GetResult();
+            if (recovered != RestoreResult.Busy || attempts != 3) return 48;
             return 0;
         }
         catch { return 5; }

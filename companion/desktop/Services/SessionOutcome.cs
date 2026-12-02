@@ -7,6 +7,10 @@ namespace Snowball.Desktop.Services;
 internal sealed class SessionOutcome(int expectedSteps)
 {
     internal int Confirmed { get; private set; }
+    internal int Hits { get; private set; }
+    internal int Misses { get; private set; }
+    internal int Collects { get; private set; }
+    internal string ResultCounts => $"Hits {Hits} · Misses {Misses} · Collects {Collects}";
     internal bool Faulted { get; private set; }
     internal bool CompleteMarker { get; private set; }
     internal bool UserStopped { get; private set; }
@@ -24,6 +28,12 @@ internal sealed class SessionOutcome(int expectedSteps)
                 expectedSteps == 0 || total != expectedSteps || n != Confirmed + 1 || n > total || CompleteMarker)
             { Faulted = true; return; }
             Confirmed = n;
+            switch (step.Groups[3].Value)
+            {
+                case "hit": Hits++; break;
+                case "miss": Misses++; break;
+                case "collected": Collects++; break;
+            }
         }
         if (line.StartsWith("Plan finished:", StringComparison.Ordinal) || line.StartsWith("Cycle finished:", StringComparison.Ordinal))
         {
@@ -38,7 +48,7 @@ internal sealed class SessionOutcome(int expectedSteps)
     }
     internal (string State, string Summary) Finish(int exitCode, bool observationsFaulted)
     {
-        var count = expectedSteps > 0 ? $"Confirmed {Confirmed}/{expectedSteps} steps. " : "";
+        var count = expectedSteps > 0 ? $"Confirmed {Confirmed}/{expectedSteps} steps. {ResultCounts}. " : "";
         if (observationsFaulted || Faulted)
             return ("Error", count + "Observation or completion evidence is incomplete. Start a fresh session.");
         if (UserStopped)

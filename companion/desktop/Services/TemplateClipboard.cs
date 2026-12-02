@@ -80,22 +80,42 @@ internal static class TemplateClipboard
         private Lease(Backup backup, ThrowTemplate staged, uint sequence)
             => (this.backup, this.staged, this.sequence) = (backup, staged, sequence);
 
-        internal string Restore()
+        // Only a transient clipboard access failure before the write may be
+        // retried. Once a write has been attempted, its outcome can be unknown.
+        private RestoreResult TryRestore()
         {
-            if (restored) return "Clipboard lease closed.";
-            restored = true;
             try
             {
                 if (sequence == 0 || Sequence != sequence ||
                     !Read().SamePayload(staged) || Sequence != sequence)
-                    return "Clipboard changed; current contents preserved.";
+                    return RestoreResult.Changed;
+            }
+            catch (ExternalException) { return RestoreResult.Busy; }
+            catch { return RestoreResult.Failed; }
+            try
+            {
+                if (Sequence != sequence) return RestoreResult.Changed;
                 if (backup.Empty) Forms.Clipboard.Clear();
                 else if (backup.Template is not null) Write(backup.Template);
                 else if (string.IsNullOrEmpty(backup.Text)) Forms.Clipboard.Clear();
                 else Forms.Clipboard.SetText(backup.Text);
-                return "Previous clipboard restored.";
+                return RestoreResult.Restored;
             }
-            catch { return "Clipboard could not be restored safely; current contents left as-is where possible."; }
+            catch { return RestoreResult.Failed; }
+        }
+        internal async Task<string> RestoreAsync()
+        {
+            if (restored) return "Clipboard lease closed.";
+            restored = true;
+            // Keep the STA synchronization context; never use Task.Run for OLE.
+            var result = await ClipboardRecovery.RunAsync(TryRestore);
+            return ClipboardRecovery.Message(result);
+        }
+        private void RestoreOnce()
+        {
+            if (restored) return;
+            restored = true;
+            _ = TryRestore();
         }
         internal static Lease Stage(ThrowTemplate template)
         {
@@ -109,7 +129,7 @@ internal static class TemplateClipboard
                     throw new InvalidDataException("Staged template verification failed.");
                 return lease;
             }
-            catch { lease.Restore(); throw; }
+            catch { lease.RestoreOnce(); throw; }
         }
     }
 }
