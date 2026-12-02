@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.20.
+//! Snowball Bot observation; local archive 2.1.0-dev.21.
 mod core;
 mod archive;
 mod board;
@@ -200,7 +200,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.20: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.21: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("No archive returned by host");}
         }
@@ -266,7 +266,7 @@ fn persist(me:u64,message:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.20: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.21: storage error: {e:?}"));}
         }
     });
 }
@@ -421,7 +421,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.20: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.21: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -545,7 +545,7 @@ fn observe(tag:Hook,payload:&Payload){
     }
     if matches!(outcome,"stats accepted"|"event accepted"){persist(me,message);}
     if let Some(event)=event{persist_journal(me,event,outcome,message);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.20: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.21: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -872,7 +872,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"2.1.0-dev.20 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,"2.1.0-dev.21 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         text(&root,"Runtime and archive",TextStyle::Heading,Some(ICE))?;
@@ -948,6 +948,7 @@ fn content(screen: Hook) -> Result<Node,String>{
             }
             if !a.records.is_empty(){
                 text(&root,"Saved observation segments · latest 6 (includes current if saved)",TextStyle::Heading,Some(ICE))?;
+                text(&root,"Archive rows record gross throw earnings only, not net flow or full purchase history.",TextStyle::Muted,None)?;
                 root.insert(&history,None);divider(&root)?;
             }
         }
@@ -996,20 +997,29 @@ fn content(screen: Hook) -> Result<Node,String>{
             text(&root,t.reconciliation,TextStyle::Heading,Some(ICE))?;
             if t.stale.is_some(){text(&root,"Review paused until a fresh /stats.",TextStyle::Body,None)?;return Ok(root);}
             let n=t.review.hits+t.review.misses;
-            text(&root,&format!("Verified segment: +{} earned · −{} spent · {:+} net coins",t.review.coins,t.review.spent,i128::from(t.review.coins)-i128::from(t.review.spent)),TextStyle::Body,None)?;
-            if n==0{text(&root,"No verified throws in this segment.",TextStyle::Body,None)?;return Ok(root);}
-            let count=n.to_string();let h=t.review.hits.to_string();let m=t.review.misses.to_string();let earned=t.review.coins.to_string();
-            grid(&root,&[("THROWS",&count,ICE),("HITS",&h,GREEN),("MISSES",&m,VIOLET),("COINS EARNED",&earned,GOLD)])?;
+            text(&root,"Current observation segment",TextStyle::Heading,Some(ICE))?;
+            text(&root,&format!("Opening balance {} · last accepted balance {}",t.review.opening_balance,s.coins),TextStyle::Body,None)?;
+            let earned=t.review.coins.to_string();let spent=t.review.spent.to_string();let net=format!("{:+}",t.review.net());
+            let purchases=t.review.purchases.to_string();
+            grid(&root,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
+            let count=n.to_string();let h=t.review.hits.to_string();let m=t.review.misses.to_string();
+            let collected=t.review.collected.to_string();
+            grid(&root,&[("THROWS",&count,ICE),("HITS",&h,GREEN),("MISSES",&m,VIOLET),("COLLECTED",&collected,GREEN)])?;
+            text(&root,&format!("{} successful collect actions · segment counters exclude earlier history and unobserved activity.",t.review.collections),TextStyle::Muted,None)?;
+            if n==0{text(&root,"No verified throws in this segment.",TextStyle::Body,None)?;text(&root,save_status,TextStyle::Muted,None)?;return Ok(root);}
             divider(&root)?;
             let p=f64::from(t.review.hits)/f64::from(n);let nn=f64::from(n);let z=1.959963984540054_f64;let z2=z*z;
             let center=(p+z2/(2.0*nn))/(1.0+z2/nn);let half=z*(p*(1.0-p)/nn+z2/(4.0*nn*nn)).sqrt()/(1.0+z2/nn);
             let probs=grid_node(2)?;
-            for (label,num,den,value,color) in [("OBSERVED",t.review.hits,n,format!("{:.1}%",p*100.0),VIOLET),("CURRENT LISTED",s.chance,100,format!("{}%",s.chance),ICE)]{
+            let mean=t.review.mean_listed_chance().expect("nonempty throws");
+            let mean_units=(mean*100.0).round() as u32;
+            for (label,num,den,value,color) in [("OBSERVED",t.review.hits,n,format!("{:.1}%",p*100.0),VIOLET),("MEAN LISTED DURING THROWS",mean_units,10_000,format!("{mean:.1}%"),ICE)]{
                 let c=column()?;text(&c,label,TextStyle::Label,None)?;text(&c,&value,TextStyle::Heading,Some(color))?;segments(&c,num,den,10)?;probs.insert(&c,None);
             }
             root.insert(&probs,None);
+            text(&root,&format!("Current listed chance: {}% · may differ from earlier throws",s.chance),TextStyle::Muted,None)?;
             if t.review.mixed_chance{
-                text(&root,"Throws span different listed chances; pooled accuracy is descriptive only.",TextStyle::Muted,None)?;
+                text(&root,"Throws span different listed chances; observed accuracy and the throw-weighted mean are descriptive only. No common-probability interval is shown.",TextStyle::Muted,None)?;
             }else{
                 text(&root,&format!("95% Wilson interval: {:.1}–{:.1}% · listed during throws: {}%",(center-half).max(0.0)*100.0,(center+half).min(1.0)*100.0,t.review.throw_chance.unwrap_or(s.chance)),TextStyle::Body,None)?;
                 text(&root,"Small samples are noisy; assumes independent outcomes at a common chance.",TextStyle::Muted,None)?;
@@ -1040,7 +1050,7 @@ fn show() -> Result<(), String> {
     root.insert(&tabs, None);
     let body = content(Hook::Overview)?;
     root.insert(&body, None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.20", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.21", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, root, body, nav, screen: Hook::Overview }));
     Ok(())
 }
@@ -1116,15 +1126,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.20",
-    version: "2.1.0-dev.20",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.21",
+    version: "2.1.0-dev.21",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.20".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.21".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1142,7 +1152,7 @@ impl Plugin for Preview {
                 write(Level::Warn,&format!("Snowball Lab: optional composer entry: {e}"));
             }
         }
-        write(Level::Info, "Snowball Lab 2.1.0-dev.20: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.21: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1212,8 +1222,8 @@ impl Plugin for Preview {
             _ => Ok(()),
         };
         if let Err(e) = result {
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.20: {e}"));
-            toast("Snowball Lab 2.1.0-dev.20 could not draw this screen");
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.21: {e}"));
+            toast("Snowball Lab 2.1.0-dev.21 could not draw this screen");
         }
     }
 }

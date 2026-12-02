@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.21 — Session review semantics (audit step 8)
+
+- Count verified collections, collected snowballs and purchases within the active observation segment. Track opening balance and show gross earnings, spending and net observed flow even before the first throw.
+- Compare observed accuracy with the throw-weighted mean listed chance, not the current upgrade value. Keep common-chance Wilson intervals only for non-mixed samples. Current listed chance is shown separately.
+- Matching stats preserve segment counters; mismatch or stale recovery resets them with a new opening balance. Historic archive rows remain gross earnings only; no inferred historical expenses, schema or grant changes.
+- Four additional host-independent tests (99 expected); native/WASM compilation and real-client validation pending.
+
 ## 2.1.0-dev.20 — Storage and rendering overhead (audit step 7)
 
 - Use a shared numeric checksum and direct-to-String encoder for board, archive, journal and history. Preallocate numeric buffers; preserve exact serialized bytes and schema.
