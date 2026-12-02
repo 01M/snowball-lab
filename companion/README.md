@@ -292,3 +292,24 @@ composer label. The loopback receiver is continuous only for this mode.
 Standalone diagnostics and finite plans retain their original bounds. All
 per-action timeouts, cooldowns, exact composer/participant and Tracker guards
 remain; the user can stop the session and no automatic restart is provided.
+
+### Read-only background window inspection
+
+This standalone diagnostic compares the same initially selected window while
+foreground, covered by another app, and minimized. It never activates a window,
+changes the clipboard, calls a UIA action pattern or sends input. The original
+exact composer label is required and a changed window identity or detected
+composer label ends inspection. Output contains only boolean read status and
+aggregate counts, not drafts, labels, or account details. A sample whose window
+state changes during the read is discarded. UIA calls are synchronous, so the
+requested duration is not a guaranteed hard wall-clock deadline.
+
+```powershell
+.\snowball-companion.exe --inspect-background --test-composer "EXACT TEST COMPOSER LABEL" --seconds 30
+```
+
+Open the authorized empty test composer within five seconds. Leave it active
+briefly, switch to another application without minimizing Discord, minimize it,
+then restore it manually. Compare the three summary rows. Availability of a UIA
+read is not evidence that a command can be sent in the background. The active
+executor and all focus checks remain unchanged.

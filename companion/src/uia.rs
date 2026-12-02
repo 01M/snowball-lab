@@ -10,7 +10,7 @@ use windows::{
             Accessibility::*,
             Input::KeyboardAndMouse::{SendInput, GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD,
                 KEYBDINPUT, KEYEVENTF_UNICODE, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB, VK_RETURN, VK_V, KEYBD_EVENT_FLAGS},
-            WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW},
+            WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow},
         },
     },
 };
@@ -863,7 +863,138 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         if cycle_steps.is_some(){"Cycle"}else{"Plan"});
     Ok(())
 }
+// Standalone read-only diagnostic: never reaches the preparation or submission code.
+#[derive(Debug,PartialEq,Eq)]
+struct BackgroundOptions{label:String,seconds:u64}
+fn background_options(mut args:impl Iterator<Item=String>)->std::result::Result<BackgroundOptions,&'static str>{
+    let mut label=None;
+    let mut seconds=None;
+    while let Some(arg)=args.next(){
+        match arg.as_str(){
+            "--test-composer" if label.is_none()=>{
+                let value=args.next().ok_or("missing composer label")?;
+                if value.trim().is_empty()||value.chars().count()>256||value.chars().any(char::is_control){
+                    return Err("invalid composer label");
+                }
+                label=Some(value);
+            }
+            "--seconds" if seconds.is_none()=>{
+                let value=args.next().ok_or("missing duration")?.parse::<u64>().map_err(|_|"invalid duration")?;
+                if !(10..=120).contains(&value){return Err("duration must be 10..=120 seconds");}
+                seconds=Some(value);
+            }
+            _=>return Err("background inspection accepts only --test-composer LABEL and --seconds 10..120"),
+        }
+    }
+    Ok(BackgroundOptions{label:label.ok_or("exact --test-composer required")?,seconds:seconds.unwrap_or(30)})
+}
+fn window_identity(hwnd:windows::Win32::Foundation::HWND)->Option<(u32,u32)>{
+    unsafe{
+        if !IsWindow(hwnd).as_bool(){return None;}
+        let mut pid=0u32;
+        let tid=GetWindowThreadProcessId(hwnd,Some(&mut pid));
+        (tid!=0&&pid!=0).then_some((tid,pid))
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum WindowState{Foreground=0,Background=1,Minimized=2}
+impl WindowState{
+    fn read(hwnd:windows::Win32::Foundation::HWND)->Self{
+        unsafe{
+            if IsIconic(hwnd).as_bool(){Self::Minimized}
+            else if GetForegroundWindow()==hwnd{Self::Foreground}
+            else{Self::Background}
+        }
+    }
+    fn label(self)->&'static str{match self{Self::Foreground=>"foreground",Self::Background=>"background",Self::Minimized=>"minimized"}}
+}
+#[derive(Default)]
+struct ReadCounts{samples:u64,available:u64,agreed:u64,focused:u64,empty:u64,errors:u64}
+fn inspect_background(options:BackgroundOptions)->std::result::Result<(),Box<dyn std::error::Error>>{
+    let _apartment=Apartment::new()?;
+    let automation:IUIAutomation=unsafe{CoCreateInstance(&CUIAutomation,None,CLSCTX_INPROC_SERVER)?};
+    println!("READ-ONLY background inspection. Open the configured empty test composer in 5 seconds.");
+    thread::sleep(Duration::from_secs(5));
+    let hwnd=unsafe{GetForegroundWindow()};
+    let identity=window_identity(hwnd).ok_or("foreground window unavailable")?;
+    let mut title=[0u16;512];let len=unsafe{GetWindowTextW(hwnd,&mut title)};
+    if len<=0||!String::from_utf16_lossy(&title[..len as usize]).ends_with("Discord"){
+        return Err("initial foreground window title does not end with Discord".into());
+    }
+    let root=unsafe{automation.ElementFromHandle(hwnd)?};
+    let initial=snapshot(&automation,&root,false)?.ok_or("initial composer unavailable")?;
+    if window_identity(hwnd)!=Some(identity)||WindowState::read(hwnd)!=WindowState::Foreground
+        ||initial.composer_name!=options.label||!initial.value.is_empty()||initial.document.as_ref()!=Some(&initial.value){
+        return Err("initial composer does not match the configured empty test composer".into());
+    }
+    println!("Bound initial window. Switch to another app, minimize Discord, then restore it manually. No input or activation is performed.");
+    let deadline=Instant::now()+Duration::from_secs(options.seconds);
+    let mut counts:[ReadCounts;3]=std::array::from_fn(|_|ReadCounts::default());
+    let mut changed=0u64;
+    let mut last=None;
+    let mut reason="duration elapsed";
+    while Instant::now()<deadline{
+        if window_identity(hwnd)!=Some(identity){reason="window closed or changed identity";break;}
+        let started=Instant::now();
+        let state=WindowState::read(hwnd);
+        let observation=unsafe{automation.ElementFromHandle(hwnd)}.and_then(|root|snapshot(&automation,&root,false));
+        if window_identity(hwnd)!=Some(identity){reason="window closed or changed identity";break;}
+        if WindowState::read(hwnd)!=state{
+            changed+=1;
+        }else{
+            let c=&mut counts[state as usize];
+            c.samples+=1;
+            let (available,agreed,focused,empty,error)=match observation{
+                Ok(Some(s))=>{
+                    if s.composer_name!=options.label{reason="configured composer changed";break;}
+                    c.available+=1;
+                    let agreed=s.document.as_ref()==Some(&s.value);
+                    let empty=s.value.is_empty();
+                    c.agreed+=u64::from(agreed);
+                    c.focused+=u64::from(s.focused);
+                    c.empty+=u64::from(empty);
+                    (true,agreed,s.focused,empty,false)
+                },
+                Ok(None)=>(false,false,false,false,false),
+                Err(_)=>{c.errors+=1;(false,false,false,false,true)}
+            };
+            let current=(state,available,agreed,focused,empty,error);
+            if last!=Some(current){
+                println!("Window: {} | composer available: {available} | text agrees: {agreed} | composer focused: {focused} | empty: {empty} | read error: {error}",state.label());
+                last=Some(current);
+            }
+        }
+        thread::sleep(Duration::from_millis(500).saturating_sub(started.elapsed()));
+    }
+    for state in [WindowState::Foreground,WindowState::Background,WindowState::Minimized]{
+        let c=&counts[state as usize];
+        println!("Summary {}: samples={} available={} agreed={} focused={} empty={} errors={}",state.label(),c.samples,c.available,c.agreed,c.focused,c.empty,c.errors);
+    }
+    println!("Transition samples discarded: {changed}. Finished: {reason}. No commands or input sent.");
+    Ok(())
+}
+#[cfg(test)]
+mod background_tests{
+    use super::*;
+    fn parse(args:&[&str])->std::result::Result<BackgroundOptions,&'static str>{
+        background_options(args.iter().map(|s|s.to_string()))
+    }
+    #[test]fn background_inspection_is_standalone(){
+        assert_eq!(parse(&["--test-composer","fixture"]).unwrap(),BackgroundOptions{label:"fixture".into(),seconds:30});
+        assert_eq!(parse(&["--seconds","60","--test-composer","fixture"]).unwrap().seconds,60);
+        for flag in ["--allow-submit","--send-once","--prepare","--run-plan","--cycle-unlimited","--focus-test","--show-draft"]{
+            assert!(parse(&["--test-composer","fixture",flag]).is_err());
+        }
+        assert!(parse(&[]).is_err());
+        assert!(parse(&["--test-composer"," "]).is_err());
+        assert!(parse(&["--test-composer","fixture","--seconds","121"]).is_err());
+        assert!(parse(&["--test-composer","fixture","--test-composer","other"]).is_err());
+    }
+}
 pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().nth(1).as_deref()==Some("--inspect-background"){
+        return inspect_background(background_options(std::env::args().skip(2))?);
+    }
     let mut args = std::env::args().skip(1);
     let mut seconds = 30u64;
     let mut show_draft = false;
@@ -932,6 +1063,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
             "--help" | "-h" => {
                 println!("snowball-companion [--seconds 1..120] [--show-draft] [--interval-ms 250..2000] [--inspect-arguments] [--inspect-member-metadata] [--focus-test|--prepare throw|collect --test-composer LABEL] [--send-once]");
+                println!("Read-only background inspection: --inspect-background --test-composer LABEL [--seconds 10..120]");
                 println!("Explicit test plan: --run-plan collect,throw --allow-submit (--capture-composer | --test-composer LABEL) --self-display OWN --target-display TARGET [--confirm-target | --clipboard-template] [--gap-seconds 1..60] [--cycle-steps 1..64 | --cycle-unlimited] [--auto-setup (requires exact test composer label)]");
                 return Ok(());
             }
