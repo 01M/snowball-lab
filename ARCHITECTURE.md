@@ -42,7 +42,7 @@ The WASM observer and JS request the gateway grant. The prototype UI stages use 
 | WASM | snowball-archive-v1-{account} | Personal archive |
 | WASM | snowball-board-v1 | Public history |
 
-Beta 2, 3, 4, RC 1 and 2.0.0 deliberately share the package and directory identity snowball-lab-beta2. Do not remove plugin storage during an upgrade. Separate JS identity means its data has not been migrated. Sunbird writes are queued by the host; success is not a guarantee of disk durability after an abrupt exit.
+Beta 2, 3, 4 and RC 1 shared the package and directory identity snowball-lab-beta2. Version 2.0.0 uses the separate stable identity snowball-lab. Archive schemas and keys are unchanged, but the host storage namespace changes; history from beta/RC or JS is not migrated. Earlier storage is not deleted by the new plugin. Sunbird writes are queued by the host; success is not a guarantee of disk durability after an abrupt exit.
 
 ## Model and rendering
 

@@ -40,7 +40,7 @@ if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
 explorer .\wasm\out
 ```
 
-Install snowball-lab-beta2.wasm through the Sunbird local plugin installer. The filename is intentional: Beta 2 through 2.0.0 share a plugin identity so existing archives remain available. The internal version is 2.0.0. Update the existing WASM plugin without removing its storage; retain the earlier binary for rollback. Use a fresh SDK checkout for each different version. If the output already exists, specify a new -OutputDir rather than overwriting it.
+Install snowball-lab.wasm through the Sunbird local plugin installer. Version 2.0.0 has a new stable identity, snowball-lab, and starts with separate local storage. Disable the previous beta/RC observer and retain its binary and storage for rollback. Old archives are not migrated or deleted. A dedicated SDK checkout at the pinned revision can be reused with -Reuse and -WorkDir; the build script refuses mismatched existing sources. If the output already exists, specify a new -OutputDir rather than overwriting it.
 
 Run self /stats and /upgrade, then open Snowball Lab in the channel header. The JavaScript observer remains available as a separate fallback.
 

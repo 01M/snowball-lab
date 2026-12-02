@@ -3,7 +3,7 @@
 ## 2.0.0 — Stable-version source
 
 - Promote verified RC 1 to canonical wasm/ source.
-- Preserve plugin identity, archives, UI and model behavior.
+- Adopt the stable plugin identity snowball-lab and output snowball-lab.wasm. Start with separate storage; retain previous archives without migration. Preserve archive formats, UI and model behavior.
 - Compile two test-only helpers only in tests; add a regression covering shop quote deduplication and display helpers.
 - Final 39-test run, component packing and smoke check pending before binary publication.
 
