@@ -11,11 +11,7 @@ pub struct Record {
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Archive {pub account:u64,pub records:Vec<Record>}
-fn checksum(ns:&[u64])->u64{
-    let mut h=0xcbf29ce484222325_u64;
-    for n in ns{for b in n.to_le_bytes(){h=(h^u64::from(b)).wrapping_mul(0x100000001b3);}}
-    h
-}
+use crate::storage_codec::{checksum,encode_numbers};
 impl Record{
     pub fn from_tracker(t:&Tracker,message:u64,time:u64)->Option<Self>{
         if t.stale.is_some(){return None;}
@@ -67,10 +63,10 @@ impl Archive{
         self.records.push(r);true
     }
     pub fn encode(&self)->String{
-        let mut v=vec![1,self.account,self.records.len() as u64];
+        let mut v=Vec::with_capacity(3+self.records.len()*WIDTH);
+        v.extend([1,self.account,self.records.len() as u64]);
         for r in &self.records{r.encode(&mut v);}
-        let h=checksum(&v);v.push(h);
-        format!("[{}]",v.iter().map(u64::to_string).collect::<Vec<_>>().join(","))
+        encode_numbers(&v)
     }
     pub fn decode(raw:&str,account:u64)->Option<Self>{
         if raw.len()>MAX_BYTES||account==0{return None;}

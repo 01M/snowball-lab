@@ -19,10 +19,7 @@ impl Quote{
     }
 }
 impl Rank{fn valid(&self)->bool{self.message>0&&self.time>0&&self.rank>0}}
-fn checksum(ns:&[u64])->u64{
-    let mut h=0xcbf29ce484222325_u64;
-    for n in ns{for b in n.to_le_bytes(){h=(h^u64::from(b)).wrapping_mul(0x100000001b3);}}h
-}
+use crate::storage_codec::{checksum,encode_numbers};
 impl History{
     pub fn new(account:u64)->Self{Self{account,quotes:vec![],ranks:vec![]}}
     fn quote(&mut self,q:Quote)->bool{
@@ -64,10 +61,11 @@ impl History{
         self.ranks.remove(i);true
     }
     pub fn encode(&self)->String{
-        let mut v=vec![1,self.account,self.quotes.len() as u64,self.ranks.len() as u64];
+        let mut v=Vec::with_capacity(4+7*self.quotes.len()+4*self.ranks.len());
+        v.extend([1,self.account,self.quotes.len() as u64,self.ranks.len() as u64]);
         for q in &self.quotes{v.extend([q.index as u64,u64::from(q.level),u64::from(q.from),u64::from(q.to),u64::from(q.cost),q.message,q.time]);}
         for r in &self.ranks{v.extend([r.message,r.time,u64::from(r.rank),u64::from(r.hits)]);}
-        v.push(checksum(&v));format!("[{}]",v.iter().map(u64::to_string).collect::<Vec<_>>().join(","))
+        encode_numbers(&v)
     }
     pub fn decode(raw:&str,account:u64)->Option<Self>{
         if raw.len()>MAX_BYTES||account==0{return None;}

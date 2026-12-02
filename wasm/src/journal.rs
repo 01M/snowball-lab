@@ -167,10 +167,7 @@ impl BalancePlot{
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Journal{pub account:u64,pub entries:Vec<Entry>,totals:Totals}
-fn checksum(ns:&[u64])->u64{
-    let mut h=0xcbf29ce484222325_u64;
-    for n in ns{for b in n.to_le_bytes(){h=(h^u64::from(b)).wrapping_mul(0x100000001b3);}}h
-}
+use crate::storage_codec::{checksum,encode_numbers};
 impl Journal{
     pub fn new(account:u64)->Self{Self{account,entries:vec![],totals:Totals::default()}}
     pub fn cumulative(&self)->Totals{self.totals}
@@ -251,14 +248,14 @@ impl Journal{
         out
     }
     pub fn encode(&self)->String{
-        let mut v=vec![3,self.account,self.entries.len() as u64];
+        let mut v=Vec::with_capacity(3+TOTAL_WIDTH+self.entries.len()*WIDTH);
+        v.extend([3,self.account,self.entries.len() as u64]);
         v.extend(self.totals.numbers());
         for e in &self.entries{
             let (kind,amount)=e.event.numbers();
             v.extend([e.message,e.time,e.segment,kind,amount,u64::from(e.balls),u64::from(e.capacity),u64::from(e.coins),u64::from(e.chance)]);
         }
-        let h=checksum(&v);v.push(h);
-        format!("[{}]",v.iter().map(u64::to_string).collect::<Vec<_>>().join(","))
+        encode_numbers(&v)
     }
     pub fn decode(raw:&str,account:u64)->Option<Self>{
         if raw.len()>MAX_BYTES||account==0{return None;}

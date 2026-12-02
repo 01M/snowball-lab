@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0-dev.20 — Storage and rendering overhead (audit step 7)
+
+- Use a shared numeric checksum and direct-to-String encoder for board, archive, journal and history. Preallocate numeric buffers; preserve exact serialized bytes and schema.
+- Share immutable leaderboard render snapshots with Rc and use copy-on-write for mutation, avoiding full history clones during normal rendering. Navigation update optimization deferred to UI audit so failed host updates can be considered.
+- Keep retention limits, validation and save cadence. The pinned Sunbird host already coalesces queued file writes; no plugin-side delayed persistence or new grants. No measured latency or memory claims.
+- Four additional host-independent tests (95 expected), including byte compatibility and maximum-size board roundtrip. Native/WASM compilation and real-client verification pending.
+
 ## 2.1.0-dev.19 — Leaderboard evidence and time labels (audit step 6)
 
 - Reject duplicate numeric player IDs within all three top-ten categories. Validate own footer rank against exact transient player membership, including ties and outside-top-ten claims. Never persist or log player identifiers.

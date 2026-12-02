@@ -4,5 +4,6 @@ mod board;
 mod economy;
 mod history;
 mod journal;
+mod storage_codec;
 mod automation;
 mod executor;
