@@ -1,6 +1,6 @@
 # 2.1 pre-release checklist
 
-Status at dev.32: cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
+Status at dev.33: cleanup removed in source; pre-release polish in progress (section 5), final candidate build and smoke checks pending. Stable v2.0.0 is unchanged. Checkmarks refer to the tested dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -59,6 +59,10 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 ### Verification before final build/release
 
+- [x] Dev.24–32 source regression review: SDK UI/storage contracts, preference schema/checksum, explicit export scope, epoch/account guards, bounded page/history state, model cache and graph clipping, receipt span and Wilson reference arithmetic. Fixed observed account/Composer dialog race and exact invalid-rank evidence in dev.33. No Rust execution claimed.
+- [ ] Dev.33 live: dismiss/open Quick Actions while switching account, disabling/re-enabling Composer or changing language where feasible; old dialog must not act. Check account epoch guard and invalid latest own-rank behavior using isolated fixtures if live malformed responses cannot be produced. SDK supplies only a tag and place; same-tag queued events after redraw and unobserved account transitions remain limitations.
+- [ ] Candidate build/test/benchmark on Windows; proceed in groups (build, normal update/persistence, UI/locale, manual gameplay/analytics, performance, negative scenarios). Do not corrupt real history, forge live gateway messages, or induce crashes merely for coverage. Record untested cases explicitly.
+
 - [ ] Verify dev.31 language switching redraws all tabs and subviews, updates Composer labels and dialog, localizes dynamic values, status/empty/error cases and fits narrow windows. Normal restart restores language; reset restores English. Test schema 1 preference read and schema 2 explicit write. Compare JSON/CSV and canonical diagnostic exports across languages; unknown labels fall back to English.
 
 - [ ] Verify dev.30 Composer disable/enable/retry, all shortcut presets with enable/disable, inactive preset changes only, callback routing, normal restart restores desired Composer visibility and preset but no active shortcut. Verify separate preferences key, invalid data preservation and explicit reset without modifying game history. Host conflict handling is not guaranteed.
@@ -71,7 +75,7 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 
 - [ ] Verify dev.26 nested scrolling in Phoenix: top-level tabs and Refresh remain reachable at normal window size; scroll to bottom, switch tabs, refresh, recover from redraw errors. Try a short/narrow window and confirm compact charts fit. Verify tile seams, same-time balance changes, flat series and segment breaks visually. Compare render latency with dev.23.
 
-- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 135 expected native tests (update count if further added).
+- [ ] Verify dev.25 receipt ages, account vs segment accuracy, stale/empty states, and historical rank fallback after restart for all categories. Check live rank only after own response; public newer snapshots must not imply current own rank. Run all 138 expected native tests (update count if further added).
 
 - [ ] Exercise remaining negative live scenarios listed in section 2 where practical, and compare both economy views after a timing change. Distinguish user report, screenshot, native test and untested behavior.
 - [x] Static performance audit, bounded scenario cache, tile clipping fast rejection and synthetic native benchmark harness implemented in dev.32. See [PERFORMANCE.md](PERFORMANCE.md). No performance numbers asserted.

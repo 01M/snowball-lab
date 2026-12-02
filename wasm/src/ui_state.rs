@@ -13,6 +13,14 @@ impl ViewState{
     }
     pub fn nav_finished(&mut self,success:bool){self.nav_dirty=!success;}
 }
+/// Account epoch also detects an observed A -> B -> A transition.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct ActionEpoch{pub account:u64,pub composer:u64}
+impl ActionEpoch{
+    pub fn account_changed(&mut self){self.account=self.account.wrapping_add(1);}
+    pub fn composer_changed(&mut self){self.composer=self.composer.wrapping_add(1);}
+    pub fn accepts(self,ticket:Self)->bool{self==ticket}
+}
 /// Receipt times of accepted state changes, not server execution times.
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 pub struct Freshness{pub accepted:Option<u64>,pub stats:Option<u64>}
@@ -244,6 +252,17 @@ mod tests{
         assert!(!s.may_write(false));assert!(s.may_write(true));
         let p=Preferences{composer:false,shortcut:ShortcutPreset::Eight,language:crate::locale::Language::Russian};
         assert_eq!(PreferenceLoad::read(Some(&p.encode())),(p,PreferenceLoad::Loaded));
+    }
+    #[test]fn pending_action_expires_on_observed_account_roundtrip(){
+        let mut current=ActionEpoch::default();let ticket=current;
+        assert!(current.accepts(ticket));current.account_changed();assert!(!current.accepts(ticket));
+        current.account_changed();assert!(!current.accepts(ticket));
+        assert!(current.accepts(current));
+    }
+    #[test]fn pending_action_expires_after_composer_remount(){
+        let mut current=ActionEpoch::default();let ticket=current;
+        current.composer_changed();current.composer_changed();
+        assert!(!current.accepts(ticket));assert!(current.accepts(current));
     }
     #[test]fn segment_span_uses_only_accepted_observations(){
         let mut s=ObservationSpan::default();

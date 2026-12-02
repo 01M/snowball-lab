@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.33 — Regression hardening (polish step 8)
+
+- Guard pending Quick Actions dialog across detected account transitions and Composer unmount/remount, including language changes. Track account epochs on rendered pages to catch observed A→B→A before redraw. Same-tag host events after redraw cannot be uniquely attributed.
+- Invalidate exact personal rank evidence on routed recognized malformed leaderboard rows while retaining historical public snapshots. Do not remove unrelated newer personal evidence.
+- Three added native tests (138 expected); static review complete for this pass, compiler, host integration and performance checks pending. No game storage schema/key, grant or automation changes.
+
 ## 2.1.0-dev.32 — Bounded model cache and performance harness (polish step 7)
 
 - Reuse unchanged deterministic Monte Carlo scenarios for the same complete validated model input; changing a single interval need not recompute the other two. Preserve seeds, sequence scoring, retention and storage write timing.

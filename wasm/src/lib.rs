@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.32.
+//! Snowball Bot observation; local archive 2.1.0-dev.33.
 mod core;
 mod archive;
 mod board;
@@ -10,7 +10,7 @@ mod ui_state;
 mod locale;
 use locale::Language;
 use crate::journal::Journal;
-use crate::history::{History,Rank,display_rank};
+use crate::history::{History,Rank,display_rank,clear_exact_live};
 use crate::economy::{Shop,ModelCache,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project};
 use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,inventory_fill,window_rows,trend_range,trend_coords,tile_path,PlotSize};
 use crate::archive::{Archive,Record};
@@ -68,6 +68,7 @@ struct Page {
     nav: Vec<(Hook, Node)>,
     screen: Hook,
     account: Option<u64>,
+    account_epoch: u64,
     view: ui_state::ViewState,
 }
 thread_local! {
@@ -100,6 +101,7 @@ thread_local! {
     static OWNER_UNVERIFIED: Cell<u32> = const { Cell::new(0) };
     static RESTORED_SKIPPED: Cell<u32> = const { Cell::new(0) };
     static ACCOUNT: RefCell<Option<u64>> = const { RefCell::new(None) };
+    static ACTION_EPOCH: Cell<ui_state::ActionEpoch> = Cell::new(ui_state::ActionEpoch::default());
     static ARCHIVE: RefCell<Option<Archive>> = const { RefCell::new(None) };
     static SAVE_STATUS: RefCell<&'static str> = const { RefCell::new("Waiting for account") };
     static BOARD: RefCell<[Option<Rc<Board>>;3]> = const { RefCell::new([None,None,None]) };
@@ -218,6 +220,7 @@ fn sync_account()->Option<u64>{
     let user=current_user();
     ACCOUNT.with_borrow_mut(|old|{
         if *old==user{return;}
+        let mut epoch=ACTION_EPOCH.get();epoch.account_changed();ACTION_EPOCH.set(epoch);
         UPDATE_IGNORED.set(0);UPDATE_UNCERTAIN.set(0);UPDATE_ROUTED.set(0);
         OWNER_VERIFIED.set(0);OWNER_FOREIGN.set(0);OWNER_UNVERIFIED.set(0);RESTORED_SKIPPED.set(0);
         FRESHNESS.set(ui_state::Freshness::default());
@@ -233,7 +236,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.32: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.33: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -294,7 +297,7 @@ fn persist(me:u64,message:u64,time:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.32: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.33: storage error: {e:?}"));}
         }
     });
 }
@@ -375,6 +378,13 @@ fn observe_board(v:&Value,meta:&Value,me:u64,flags:u64){
     let i=metric.index();
     let Some(parsed)=named(&e,"description").and_then(|d|parse_board(metric,&d)) else{
         BOARD_REJECTED.with_borrow_mut(|n|*n=n.saturating_add(1));
+        // A routed, recognized bot response with invalid rows no longer
+        // supports an exact personal rank. Preserve previously accepted
+        // public snapshots as historical observations, not live proof.
+        if message!=0{
+            invalidate_rank(me,metric,message);
+            PERSONAL.with_borrow_mut(|slot|{clear_exact_live(&mut slot[i],message);});
+        }
         write(Level::Warn,"Snowball: invalid leaderboard rows");return;
     };
     let scores=parsed.scores;
@@ -405,7 +415,7 @@ fn observe_board(v:&Value,meta:&Value,me:u64,flags:u64){
             if own||matches!(change,Change::Replaced|Change::Duplicate){
                 invalidate_rank(me,metric,message);
                 PERSONAL.with_borrow_mut(|slot|{
-                    if own||slot[i].as_ref().is_some_and(|r|r.message==message){slot[i]=None;}
+                    if own{slot[i]=None;}else{clear_exact_live(&mut slot[i],message);}
                 });
             }
         }
@@ -449,7 +459,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.32: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.33: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -582,7 +592,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.32: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.33: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -1002,7 +1012,7 @@ fn journal_view(root:&Node)->Result<(),String>{
 }
 fn copy_diagnostics()->Result<(),String>{
     let account=sync_account();
-    if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()&&p.account==account)){return Ok(());}
+    if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()&&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account)){return Ok(());}
     let t=TRACKER.with_borrow(|t|t.view());
     let board_counts=BOARD.with_borrow(|b|std::array::from_fn(|i|b[i].as_ref().map_or(0,|b|b.rows.len())));
     let rank_counts=Metric::ALL.map(rank_count);
@@ -1021,7 +1031,7 @@ fn copy_diagnostics()->Result<(),String>{
     let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
     let statuses=[SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
         boards[0],boards[1],boards[2],ranks[0],ranks[1]];
-    let data=report.render("2.1.0-dev.32",&sunbird_version(),statuses);
+    let data=report.render("2.1.0-dev.33",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1030,7 +1040,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,if russian(){"2.1.0-dev.32 · Наблюдение · Локальный архив"}else{"2.1.0-dev.32 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
+    text(&root,if russian(){"2.1.0-dev.33 · Наблюдение · Локальный архив"}else{"2.1.0-dev.33 · Observation · Local archive"},TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         root.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
@@ -1264,8 +1274,8 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let body = content(screen)?;
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.32", &root).map_err(|e| e.name().to_owned())?;
-    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), view:ui_state::ViewState::default() }));
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.33", &root).map_err(|e| e.name().to_owned())?;
+    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
 }
@@ -1288,6 +1298,7 @@ fn update(screen: Hook) -> Result<(), String> {
         let previous=p.screen;
         p.screen = screen;
         p.account=ACCOUNT.with_borrow(|a|*a);
+        p.account_epoch=ACTION_EPOCH.get().account;
         remember_screen(screen);
         p.view.body_ready();
         let mut failure=None;
@@ -1304,7 +1315,7 @@ fn update(screen: Hook) -> Result<(), String> {
 }
 fn refresh_or_open(open_if_closed:bool)->Result<(),String>{
     let account=sync_account();
-    let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|if p.account==account{p.screen}else{Hook::Overview}));
+    let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|if p.account==account&&p.account_epoch==ACTION_EPOCH.get().account{p.screen}else{Hook::Overview}));
     match screen{Some(screen)=>update(screen),None if open_if_closed=>show(),None=>Ok(())}
 }
 const PREFERENCES_KEY:&str="snowball-ui-preferences-v1";
@@ -1330,9 +1341,15 @@ fn save_preferences(explicit_reset:bool){
 fn diagnostics_active()->bool{
     PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()))
 }
+fn unmount_quick_entry(){
+    if QUICK_ENTRY.with_borrow(|q|q.is_some()){
+        QUICK_ENTRY.set(None);
+        let mut epoch=ACTION_EPOCH.get();epoch.composer_changed();ACTION_EPOCH.set(epoch);
+    }
+}
 fn reconcile_composer(){
     if !PREFERENCES.get().composer{
-        QUICK_ENTRY.set(None);QUICK_STATUS.set("Composer entry disabled");return;
+        unmount_quick_entry();QUICK_STATUS.set("Composer entry disabled");return;
     }
     if QUICK_ENTRY.with_borrow(|q|q.is_some()){return;}
     match mount_quick_entry(){
@@ -1369,7 +1386,7 @@ fn language_changed(){
     // Refresh all top-level labels, not just the previously active tab.
     PAGE.with_borrow_mut(|page|{if let Some(p)=page.as_mut(){p.view.nav_finished(false);}});
     // Reconcile the optional entry in the new language. No shortcut changes.
-    QUICK_ENTRY.set(None);reconcile_composer();
+    unmount_quick_entry();reconcile_composer();
 }
 fn select_language(language:Language)->Result<(),String>{
     if !diagnostics_active(){return Ok(());}
@@ -1422,6 +1439,7 @@ fn mount_quick_entry() -> Result<(),String>{
     }))?;
     let mounted=mount(Slot::ComposerActions.name(),&n).map_err(|e|e.name().to_owned())?;
     QUICK_ENTRY.set(Some((n,mounted)));
+    let mut epoch=ACTION_EPOCH.get();epoch.composer_changed();ACTION_EPOCH.set(epoch);
     Ok(())
 }
 struct QuickGuard;
@@ -1430,12 +1448,14 @@ async fn quick_actions()->Result<(),String>{
     if !PREFERENCES.get().composer||!QUICK_ENTRY.with_borrow(|q|q.is_some()){return Ok(());}
     if QUICK_OPEN.replace(true){return Ok(());}
     let _guard=QuickGuard;
+    sync_account();let ticket=ACTION_EPOCH.get();
     let labels=["Copy /throw","Copy /collect","Open statistics"];
     let options=labels.into_iter().map(|label|Choice{label:tr(label).to_owned(),icon:None,danger:false}).collect();
     let selected=choose(Some(tr("Snowball Lab · Quick Actions").to_owned()),
         Some(tr("Copy command text to clipboard, or open local statistics. Nothing is sent.").to_owned()),
         options).await;
-    if !PREFERENCES.get().composer||!QUICK_ENTRY.with_borrow(|q|q.is_some()){return Ok(());}
+    sync_account();
+    if !ACTION_EPOCH.get().accepts(ticket)||!PREFERENCES.get().composer||!QUICK_ENTRY.with_borrow(|q|q.is_some()){return Ok(());}
     match selected{
         Some(0)=>{copy("/throw");notify("Copy requested: /throw");}
         Some(1)=>{copy("/collect");notify("Copy requested: /collect");}
@@ -1450,15 +1470,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.32",
-    version: "2.1.0-dev.32",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.33",
+    version: "2.1.0-dev.33",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.32".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.33".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1472,7 +1492,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.0-dev.32: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.33: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -1486,7 +1506,7 @@ impl Plugin for Preview {
         if body_press&&!PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.view.body_valid())){return;}
         let account_changed=if body_press{
             let account=sync_account();
-            !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.account==account))
+            !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.account==account&&p.account_epoch==ACTION_EPOCH.get().account))
         }else{false};
         let result = if account_changed{update(Hook::Overview)}else{match (tag, event) {
             (Hook::QuickActions, Event::Press) => quick_actions().await,
@@ -1571,7 +1591,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.32: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.33: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

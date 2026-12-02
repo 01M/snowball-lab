@@ -29,6 +29,10 @@ pub fn display_rank<'a>(live:Option<&'a Rank>,saved:Option<&'a Rank>,latest:Opti
     }
     saved.map(|rank|(rank,false))
 }
+/// Invalidate only the exact contradicted live response, not a newer one.
+pub fn clear_exact_live(slot:&mut Option<Rank>,message:u64)->bool{
+    if slot.as_ref().is_some_and(|r|r.message==message){*slot=None;true}else{false}
+}
 use crate::storage_codec::{checksum,encode_numbers};
 impl History{
     pub fn new(account:u64)->Self{Self{account,quotes:vec![],ranks:vec![]}}
@@ -124,6 +128,15 @@ mod tests{
         assert!(h.observe_rank(&Personal{rank:48,hits:74},200,201));assert_eq!(h.ranks.last().unwrap().time,200);
         assert!(!h.observe_rank(&Personal{rank:45,hits:77},199,202));
         assert_eq!(History::decode(&h.encode(),42),Some(h));
+    }
+    #[test]fn contradicted_rank_cannot_remain_current(){
+        let old=Rank{message:10,time:100,rank:42,hits:118};
+        let newer=Rank{message:11,time:200,rank:40,hits:120};
+        let mut live=Some(newer.clone());
+        assert!(!clear_exact_live(&mut live,10));assert_eq!(live,Some(newer.clone()));
+        assert!(clear_exact_live(&mut live,11));assert_eq!(live,None);
+        assert_eq!(display_rank(live.as_ref(),Some(&old),Some(11)),Some((&old,false)));
+        assert!(!clear_exact_live(&mut live,11));
     }
     #[test]fn restored_rank_never_becomes_live(){
         let r=Rank{message:10,time:100,rank:42,hits:118};
