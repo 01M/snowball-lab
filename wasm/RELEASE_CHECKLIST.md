@@ -1,6 +1,6 @@
 # 2.1 release checklist
 
-Status: final 2.1.0 native suite and clean corrected WASM pack passed; user confirms final build works, uploaded binary digest independently verified. Publication remains pending. Dev.47 native/build/benchmark and sampled Phoenix upgrade/restart passed; dev.48 sampled updated-host checks passed. See section 19 for exact final build evidence. Historical evidence below remains version-specific. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
+Status: final 2.1.0 native suite and clean corrected WASM pack passed; user confirms final build works, uploaded binary digest independently verified. Stable v2.1.0 published and asset digests verified; see section 21. Dev.47 native/build/benchmark and sampled Phoenix upgrade/restart passed; dev.48 sampled updated-host checks passed. See section 19 for exact final build evidence. Historical evidence below remains version-specific. Stable v2.0.0 is unchanged. Checkmarks in sections 1–3 refer to dev.23 unless stated otherwise.
 
 ## 1. Build and static verification
 
@@ -217,3 +217,9 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 - [x] User confirms final 2.1.0 works in Phoenix and supplies snowball-lab.wasm. Uploaded bytes independently verified: 303305 bytes; SHA-256 10716b807bd9bd5c49bbfbd1c45cd946fd06f3e010bc53e1d13ac287d4ccc6d2, identical to the final build transcript. User report confirms launch/functionality; no separate final Trends screenshot or per-control verification supplied. Existing sampled dev.47/dev.48 evidence remains version-specific.
 - [x] Public-facing release notes approved in conversation; screenshots deferred by user. Preserve internal validation/technical history in this ledger, architecture and changelog. No runtime source, build script, SDK pin or Cargo changes in this publication-preparation commit.
 - [ ] Publish v2.1.0 with the verified WASM and matching SHA256SUMS.txt. GitHub connector cannot create release or upload assets; use local GitHub CLI or GitHub Releases UI. Tag the documentation-only descendant after checking build inputs are unchanged from 006424a209ed3d1f5b84f92a6fe2334a4f7af4c7. Confirm actual release and asset digest before marking published. No tag or release created by this commit.
+
+## 21. Stable v2.1.0 published (2026-12-02)
+
+- [x] User published [Snowball Lab 2.1.0 — Beyond the Snowball](https://github.com/01M/snowball-lab/releases/tag/v2.1.0). GitHub API confirms published at 14:13:26 UTC, draft=false, prerelease=false, latest=v2.1.0. Tag resolves to a3ba1f97e34dd02fd9dc386a3d93a6645b983ec4, previously verified identical to the successful build across all 14 build inputs.
+- [x] GitHub reports both assets uploaded. snowball-lab.wasm: 303305 bytes; SHA-256 10716b807bd9bd5c49bbfbd1c45cd946fd06f3e010bc53e1d13ac287d4ccc6d2, matching independently hashed user attachment and successful build log. SHA256SUMS.txt: 85 bytes; GitHub digest 214f28c2cc91538b61ed6261e591a64ec2724c2799a15308a85ec262e0faca4e matches locally reconstructed expected ASCII checksum line with CRLF. Remote bytes were not separately downloaded; verification uses GitHub asset digests.
+- [x] Release development closed. Screenshots may be added later without rebuilding; remaining rare-state, long-run and host-specific limitations remain documented, not certified. No code change or tag movement in this evidence update.

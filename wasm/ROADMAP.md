@@ -1,6 +1,6 @@
 # Snowball Lab — 2.1.0 master roadmap
 
-Approved development direction, 2026-12-02. Baseline code: dev.43, db1ff2b8be5e9be3cb33218c4cc0dda3d1aab61a. SDK pin: 3c0869fec4353e1dd46355c78f9b515c9eb0ffda. Stable v2.0.0 is unchanged.
+Approved development direction, 2026-12-02. Baseline code: dev.43, db1ff2b8be5e9be3cb33218c4cc0dda3d1aab61a. SDK pin: 3c0869fec4353e1dd46355c78f9b515c9eb0ffda. Stable v2.1.0 was published on 2026-12-02; v2.0.0 remains available as a historical release.
 
 This is the implementation backlog; [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) remains the evidence ledger and release gate. Historical checkmarks apply only to the versions identified there. New features are proposals subject to feasibility, correctness and measured cost; explicitly document deferrals. Keep main observer-only and separate from automation experiments. Never delete existing history to pass a test, claim disk confirmation from a queued write, fabricate observations, or publish a stable release without explicit approval.
 
@@ -10,8 +10,8 @@ The detailed sections below remain a technical reference, not a mandatory list o
 1. Storage: expand journal/archive, preserve current data, test compatibility and cost.
 2. Analytics: dev.45 source adds practical filters/rank summary/model explanation; synthetic JS sensitivity check complete, native/host validation pending. Keep more ambitious model features optional.
 3. UI: dev.46 source implements targeted screenshot-driven polish, direct chart modes, compact summaries and diagnostics; native/host verification pending. Defer speculative renderer, full animation and further features.
-4. Validation: dev.47 native/build/benchmark, normal upgrade/restart, sampled filters and RU Overview passed. Dev.48 Text charts and first-page pagination confirmed on updated host. Dev.49 restores Wide SVG Trends and separates chart choices on user feedback; targeted rebuild and smoke checks remain. Fix observed blockers only.
-5. Release: final 2.1.0 source and documentation prepared; native suite and corrected WASM build passed, user confirms final version works; public release notes agreed and binary digest independently verified. Publication remains pending. Detailed deferred features and historical evidence are not new release requirements.
+4. Validation: dev.47 native/build/benchmark, normal upgrade/restart, sampled filters and RU Overview passed. Dev.48 Text charts and first-page pagination confirmed on updated host. Dev.49 restores Wide SVG Trends and separates chart choices on user feedback; final corrected build passed and user confirmed it works. Remaining rare-state checks are documented, not claimed passed.
+5. Release: final 2.1.0 source and documentation prepared; native suite and corrected WASM build passed, user confirms final version works; public release notes agreed and binary digest independently verified. Publication verified: v2.1.0 is the latest stable release, with both assets and matching digests. Development of 2.1.0 is closed. Detailed deferred features and historical evidence are not new release requirements.
 
 Defer multi-level economy, optional optimization objectives/horizons, ambitious animation/renderer work and broad refactors unless cheap and demonstrably useful. Retain the release evidence gates. Existing data and observer-only scope are non-negotiable.
 
