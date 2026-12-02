@@ -43,6 +43,20 @@ impl Event{
             (7..=10,n) if n>0=>Some(Self::Purchase{index:(kind-7) as u8,cost:u32::try_from(n).ok()?}),_=>None,
         }
     }
+    // Only fixed ASCII literals and integers enter export serialization.
+    // No raw message content or account/message/segment snowflakes.
+    fn export_fields(self)->(&'static str,Option<&'static str>,u32,u32,u32){
+        match self{
+            Self::Snapshot=>("stats",None,0,0,0),
+            Self::Collect(n)=>("collect",None,n,0,0),
+            Self::Hit=>("hit",None,0,10,0),
+            Self::Miss=>("miss",None,0,3,0),
+            Self::CollectCooldown=>("collect_cooldown",None,0,0,0),
+            Self::ThrowCooldown=>("throw_cooldown",None,0,0,0),
+            Self::Empty=>("empty_inventory",None,0,0,0),
+            Self::Purchase{index,cost}=>("purchase",["bigger_pockets","snow_shovel","aim_training","warm_mittens"].get(usize::from(index)).copied(),0,0,cost),
+        }
+    }
     pub fn label(self)->String{
         match self{
             Self::Snapshot=>"Stats".into(),Self::Collect(n)=>format!("Collect +{n}"),
@@ -154,6 +168,39 @@ impl Journal{
         if self.entries.len()>=LIMIT{self.entries.remove(0);}
         self.entries.push(e);true
     }
+    // Segment numbers are ordinal within this export, not stable IDs.
+    fn export_rows(&self)->impl Iterator<Item=(u32,&Entry)>+'_{
+        let mut previous=None;
+        let mut ordinal=0u32;
+        self.entries.iter().map(move |e|{
+            if previous!=Some(e.segment){ordinal+=1;previous=Some(e.segment);}
+            (ordinal,e)
+        })
+    }
+    /// Export the retained journal, not the internal persistence format.
+    pub fn export_json(&self)->String{
+        use std::fmt::Write as _;
+        let mut out=format!(r#"{{"schema_version":1,"scope":"retained_journal","retained_limit":{LIMIT},"events":["#);
+        for (i,(segment,e)) in self.export_rows().enumerate(){
+            if i>0{out.push(',');}
+            let (event,upgrade,collected,earned,spent)=e.event.export_fields();
+            let upgrade=upgrade.map_or_else(||"null".to_owned(),|v|format!("\"{v}\""));
+            let _=write!(out,r#"{{"receipt_ms":{},"segment":{},"event":"{}","upgrade":{},"collected":{},"earned":{},"spent":{},"balls":{},"capacity":{},"coins":{},"listed_chance_pct":{}}}"#,
+                e.time,segment,event,upgrade,collected,earned,spent,e.balls,e.capacity,e.coins,e.chance);
+        }
+        out.push_str("]}");out
+    }
+    /// CSV uses comma separators, CRLF and a header. Strings are fixed safe tokens.
+    pub fn export_csv(&self)->String{
+        use std::fmt::Write as _;
+        let mut out="schema_version,receipt_ms,segment,event,upgrade,collected,earned,spent,balls,capacity,coins,listed_chance_pct\r\n".to_owned();
+        for (segment,e) in self.export_rows(){
+            let (event,upgrade,collected,earned,spent)=e.event.export_fields();
+            let _=write!(out,"1,{},{},{},{},{},{},{},{},{},{},{}\r\n",
+                e.time,segment,event,upgrade.unwrap_or(""),collected,earned,spent,e.balls,e.capacity,e.coins,e.chance);
+        }
+        out
+    }
     pub fn encode(&self)->String{
         let mut v=vec![2,self.account,self.entries.len() as u64];
         for e in &self.entries{
@@ -261,6 +308,62 @@ mod tests{
         assert!(p.tile(11).contains("circle"));assert!(p.tile(BALANCE_TILES).is_empty());
         assert_eq!(j.summary().observations,6);
         let empty=Journal::new(42);assert!(empty.balance_plot().is_none());assert_eq!(empty.summary(),Summary::default());
+    }
+    #[test]fn export_exact_purchase_and_reset(){
+        let mut j=Journal::new(999_999_999_999_999_991);
+        let id=777_777_777_777_777_771;
+        for (i,(event,coins,chance)) in [
+            (Event::Snapshot,410,66),(Event::Purchase{index:2,cost:164},246,70),
+            (Event::Snapshot,246,70),
+        ].into_iter().enumerate(){
+            let message=id+i as u64;
+            assert!(j.push(Entry{message,time:1000+1000*i as u64,segment:if i<2{id}else{message},event,balls:20,capacity:20,coins,chance}));
+        }
+        let json=j.export_json();
+        assert_eq!(json,concat!(
+            r#"{"schema_version":1,"scope":"retained_journal","retained_limit":128,"events":["#,
+            r#"{"receipt_ms":1000,"segment":1,"event":"stats","upgrade":null,"collected":0,"earned":0,"spent":0,"balls":20,"capacity":20,"coins":410,"listed_chance_pct":66},"#,
+            r#"{"receipt_ms":2000,"segment":1,"event":"purchase","upgrade":"aim_training","collected":0,"earned":0,"spent":164,"balls":20,"capacity":20,"coins":246,"listed_chance_pct":70},"#,
+            r#"{"receipt_ms":3000,"segment":2,"event":"stats","upgrade":null,"collected":0,"earned":0,"spent":0,"balls":20,"capacity":20,"coins":246,"listed_chance_pct":70}]}"#
+        ));
+        let csv=j.export_csv();
+        assert_eq!(csv,concat!("schema_version,receipt_ms,segment,event,upgrade,collected,earned,spent,balls,capacity,coins,listed_chance_pct\r\n",
+            "1,1000,1,stats,,0,0,0,20,20,410,66\r\n",
+            "1,2000,1,purchase,aim_training,0,0,164,20,20,246,70\r\n",
+            "1,3000,2,stats,,0,0,0,20,20,246,70\r\n"));
+        for out in [&json,&csv]{assert!(!out.contains(&j.account.to_string()));assert!(!out.contains(&id.to_string()));}
+        assert_eq!(Journal::decode(&j.encode(),j.account).unwrap().export_json(),json);
+    }
+    #[test]fn export_event_fields_match_observed_accounting(){
+        let cases=[
+            (Event::Snapshot,("stats",None,0,0,0)),
+            (Event::Collect(4),("collect",None,4,0,0)),
+            (Event::Hit,("hit",None,0,10,0)),
+            (Event::Miss,("miss",None,0,3,0)),
+            (Event::CollectCooldown,("collect_cooldown",None,0,0,0)),
+            (Event::ThrowCooldown,("throw_cooldown",None,0,0,0)),
+            (Event::Empty,("empty_inventory",None,0,0,0)),
+            (Event::Purchase{index:0,cost:20},("purchase",Some("bigger_pockets"),0,0,20)),
+            (Event::Purchase{index:1,cost:30},("purchase",Some("snow_shovel"),0,0,30)),
+            (Event::Purchase{index:2,cost:25},("purchase",Some("aim_training"),0,0,25)),
+            (Event::Purchase{index:3,cost:40},("purchase",Some("warm_mittens"),0,0,40)),
+        ];
+        for (event,expected) in cases{assert_eq!(event.export_fields(),expected);}
+    }
+    #[test]fn export_empty_bounded_and_preserves_receipt_order(){
+        let mut j=Journal::new(42);
+        assert_eq!(j.export_json(),r#"{"schema_version":1,"scope":"retained_journal","retained_limit":128,"events":[]}"#);
+        assert_eq!(j.export_csv().lines().count(),1);
+        for message in 1..=200{
+            assert!(j.push(Entry{message,time:201-message,segment:message,event:Event::Snapshot,balls:0,capacity:5,coins:0,chance:50}));
+        }
+        let rows:Vec<_>=j.export_rows().collect();
+        assert_eq!(rows.len(),LIMIT);
+        assert_eq!((rows[0].0,rows[0].1.time),(1,128));
+        assert_eq!((rows[LIMIT-1].0,rows[LIMIT-1].1.time),(128,1));
+        assert_eq!(j.export_csv().lines().count(),LIMIT+1);
+        assert!(j.export_csv().lines().all(|l|l.split(',').count()==12));
+        assert!(j.export_json().len()<MAX_BYTES);
     }
     #[test]fn invalid_storage_and_account(){
         let j=Journal::new(42);let raw=j.encode();

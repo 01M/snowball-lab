@@ -35,9 +35,9 @@ Observed maximum levels: Bigger Pockets 10, Snow Shovel 5, Aim Training 10, Warm
 
 The observed capacity sequence matches 5 + 3 × level through level V. The observed Pockets prices match rounded 20 × 1.5^(level − 1) through level V; the 152-coin level VI extrapolation was subsequently confirmed by the Beta 4 shop screen. Price growth of 1.8 for shovel is a hypothesis, not a confirmed general rule. Later levels should be verified from actual shop responses.
 
-Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The confirmed table now contains 19 of 30 upgrade levels, including unpurchased quotes.
+Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The confirmed table now contains 20 of 30 upgrade levels, including unpurchased quotes.
 
-Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40 − 64 − 102 = 99 coins. The observed effects through the level V quote increase listed hit chance by four percentage points per level. Prices 25, 40, 64, 102 and 164 are consistent with rounding 25 × 1.6^(level − 1) to the nearest integer; levels VII–X remain unverified; VI was subsequently quoted at 262 coins.
+Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40 − 64 − 102 = 99 coins. The observed effects through the level VI quote increase listed hit chance by four percentage points per level. Prices 25, 40, 64, 102, 164 and 262 are consistent with rounding 25 × 1.6^(level − 1) to the nearest integer; levels VII–X remain unverified; VI was subsequently quoted at 262 coins.
 
 ## Reconciled examples
 

@@ -187,3 +187,95 @@ mod executor_tests{
         assert!(r.active());assert_eq!(r.status(),"Ready");assert_eq!(r.capacity(),5);assert_eq!(r.time(),0);
     }
 }
+
+#[derive(Clone, Copy, Debug)]
+pub struct Case { pub label: &'static str, pub passed: bool }
+
+fn fixture_config()->Config{
+    Config{balls:2,capacity:5,gain:2,collect_interval:30,throw_interval:5}
+}
+fn fixture_tracker(c:Config)->crate::core::Tracker{
+    use crate::core::{Stats,Tracker,Response};
+    let mut t=Tracker::default();
+    t.apply(1,1,Response::Stats(Stats{balls:c.balls,capacity:c.capacity,coins:0,hits:0,misses:0,
+        times_hit:0,collected:0,chance:50,cooldown:c.collect_interval,upgrades:[(0,10),(1,5),(0,10),(0,5)]}));
+    t
+}
+// Fixed synthetic fixture, not a replay of actual Discord traffic.
+fn check_parser_roundtrip()->bool{
+    use crate::core::parse_content;
+    let c=fixture_config();
+    let Some(mut run)=Run::start(c) else{return false;};
+    let mut tracker=fixture_tracker(c);
+    let mut id=1u64;
+    let mut hits=0u32;
+    let mut misses=0u32;
+    let mut collected=0u32;
+    while run.active(){
+        run.advance();
+        let Some(step)=run.pending() else{return false;};
+        let Some(s)=tracker.state.as_ref() else{return false;};
+        let (command,body)=match step.action{
+            Action::Collect=>{
+                let gain=c.gain.min(c.capacity-s.balls);
+                collected+=gain;
+                ("collect",format!("You scooped up {gain} snowballs! You now have **{}/{}**.",s.balls+gain,c.capacity))
+            }
+            Action::Throw=>{
+                let hit=(hits+misses)%2==0;
+                let Some(left)=s.balls.checked_sub(1) else{return false;};
+                if hit{hits+=1;}else{misses+=1;}
+                ("throw",format!("{}\n-# +{} 🪙 coins · {left} snowballs left",if hit{"# 🎯 HIT!"}else{"# 💨 Miss..."},if hit{10}else{3}))
+            }
+        };
+        id+=1;
+        if tracker.apply(id,id,parse_content(command,&body))!="event accepted"{return false;}
+        let Some(s)=tracker.state.as_ref() else{return false;};
+        run.reply(s.balls);
+        if run.balls()!=s.balls||tracker.stale.is_some(){return false;}
+    }
+    tracker.state.as_ref().is_some_and(|s|run.status()=="Complete"&&run.completed()==run.total()
+        &&s.balls==run.balls()&&s.hits==hits&&s.misses==misses&&s.collected==collected
+        &&s.coins==hits*10+misses*3&&s.balls==c.balls+collected-hits-misses)
+}
+fn check_duplicate()->bool{
+    use crate::core::parse_content;
+    let mut t=fixture_tracker(fixture_config());
+    let response=parse_content("throw","# 🎯 HIT!\n-# +10 🪙 coins · 1 snowballs left");
+    let accepted=t.apply(2,2,response.clone())=="event accepted";
+    let before=t.state.clone();
+    accepted&&t.apply(2,2,response)=="duplicate"&&before==t.state&&t.stale.is_none()
+}
+fn check_invalid()->bool{
+    use crate::core::parse_content;
+    let c=fixture_config();
+    let mut t=fixture_tracker(c);
+    let before=t.state.clone();
+    t.apply(2,2,parse_content("throw","# 🎯 HIT!\n-# +10 🪙 coins · 5 snowballs left"));
+    t.stale.is_some()&&t.state==before
+}
+fn check_timeout()->bool{
+    let Some(mut r)=Run::start(fixture_config()) else{return false;};
+    r.advance();r.timeout();r.success();
+    !r.active()&&r.status()=="Mock timeout"&&r.completed()==0&&r.balls()==fixture_config().balls
+}
+fn check_stop()->bool{
+    let Some(mut r)=Run::start(fixture_config()) else{return false;};
+    r.advance();r.stop("Stopped by user");r.advance();r.success();
+    !r.active()&&r.pending().is_none()&&r.completed()==0&&r.balls()==fixture_config().balls
+}
+pub fn run_suite()->[Case;5]{
+    [
+        Case{label:"Parser + isolated Tracker roundtrip",passed:check_parser_roundtrip()},
+        Case{label:"Duplicate response ignored",passed:check_duplicate()},
+        Case{label:"Invalid response marks state stale",passed:check_invalid()},
+        Case{label:"Timeout rejects late mock response",passed:check_timeout()},
+        Case{label:"Stop discards pending action",passed:check_stop()},
+    ]
+}
+#[cfg(test)]
+mod suite_tests{
+    use super::*;
+    #[test]fn all_scenarios_pass(){for c in run_suite(){assert!(c.passed,"{}",c.label);}}
+    #[test]fn isolated_roundtrip_is_repeatable(){assert!(check_parser_roundtrip());assert!(check_parser_roundtrip());}
+}

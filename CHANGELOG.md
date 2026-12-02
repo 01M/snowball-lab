@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.10 — Journal export
+
+- Add explicit Copy JSON / Copy CSV actions to Session → Event journal. Export all retained accepted entries, not only the ten displayed rows. Stable export schema 1, fixed event/upgrade tokens, receipt milliseconds and ordinal segment numbers; preserve original receipt order including clock rollback. No account IDs, message IDs, raw payloads or internal segment IDs.
+- Verify current account and active journal screen before copying. Empty or unavailable journal does not replace clipboard. Host clipboard result is void, so notification confirms request only. No new grants, persistence changes or outgoing requests.
+- Three new host-independent tests (65 expected), including exact JSON/CSV fixtures, event mapping and retention. Dev.9 and dev.10 await combined compilation and runtime validation.
+
 ## 2.1.0-dev.9 — Retained session analytics
 
 - Separate active-segment review from retained journal totals: earned, spent, net observed flow, purchases, collected and accuracy grouped by reported chance. Totals exclude missing/evicted events; never combine journal totals with segment archive totals.
