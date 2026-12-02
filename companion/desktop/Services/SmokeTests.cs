@@ -187,6 +187,31 @@ internal static class SmokeTests
                 explicitTiming.Arguments.Contains("--capture-composer")) return 52;
             settings.Write(s with { Composer = "Write to #fixture" });
             if (settings.Read().Composer != "Write to #fixture") return 53;
+            if (SessionPreflight.SoleMatchingTemplate(new[] { template }, "") != template ||
+                SessionPreflight.SoleMatchingTemplate(new[] { template }, "Other") is not null ||
+                SessionPreflight.SoleMatchingTemplate(new[] { template, template }, "") is not null) return 54;
+            using (var occupied = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork,
+                System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp))
+            {
+                occupied.ExclusiveAddressUse = true;
+                occupied.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+                var port = ((System.Net.IPEndPoint)occupied.LocalEndPoint!).Port;
+                try { SessionPreflight.CheckPort(port); return 55; }
+                catch (InvalidDataException) { }
+            }
+            var reports = new SessionReportStore(Path.Combine(dir, "reports"));
+            var builder = new SessionReportBuilder(DateTimeOffset.UtcNow, "Explicit test plan", 2);
+            builder.Observe(new Observation("#2 event | observed | stats / stats", "18/20", "424", 90, "18s", "6", "fixture"));
+            var summary = builder.Finish("Completed", 0, outcome, false, "none");
+            reports.Write(summary);
+            var reportPath = Path.Combine(dir, "reports", "last-session.json");
+            var reportText = File.ReadAllText(reportPath);
+            if (!reportText.Contains("\"SawStats\": true") || reportText.Contains(template.Text) ||
+                reportText.Contains(key) || reportText.Contains("fixture") || !reportText.Contains("\"Confirmed\": 2")) return 56;
+            reports.Write(summary with { State = "Error", FailureKind = "worker_exit" });
+            if (!File.Exists(Path.Combine(dir, "reports", "last-error.json"))) return 57;
+            reports.Write(summary);
+            if (!File.ReadAllText(Path.Combine(dir, "reports", "last-error.json")).Contains("worker_exit")) return 58;
             return 0;
         }
         catch { return 5; }

@@ -23,6 +23,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private readonly ObservationHistory history = new();
     private readonly ObservationReader observationReader = new();
     private SessionOutcome? sessionOutcome;
+    private SessionReportBuilder? reportBuilder;
     private double inventoryPercent, progressPercent;
     private bool followLog = true;
     private int pageIndex, logFilter;
@@ -221,6 +222,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             foreach (var t in loaded) Templates.Add(t);
             SelectedTemplate = loaded.FirstOrDefault(t => t.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == s.SelectedId);
             Target = s.Target;
+            if (IsCycle && SelectedTemplate is null && SessionPreflight.SoleMatchingTemplate(loaded, Target) is { } sole)
+                SelectedTemplate = sole;
         }
         catch
         {
@@ -282,11 +285,19 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         if (running) return;
         if (!worker.Available) { Report(WorkerStatus); return; }
         SessionRequest request;
-        try { request = SessionRequest.Create(ModeIndex, Actions, Steps, Own, Target, Gap, SelectedTemplate, Consent, Composer); }
-        catch (Exception ex) { Report(ex.Message); return; }
+        try
+        {
+            if (!PairingStore.Valid(key)) throw new InvalidDataException("Pairing key invalid.");
+            request = SessionRequest.Create(ModeIndex, Actions, Steps, Own, Target, Gap, SelectedTemplate, Consent, Composer);
+            SessionPreflight.CheckPort();
+        }
+        catch (Exception ex) { Report(ex is InvalidDataException ? ex.Message : "Preflight failed: " + ex.GetType().Name); return; }
         Clear(); observationReader.Reset(); history.Reset(); HistoryChanged();
         var outcome = new SessionOutcome(request.ExpectedSteps);
         sessionOutcome = outcome;
+        reportBuilder = new SessionReportBuilder(DateTimeOffset.UtcNow, CurrentMode, request.ExpectedSteps);
+        int? exitCode = null;
+        string failureKind = "none";
         InventoryPercent = ProgressPercent = 0;
         Inventory = Coins = Cooldown = Batch = Progress = "—"; Channel = "Not bound"; Counters = "Waiting for observation";
         SetRunning(true); State = "Connecting";
@@ -301,13 +312,14 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             }
             Report(IsTest ? "Start plugin stream, close its panel, then focus the authorized empty composer. Setup queries run once."
                 : "Start plugin diagnostic stream, then manually run /stats.");
-            var exitCode = await worker.RunAsync(key, request);
+            exitCode = await worker.RunAsync(key, request);
             while (Drain()) { }
-            var result = outcome.Finish(exitCode, observationReader.Faulted || observationReader.HasIncompleteFrame);
+            var result = outcome.Finish(exitCode.Value, observationReader.Faulted || observationReader.HasIncompleteFrame);
+            if (result.State == "Error") failureKind = observationReader.Faulted || observationReader.HasIncompleteFrame ? "observation_integrity" : outcome.Faulted ? "completion_integrity" : exitCode != 0 ? "worker_exit" : "missing_completion";
             State = result.State;
             Report($"Worker exited: {exitCode}. {result.Summary} Stop the plugin stream before restarting.");
         }
-        catch (Exception ex) { while (Drain()) { } State = "Error"; Report(ex is InvalidDataException ? ex.Message : "Worker: " + ex.GetType().Name); }
+        catch (Exception ex) { while (Drain()) { } failureKind = "session_exception"; State = "Error"; Report(ex is InvalidDataException ? ex.Message : "Worker: " + ex.GetType().Name); }
         finally
         {
             InvalidateObservation();
@@ -315,10 +327,18 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             try
             {
                 if (lease is not null) AddLog(await lease.RestoreAsync());
+                try
+                {
+                    if (reportBuilder is { } builder)
+                        SessionReportStore.Default().Write(builder.Finish(State, exitCode, outcome, observationReader.Faulted || observationReader.HasIncompleteFrame, failureKind));
+                    AddLog("Local session summary saved to reports/last-session.json (no raw logs or secrets).");
+                }
+                catch (Exception ex) { AddLog("Could not save local summary: " + ex.GetType().Name); }
                 LogChanged();
             }
             finally
             {
+                reportBuilder = null;
                 Consent = false;
                 SetRunning(false);
             }
@@ -360,6 +380,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             }
             if (observation is not null)
             {
+                reportBuilder?.Observe(observation);
                 ApplyObservation(observation);
                 graphChanged |= history.Observe(observation.Header);
                 if (observation.Inventory != "—")

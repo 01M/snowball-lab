@@ -147,3 +147,18 @@ the session. Queries are not counted as gameplay steps; the 16-step and
 180-second gameplay limits remain. Diagnostic stream mode is unchanged.
 Actual no-argument draft shapes for these queries have not yet been
 validated in Phoenix. No new permissions or Discord HTTP transport.
+
+### Preflight and local session summaries
+Before clipboard staging, the desktop validates the saved key, worker,
+session configuration and whether its local loopback port can be bound.
+This advisory port check sends no requests and cannot prove pairing or
+reserve the port until worker launch. On restoring cycle settings, a
+single saved template is selected only when no selection exists and
+the saved target is empty or matches; consent is still required.
+Every started session saves a bounded structured last-session.json in
+%LOCALAPPDATA%/SnowballLab/Companion/reports; an error also updates
+last-error.json. Reports contain observations and outcome counts, not
+raw logs, participant/channel labels, clipboard data or credentials.
+The last observed values are not proof of final state after an error.
+Existing manual log copy remains. Diagnostic stream start/stop still
+requires its explicit plugin UI controls; no plugin change.
