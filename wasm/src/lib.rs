@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.1.0-dev.7.
+//! Snowball Bot observation; local archive 2.1.0-dev.8.
 mod core;
 mod archive;
 mod board;
@@ -172,16 +172,17 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.7: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.0-dev.8: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("No archive returned by host");}
         }
     });
     user
 }
-fn journal_key(me:u64)->String{format!("snowball-journal-v1-{me}")}
+fn journal_key(me:u64)->String{format!("snowball-journal-v2-{me}")}
 fn load_journal(me:u64){
-    match storage::get(&journal_key(me)){
+    // Migration is read-only for the legacy key, including invalid data.
+    match storage::get(&journal_key(me)).or_else(||storage::get(&format!("snowball-journal-v1-{me}"))){
         Some(raw)=>match Journal::decode(&raw,me){
             Some(j)=>{JOURNAL.set(Some(j));JOURNAL_STATUS.set("Saved journal loaded");}
             None=>{JOURNAL.set(None);JOURNAL_STATUS.set("Invalid journal; writes blocked");}
@@ -229,7 +230,7 @@ fn persist(me:u64,message:u64){
         if a.account!=me||!a.push(r){SAVE_STATUS.set("Archive rejected non-increasing record");return;}
         match storage::set(&archive_key(me),&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.7: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.0-dev.8: storage error: {e:?}"));}
         }
     });
 }
@@ -331,7 +332,7 @@ fn response(v:&Value,command:&str)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.0-dev.7: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.1.0-dev.8: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -369,9 +370,19 @@ fn observe(payload:&Payload){
     let key=id(&meta,"id").unwrap_or(message);
     if TRACKER.with_borrow(|t|t.state.is_none()) && ARCHIVE.with_borrow(|a|a.as_ref().and_then(Archive::last).is_some_and(|r|message<=r.message)){return;}
     let result=response(&v,&command);
-    let event=journal::Event::from_response(&result,&command);
+    let event=if let Response::Purchase(p)=&result{
+        TRACKER.with_borrow(|t|t.state.as_ref().and_then(|s|s.coins.checked_sub(p.balance)))
+            .filter(|cost|*cost>0).and_then(|cost|u8::try_from(p.index).ok().map(|index|journal::Event::Purchase{index,cost}))
+    }else{journal::Event::from_response(&result,&command)};
+    let is_purchase=matches!(&result,Response::Purchase(_));
     let quote=if let Response::ShopQuote(s)=&result{Some(s.clone())}else{None};
-    let outcome=TRACKER.with_borrow_mut(|t|t.apply(message,key,result));
+    let outcome=TRACKER.with_borrow_mut(|t|{
+        if is_purchase{SHOP.with_borrow(|q|t.apply_with_shop(message,key,result,q.as_ref()))}
+        else{t.apply(message,key,result)}
+    });
+    if is_purchase&&outcome=="event accepted"{
+        SHOP.set(None);MODEL_CACHE.set(None);SHOP_STATUS.set("Purchase verified; refresh shop for next quote");
+    }
     if outcome=="shop observed; not imported" {
         if let Some(q)=quote{
             let valid=TRACKER.with_borrow(|t|t.stale.is_none()&&t.state.as_ref().is_some_and(|s|q.input(s).is_some()&&q.coins==s.coins));
@@ -389,7 +400,7 @@ fn observe(payload:&Payload){
     }
     if matches!(outcome,"stats accepted"|"event accepted"){persist(me,message);}
     if let Some(event)=event{persist_journal(me,event,outcome,message);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.7: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.0-dev.8: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -638,7 +649,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     let t=TRACKER.with_borrow(|t|t.view());
     let root=column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
-    text(&root,"2.1.0-dev.7 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
+    text(&root,"2.1.0-dev.8 · Observation · Local archive",TextStyle::Label,Some(ICE))?;
     divider(&root)?;
     if screen==Hook::Diagnostics {
         grid(&root,&[("RUNTIME","WASM",GREEN),("STORAGE",save_status,ICE),("GATEWAY","Incoming only",GREEN),("HISTORY","JS remains separate",ICE)])?;
@@ -732,6 +743,7 @@ fn content(screen: Hook) -> Result<Node,String>{
             text(&root,t.reconciliation,TextStyle::Heading,Some(ICE))?;
             if t.stale.is_some(){text(&root,"Review paused until a fresh /stats.",TextStyle::Body,None)?;return Ok(root);}
             let n=t.review.hits+t.review.misses;
+            text(&root,&format!("Verified segment: +{} earned · −{} spent · {:+} net coins",t.review.coins,t.review.spent,i128::from(t.review.coins)-i128::from(t.review.spent)),TextStyle::Body,None)?;
             if n==0{text(&root,"No verified throws in this segment.",TextStyle::Body,None)?;return Ok(root);}
             let count=n.to_string();let h=t.review.hits.to_string();let m=t.review.misses.to_string();let earned=t.review.coins.to_string();
             grid(&root,&[("THROWS",&count,ICE),("HITS",&h,GREEN),("MISSES",&m,VIOLET),("COINS EARNED",&earned,GOLD)])?;
@@ -739,12 +751,16 @@ fn content(screen: Hook) -> Result<Node,String>{
             let p=f64::from(t.review.hits)/f64::from(n);let nn=f64::from(n);let z=1.959963984540054_f64;let z2=z*z;
             let center=(p+z2/(2.0*nn))/(1.0+z2/nn);let half=z*(p*(1.0-p)/nn+z2/(4.0*nn*nn)).sqrt()/(1.0+z2/nn);
             let probs=grid_node(2)?;
-            for (label,num,den,value,color) in [("OBSERVED",t.review.hits,n,format!("{:.1}%",p*100.0),VIOLET),("LISTED",s.chance,100,format!("{}%",s.chance),ICE)]{
+            for (label,num,den,value,color) in [("OBSERVED",t.review.hits,n,format!("{:.1}%",p*100.0),VIOLET),("CURRENT LISTED",s.chance,100,format!("{}%",s.chance),ICE)]{
                 let c=column()?;text(&c,label,TextStyle::Label,None)?;text(&c,&value,TextStyle::Heading,Some(color))?;segments(&c,num,den,10)?;probs.insert(&c,None);
             }
             root.insert(&probs,None);
-            text(&root,&format!("95% Wilson interval: {:.1}–{:.1}% · rounded bars",(center-half).max(0.0)*100.0,(center+half).min(1.0)*100.0),TextStyle::Body,None)?;
-            text(&root,"Small samples are noisy; assumes independent outcomes.",TextStyle::Muted,None)?;
+            if t.review.mixed_chance{
+                text(&root,"Throws span different listed chances; pooled accuracy is descriptive only.",TextStyle::Muted,None)?;
+            }else{
+                text(&root,&format!("95% Wilson interval: {:.1}–{:.1}% · listed during throws: {}%",(center-half).max(0.0)*100.0,(center+half).min(1.0)*100.0,t.review.throw_chance.unwrap_or(s.chance)),TextStyle::Body,None)?;
+                text(&root,"Small samples are noisy; assumes independent outcomes at a common chance.",TextStyle::Muted,None)?;
+            }
         }
         _=>{}
     }
@@ -771,7 +787,7 @@ fn show() -> Result<(), String> {
     root.insert(&tabs, None);
     let body = content(Hook::Overview)?;
     root.insert(&body, None);
-    let mounted = open_page("Snowball Lab · 2.1.0-dev.7", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.1.0-dev.8", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, root, body, nav, screen: Hook::Overview }));
     Ok(())
 }
@@ -823,15 +839,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.0-dev.7",
-    version: "2.1.0-dev.7",
+    description: "Snowball Lab observer and offline economy; 2.1.0-dev.8",
+    version: "2.1.0-dev.8",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.0-dev.7".to_owned(),
+            label: "Snowball Lab 2.1.0-dev.8".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -849,7 +865,7 @@ impl Plugin for Preview {
                 write(Level::Warn,&format!("Snowball Lab: optional composer entry: {e}"));
             }
         }
-        write(Level::Info, "Snowball Lab 2.1.0-dev.7: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.0-dev.8: gateway subscriptions active; run self /stats");
         Ok(())
     }
     async fn gateway_event(_tag: Hook,payload:&Payload){observe(payload);}
@@ -914,8 +930,8 @@ impl Plugin for Preview {
             _ => Ok(()),
         };
         if let Err(e) = result {
-            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.7: {e}"));
-            toast("Snowball Lab 2.1.0-dev.7 could not draw this screen");
+            write(Level::Warn, &format!("Snowball Lab 2.1.0-dev.8: {e}"));
+            toast("Snowball Lab 2.1.0-dev.8 could not draw this screen");
         }
     }
 }

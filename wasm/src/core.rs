@@ -17,10 +17,12 @@ pub enum Response {
     Empty,
     #[cfg(test)]
     Shop,
-    ShopQuote(crate::economy::Shop), Invalid(&'static str),
+    ShopQuote(crate::economy::Shop), Purchase(Purchase), Invalid(&'static str),
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Purchase { pub index:usize,pub level:u32,pub from:u32,pub to:u32,pub balance:u32 }
 #[derive(Clone, Debug, Default)]
-pub struct Review { pub hits:u32, pub misses:u32, pub coins:u32 }
+pub struct Review { pub hits:u32, pub misses:u32, pub coins:u32, pub spent:u64, pub throw_chance:Option<u32>,pub mixed_chance:bool }
 #[derive(Clone, Debug)]
 pub struct Tracker {
     pub state: Option<Stats>, pub review: Review, pub stale: Option<&'static str>,
@@ -118,12 +120,29 @@ fn throw_result(s:&str)->Option<Response>{
     let left=rest.strip_suffix(" snowballs left").or_else(||rest.strip_suffix(" snowball left"))?;
     Some(Response::Throw{hit,reward:number(reward)?,left:number(left)?})
 }
+fn purchase(s:&str)->Option<Purchase>{
+    if s.len()>2048{return None;}
+    let (head,rest)=s.split_once(" is now level ")?;
+    let index=NAMES.iter().position(|name|head.ends_with(*name))?;
+    let prefix=head.strip_suffix(NAMES[index])?.trim();
+    if prefix.len()>32||prefix.chars().any(|c|c.is_alphanumeric()||c.is_ascii_punctuation()){return None;}
+    let (level,rest)=rest.split_once('!')?;
+    let level=number(level)?;
+    if !(1..=10).contains(&level){return None;}
+    let (change,balance)=rest.trim().split_once(". You have ")?;
+    let (from,to)=change.split_once('→')?;
+    let from=crate::economy::value(index,from)?;
+    let to=crate::economy::value(index,to)?;
+    if if index==3{to>=from}else{to<=from}{return None;}
+    let balance=number(balance.strip_suffix(" 🪙 left.")?)?;
+    Some(Purchase{index,level,from,to,balance})
+}
 pub fn parse_content(command:&str,body:&str)->Response {
     let s=plain(body);let s=s.trim();
     match command {
         "collect"=>collect(s).unwrap_or_else(|| if s.to_ascii_lowercase().contains("hands are still frozen"){Response::Cooldown}else{Response::Invalid("unrecognized collect")}),
         "throw"=>throw_result(s).unwrap_or_else(|| if s.to_ascii_lowercase().contains("still winding up"){Response::Cooldown}else if s.to_ascii_lowercase().contains("out of snowballs"){Response::Empty}else{Response::Invalid("unrecognized throw")}),
-        "upgrade"=>Response::Invalid("upgrade or unknown shop response; refresh stats"),
+        "upgrade"=>purchase(s).map(Response::Purchase).unwrap_or(Response::Invalid("unknown purchase or shop response; refresh stats")),
         _=>Response::Invalid("unsupported command"),
     }
 }
@@ -137,6 +156,10 @@ impl Tracker {
         self.stale=Some(reason);self.rejected=self.rejected.saturating_add(1);reason
     }
     pub fn apply(&mut self,id:u64,key:u64,response:Response)->&'static str {
+        self.apply_with_shop(id,key,response,None)
+    }
+    /// Caller supplies an already validated observed quote. Duplicate detection precedes quote checking.
+    pub fn apply_with_shop(&mut self,id:u64,key:u64,response:Response,shop:Option<&crate::economy::Shop>)->&'static str {
         if id==0||key==0||id<self.checkpoint{return "ignored old response";}
         if let Some((old_id,old))=self.seen.get(&key){
             if *old_id==id && *old==response {
@@ -176,6 +199,23 @@ impl Tracker {
                 let Some(n)=s.collected.checked_add(gained) else{return self.reject("collection overflow");};
                 s.balls=left;s.collected=n;
             }
+            Response::Purchase(p)=>{
+                let Some(&(level,max))=s.upgrades.get(p.index) else{return self.reject("invalid purchase item");};
+                let Some(q)=shop.filter(|q|q.input(&s).is_some()) else{return self.reject("purchase without matching shop; refresh stats");};
+                let mut offers=q.offers.iter().filter(|o|o.index==p.index);
+                let Some(o)=offers.next() else{return self.reject("purchase offer missing; refresh stats");};
+                if offers.next().is_some()||level>=max||level.checked_add(1)!=Some(p.level)
+                    ||q.current[p.index]!=p.from||o.value!=p.to||o.cost==0
+                    ||s.coins.checked_sub(o.cost)!=Some(p.balance)
+                    ||(if p.index==3{p.to==0||p.to>=p.from}else{p.to<=p.from})
+                    ||(p.index==2&&p.to>100)||p.to>100_000{
+                    return self.reject("purchase does not match observed quote; refresh stats");
+                }
+                let Some(spent)=review.spent.checked_add(u64::from(o.cost)) else{return self.reject("purchase total overflow");};
+                s.coins=p.balance;s.upgrades[p.index].0=p.level;
+                match p.index{0=>s.capacity=p.to,1=>{},2=>s.chance=p.to,3=>s.cooldown=p.to,_=>unreachable!()}
+                review.spent=spent;
+            }
             Response::Throw{hit,reward,left}=>{
                 if reward!=if hit{10}else{3}||s.balls.checked_sub(1)!=Some(left){return self.reject("throw inventory or reward mismatch");}
                 let Some(coins)=s.coins.checked_add(reward) else{return self.reject("coin overflow");};
@@ -183,6 +223,8 @@ impl Tracker {
                 let (Some(h),Some(m))=(s.hits.checked_add(u32::from(hit)),s.misses.checked_add(u32::from(!hit))) else{return self.reject("throw count overflow");};
                 if h.checked_add(m).is_none(){return self.reject("total throw overflow");}
                 s.balls=left;s.coins=coins;s.hits=h;s.misses=m;
+                if let Some(chance)=review.throw_chance{review.mixed_chance|=chance!=s.chance;}
+                else{review.throw_chance=Some(s.chance);}
                 review.hits=review.hits.saturating_add(u32::from(hit));
                 review.misses=review.misses.saturating_add(u32::from(!hit));review.coins=earned;
             }
@@ -252,6 +294,61 @@ mod tests {
         f[8].1="🎒 **Bigger Pockets:** Lv 5/10\n🪣 Snow Shovel: Lv 3/5 · 🎯 Aim Training: Lv 1/10\n- Warm Mittens: Lv 0/5".into();
         let s=parse_stats(&f).unwrap();
         assert_eq!((s.capacity,s.coins,s.upgrades[0]),(20,164,(5,10)));
+    }
+    fn purchase_shop(t:&Tracker)->crate::economy::Shop{
+        use crate::economy::{Shop,Offer};
+        let s=t.state.as_ref().unwrap();
+        Shop{coins:s.coins,levels:s.upgrades,current:[s.capacity,4,s.chance,s.cooldown],
+             offers:vec![Offer{index:0,value:11,cost:30},Offer{index:1,value:5,cost:175},
+                         Offer{index:2,value:58,cost:40},Offer{index:3,value:26,cost:40}]}
+    }
+    #[test]fn purchase_grammar(){
+        assert_eq!(parse_content("upgrade","🎒 **Bigger Pockets** is now level 5! 17 max snowballs → **20 max snowballs**. You have 164 🪙 left."),
+            Response::Purchase(Purchase{index:0,level:5,from:17,to:20,balance:164}));
+        assert_eq!(parse_content("upgrade","🧤 **Warm Mittens** is now level 1! 30s collect cooldown → **26s collect cooldown**. You have 466 🪙 left."),
+            Response::Purchase(Purchase{index:3,level:1,from:30,to:26,balance:466}));
+        for text in ["Aim Training is now level 2! 54% hit chance → 101% hit chance. You have 214 🪙 left.",
+            "Aim Training is now level 2! 54% hit chance → 58% hit chance. You have 214 🪙 left. extra",
+            "not Aim Training is now level 2! 54% hit chance → 58% hit chance. You have 214 🪙 left.",
+            "Warm Mittens is now level 1! 30s collect cooldown → 35s collect cooldown. You have 214 🪙 left.",
+            "You do not have enough coins."]{
+            assert!(matches!(parse_content("upgrade",text),Response::Invalid(_)));
+        }
+    }
+    #[test]fn purchases_update_each_effect_and_preserve_counts(){
+        for (index,level,from,to,balance) in [(0,2,8,11,224),(1,4,4,5,79),(2,2,54,58,214),(3,1,30,26,214)]{
+            let mut t=seeded();let q=purchase_shop(&t);let before=t.state.clone().unwrap();
+            let r=Response::Purchase(Purchase{index,level,from,to,balance});
+            assert_eq!(t.apply_with_shop(2,2,r.clone(),Some(&q)),"event accepted");
+            let mut expected=before.clone();expected.coins=balance;expected.upgrades[index].0=level;
+            match index{0=>expected.capacity=to,2=>expected.chance=to,3=>expected.cooldown=to,_=>{}}
+            assert_eq!(t.state,Some(expected.clone()));
+            assert_eq!(t.review.spent,u64::from(before.coins-balance));assert_eq!(t.review.coins,0);
+            assert_eq!(t.apply(2,2,r),"duplicate");
+            assert_eq!(t.apply(3,3,Response::Stats(expected)),"stats accepted");assert_eq!(t.reconciliation,"matched");
+            assert_eq!(t.review.spent,u64::from(before.coins-balance));
+        }
+    }
+    #[test]fn purchase_rejects_missing_or_mismatched_evidence(){
+        let good=Purchase{index:2,level:2,from:54,to:58,balance:214};
+        for p in [Purchase{level:3,..good},Purchase{from:50,..good},Purchase{to:62,..good},
+                  Purchase{balance:215,..good},Purchase{index:9,..good}]{
+            let mut t=seeded();let q=purchase_shop(&t);let before=t.state.clone();
+            assert_ne!(t.apply_with_shop(2,2,Response::Purchase(p),Some(&q)),"event accepted");
+            assert_eq!(t.state,before);assert_eq!(t.review.spent,0);assert!(t.stale.is_some());
+        }
+        let mut t=seeded();let before=t.state.clone();
+        assert_ne!(t.apply(2,2,Response::Purchase(good)),"event accepted");assert_eq!(t.state,before);
+        let mut t=seeded();let q=purchase_shop(&t);t.apply(2,2,Response::Invalid("unknown"));
+        assert_ne!(t.apply_with_shop(3,3,Response::Purchase(good),Some(&q)),"event accepted");
+    }
+    #[test]fn purchase_balance_after_throw_and_mixed_chance(){
+        let mut t=seeded();let q=purchase_shop(&t);
+        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
+        assert_eq!(t.apply_with_shop(3,3,Response::Purchase(Purchase{index:2,level:2,from:54,to:58,balance:224}),Some(&q)),"event accepted");
+        assert_eq!(t.apply(4,4,Response::Throw{hit:false,reward:3,left:0}),"event accepted");
+        assert_eq!(t.state.as_ref().unwrap().coins,227);assert_eq!(t.review.coins,13);assert_eq!(t.review.spent,40);
+        assert_eq!(t.review.throw_chance,Some(54));assert!(t.review.mixed_chance);
     }
     #[test]fn precise_field_errors(){
         let mut f=fields();f[1].1="oops".into();

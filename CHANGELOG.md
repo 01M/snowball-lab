@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.8 — Verified purchase observations
+
+- Parse successful upgrade confirmations. Require a fresh tracker and a previously validated matching shop quote, next level, old/new effect, and exact balance after cost. Duplicate detection precedes validation; unknown or mismatched responses require /stats. Invalidate the used quote; no inferred next price or effect.
+- Record verified purchases and costs in journal v2, reading legacy v1 if v2 is absent. Preserve the legacy key; existing session, leaderboard and shop history archives are unchanged. Session shows verified earned/spent/net for the current segment and distinguishes mixed listed hit chances.
+- Five added host-independent tests; combined development suite has 58 expected tests. Raw confirmation format and live reconciliation still need a smoke test. No new grants or outgoing requests.
+
 ## 2.1.0-dev.7 — Quick Actions
 
 - Optional composer button opens a native choice dialog: copy literal /throw or /collect text, or open local statistics. Dismissal does nothing. Clipboard is requested only after explicit selection; the host API has no success result. No composer insertion, outgoing requests, command execution or new grants.

@@ -32,7 +32,7 @@ fn num(s:&str)->Option<u32>{let s=s.trim();if s.is_empty()||!s.bytes().all(|b|b.
 pub fn effect(i:usize,v:u32)->String{
     match i{0=>format!("{v} max snowballs"),1=>format!("{v} per collect"),2=>format!("{v}% hit chance"),_=>format!("{v}s collect cooldown")}
 }
-fn value(i:usize,s:&str)->Option<u32>{
+pub(crate) fn value(i:usize,s:&str)->Option<u32>{
     let s=s.trim();let suffix=[" max snowballs"," per collect","% hit chance","s collect cooldown"][i];
     let n=num(s.strip_suffix(suffix)?)?;
     (n<=100_000&&(if i==2{n<=100}else{n>0})).then_some(n)
