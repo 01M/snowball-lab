@@ -52,6 +52,6 @@ The pinned GPUI renderer uses fixed font and icon sizes. Inline SVG icons, segme
 
 ## Validation and next work
 
-37 host-independent Rust tests passed on Windows in Beta 4 before the latest text-only update. Beta 3's integration checklist was reported passed. Beta 4 Phoenix integration and comparable QuickJS/WASM runtime benchmarks remain pending.
+37 host-independent Rust tests passed on Windows in Beta 4 before the latest text-only update. Beta 3's integration checklist was reported passed. Beta 4 Economy rendered actual shop and model results in Phoenix; tab switching was reported instantaneous. RC 1 is a separate candidate that replaces full tracker clones with an owned presentation snapshot. Comparable QuickJS/WASM runtime benchmarks remain pending.
 
 Future refactoring should preserve the tested baseline and separate parsing, state, storage, and offline modeling. Never commit personal logs or credentials.

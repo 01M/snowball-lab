@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-rc.1 — Candidate
+
+- Replace full tracker clones in native UI with a compact presentation snapshot.
+- Defer personal archive clones until needed; retain storage and model behavior.
+- Add reproducible native Rust and Node benchmarks with parity fixtures.
+- Candidate tests and runtime measurements pending.
+
 ## Unreleased — documentation
 
 - Synchronize documentation with the current JS and WASM implementations and observed test results.
@@ -11,7 +18,7 @@
 - Port one-step projections and seeded Monte Carlo from JS; cache results by inputs.
 - Add native shop and model comparisons.
 - Preserve Beta 2 plugin identity and archive keys.
-- 37/37 Rust tests passed on Windows; current Phoenix Economy integration check pending.
+- 37/37 Rust tests passed on Windows; Phoenix Economy screen verified; tabs reported instantaneous. Restart/archive and live JS parity checks remain unconfirmed for Beta 4.
 
 ## 2.0.0-beta.3 — Leaderboard
 

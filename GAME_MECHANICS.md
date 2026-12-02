@@ -15,6 +15,7 @@ Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; h
 | Bigger Pockets | III | 11 → 14 | 45 | Purchased |
 | Bigger Pockets | IV | 14 → 17 | 68 | Purchased |
 | Bigger Pockets | V | 17 → 20 | 101 | Purchased |
+| Bigger Pockets | VI | 20 → 23 | 152 | Shop quote (Beta 4 Economy) |
 | Snow Shovel | I | 1 → 2 per collect | 30 | Purchased |
 | Snow Shovel | II | 2 → 3 | 54 | Purchased |
 | Snow Shovel | III | 3 → 4 | 97 | Purchased |
@@ -25,7 +26,7 @@ Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; h
 
 Observed maximum levels: Bigger Pockets 10, Snow Shovel 5, Aim Training 10, Warm Mittens 5.
 
-The observed capacity sequence matches 5 + 3 × level through level V. The observed Pockets prices match rounded 20 × 1.5^(level − 1) through level V; 152 for level VI is an extrapolation, not a confirmed quote. Price growth of 1.8 for shovel is a hypothesis, not a confirmed general rule. Later levels should be verified from actual shop responses.
+The observed capacity sequence matches 5 + 3 × level through level V. The observed Pockets prices match rounded 20 × 1.5^(level − 1) through level V; the 152-coin level VI extrapolation was subsequently confirmed by the Beta 4 shop screen. Price growth of 1.8 for shovel is a hypothesis, not a confirmed general rule. Later levels should be verified from actual shop responses.
 
 ## Reconciled examples
 
