@@ -21,7 +21,10 @@ Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; h
 | Snow Shovel | III | 3 → 4 | 97 | Purchased |
 | Snow Shovel | IV | 4 → 5 | 175 | Shop quote |
 | Aim Training | I | 50% → 54% hit chance | 25 | Purchased |
-| Aim Training | II | 54% → 58% | 40 | Shop quote |
+| Aim Training | II | 54% → 58% | 40 | Purchased |
+| Aim Training | III | 58% → 62% | 64 | Purchased |
+| Aim Training | IV | 62% → 66% | 102 | Purchased |
+| Aim Training | V | 66% → 70% | 164 | Shop quote |
 | Warm Mittens | I | 30s → 26s cooldown | 40 | Purchased |
 | Warm Mittens | II | 26s → 22s cooldown | 76 | Purchased |
 | Warm Mittens | III | 22s → 18s cooldown | 144 | Purchased |
@@ -31,12 +34,16 @@ Observed maximum levels: Bigger Pockets 10, Snow Shovel 5, Aim Training 10, Warm
 
 The observed capacity sequence matches 5 + 3 × level through level V. The observed Pockets prices match rounded 20 × 1.5^(level − 1) through level V; the 152-coin level VI extrapolation was subsequently confirmed by the Beta 4 shop screen. Price growth of 1.8 for shovel is a hypothesis, not a confirmed general rule. Later levels should be verified from actual shop responses.
 
-Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The confirmed table contains 16 of 30 upgrade levels, including unpurchased quotes.
+Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The confirmed table now contains 19 of 30 upgrade levels, including unpurchased quotes.
+
+Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40 − 64 − 102 = 99 coins. The observed effects through the level V quote increase listed hit chance by four percentage points per level. Prices 25, 40, 64, 102 and 164 are consistent with rounding 25 × 1.6^(level − 1) to the nearest integer; levels VI–X remain unverified.
 
 ## Reconciled examples
 
 - Beta 1.1: 216 → 245 coins, 8 → 7 snowballs, 53 → 55 hits, 52 → 55 misses, 110 → 114 collected. One collection of four, two hits and three misses; matched.
 - Beta 2: 245 → 271 coins, 15 → 15 snowballs, 55 → 57 hits, 55 → 57 misses, 122 → 126 collected. Four throws and four collected snowballs; matched.
+
+- Aim Training series: 246 → 99 coins, 20 → 12 snowballs, 76 → 81 hits, 72 → 75 misses, collected unchanged at 165. Five hits and three misses imply 59 coins earned; three documented purchases cost 206. Final stats confirm Aim Training IV (66% listed chance), Warm Mittens III (18s cooldown). Aggregate arithmetic matches; exact timing and individual throw outcomes were not supplied.
 
 ## Model assumptions and unknowns
 
