@@ -33,6 +33,8 @@ pub struct Tracker {
     // Highest observed message, including rejected responses. A recovery
     // snapshot must be strictly newer, not merely newer than the last success.
     latest:u64,
+    // Fixed message boundary from valid persisted history at account load.
+    saved_boundary:u64,
     // Message boundary and conservative interaction-key watermark from a
     // retired deduplication window. Discord IDs are snowflakes, not a proof
     // of execution order; delayed responses may require another snapshot.
@@ -53,7 +55,7 @@ impl Default for Tracker {
     fn default() -> Self {
         Self { state:None, review:Review::default(), stale:None, last_rejection:None,
             reconciliation:"Waiting for /stats", accepted:0, duplicates:0, segment:0,
-            rejected:0, cooldowns:0, latest:0, checkpoint:0, highest_key:0, retired_key_max:0, seen:BTreeMap::new() }
+            rejected:0, cooldowns:0, latest:0, saved_boundary:0, checkpoint:0, highest_key:0, retired_key_max:0, seen:BTreeMap::new() }
     }
 }
 fn plain(s:&str)->String { s.replace("**","").replace(['\u{fe0e}','\u{fe0f}'],"") }
@@ -193,6 +195,11 @@ pub fn classify_update(known_personal:bool,body_touched:bool,complete_context:bo
     UpdateDecision::Ignore
 }
 impl Tracker {
+    /// Restore only an ordering boundary; persisted state is never live state.
+    pub fn with_saved_boundary(archive:Option<u64>,journal:Option<u64>)->Self{
+        Self{saved_boundary:archive.unwrap_or(0).max(journal.unwrap_or(0)),..Self::default()}
+    }
+    pub fn predates_saved(&self,message:u64)->bool{message!=0&&message<=self.saved_boundary}
     pub fn knows_message(&self,id:u64)->bool{
         id!=0&&id>=self.checkpoint&&self.seen.values().any(|(message,_)|*message==id)
     }
@@ -220,7 +227,7 @@ impl Tracker {
     }
     /// Caller supplies an already validated observed quote. Duplicate detection precedes quote checking.
     pub fn apply_with_shop(&mut self,id:u64,key:u64,response:Response,shop:Option<&crate::economy::Shop>)->&'static str {
-        if id==0||key==0||id<self.checkpoint{return "ignored old response";}
+        if id==0||key==0||self.predates_saved(id)||id<self.checkpoint{return "ignored old response";}
         let previous_latest=self.latest;
         let previous_highest_key=self.highest_key;
         self.latest=self.latest.max(id);
@@ -458,6 +465,37 @@ mod tests {
         assert_eq!(t.apply(n+1,n+1,Response::Stats(s)),"stats accepted");
         assert!(!t.knows_message(2));assert!(!t.note_partial_update(2));
         assert!(t.knows_message(n+1));assert!(t.stale.is_none());assert_eq!(t.rejected,0);
+    }
+    #[test]fn restored_boundary_uses_newer_journal(){
+        let mut t=Tracker::with_saved_boundary(Some(10),Some(12));
+        let s=parse_stats(&fields()).unwrap();
+        assert_eq!(t.apply(11,11,Response::Stats(s.clone())),"ignored old response");
+        assert_eq!(t.apply(12,12,Response::Stats(s.clone())),"ignored old response");
+        assert!(t.state.is_none());assert_eq!(t.seen_len(),0);assert!(t.stale.is_none());
+        assert_eq!(t.apply(13,13,Response::Stats(s)),"stats accepted");assert_eq!(t.segment,13);
+    }
+    #[test]fn restored_boundary_uses_newer_archive(){
+        let mut t=Tracker::with_saved_boundary(Some(20),Some(18));
+        assert!(t.predates_saved(19));assert!(t.predates_saved(20));assert!(!t.predates_saved(21));
+        assert_eq!(t.apply(20,20,Response::Invalid("old")),"ignored old response");
+        assert_eq!(t.rejected,0);assert!(t.stale.is_none());assert!(t.state.is_none());
+    }
+    #[test]fn restored_boundary_survives_fresh_stats(){
+        let mut t=Tracker::with_saved_boundary(Some(10),Some(12));
+        let s=parse_stats(&fields()).unwrap();
+        assert_eq!(t.apply(13,13,Response::Stats(s.clone())),"stats accepted");
+        assert_eq!(t.apply(12,12,Response::Throw{hit:true,reward:10,left:1}),"ignored old response");
+        assert_eq!(t.state,Some(s));assert_eq!(t.accepted,1);assert_eq!(t.rejected,0);assert!(t.stale.is_none());
+        assert_eq!(t.apply(14,14,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
+    }
+    #[test]fn restored_boundary_missing_store_and_account_reset(){
+        for (a,j) in [(Some(8),None),(None,Some(8)),(Some(8),Some(8))]{
+            let t=Tracker::with_saved_boundary(a,j);
+            assert!(t.predates_saved(8));assert!(!t.predates_saved(9));assert!(!t.predates_saved(0));
+        }
+        let t=Tracker::with_saved_boundary(None,None);assert!(!t.predates_saved(8));assert!(t.state.is_none());
+        let mut t=Tracker::with_saved_boundary(Some(u64::MAX),None);
+        assert_eq!(t.apply(u64::MAX,u64::MAX,Response::Invalid("old")),"ignored old response");assert_eq!(t.rejected,0);
     }
     #[test]fn stats_owner_requires_exact_subject(){
         use StatsOwner::*;

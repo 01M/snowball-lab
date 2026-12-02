@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0-dev.15 — Archive and journal restart boundary (audit step 4)
+
+- At account load, use the newer message ID from the independently decoded archive and journal as a fixed personal-response boundary. Do not restore live stats, merge records, or rewrite old history. Ignore old responses before owner parsing and in the host-independent tracker, including after a fresh snapshot.
+- Diagnostics counts skipped old personal responses and reports journal push rejection explicitly. Different archive/journal tails can be legitimate (e.g. cooldown observations). Host writes are still independent and asynchronous; this is not a transaction or a guarantee against unseen or unsaved observations.
+- Four additional host-independent tests (82 expected); no schema, key, or grant changes. Native tests and live client validation pending.
+
 ## 2.1.0-dev.14 — Stats subject verification (audit step 3)
 
 - An own interaction caller is not sufficient to prove stats ownership. Require exactly one recognized stats embed and an exact numeric user mention in its description matching the current account; any non-null explicit target in either metadata object must agree. Malformed or missing subject evidence is not silently treated as self. The same embed is used for parsing numeric fields.
