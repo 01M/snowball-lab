@@ -84,46 +84,98 @@ function Get-Value([string]$id) {
     $control = Get-FixtureControl $id
     return [Windows.Automation.ValuePattern]$control.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
 }
+# Record only state and whether the same foreground HWND is still active.
+# Never log the title or contents of any other application.
+function Get-FocusSample {
+    Assert-Fixture
+    $foreground = [LocalFixtureWindow]::GetForegroundWindow()
+    $phase = if ([LocalFixtureWindow]::IsIconic($hwnd)) {'minimized'}
+        elseif ($foreground -eq $hwnd) {'foreground'} else {'background'}
+    return [pscustomobject]@{Phase=$phase; Foreground=$foreground}
+}
+function Same-Focus($a,$b) {
+    return ($null -ne $a -and $null -ne $b -and $a.Phase -eq $b.Phase -and $a.Foreground -eq $b.Foreground)
+}
 function Wait-FixtureState([string]$expected) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    while ($timer.Elapsed.TotalSeconds -lt 30) {
-        if ((Get-FixtureState) -eq $expected) { return $true }
-        Start-Sleep -Milliseconds 200
+    $stable = [Diagnostics.Stopwatch]::new()
+    $previous = $null
+    while ($timer.Elapsed.TotalSeconds -lt 45) {
+        $current = Get-FocusSample
+        if ($current.Phase -eq $expected -and $current.Foreground -ne [IntPtr]::Zero) {
+            if (-not (Same-Focus $previous $current)) { $stable.Restart() }
+            if ($stable.ElapsedMilliseconds -ge 1500) { return $current }
+        } else { $stable.Reset() }
+        $previous = $current
+        Start-Sleep -Milliseconds 100
     }
-    return $false
+    return $null
 }
-function Test-Phase([string]$phase, [string]$payload) {
-    if (-not (Wait-FixtureState $phase)) { return [pscustomobject]@{Phase=$phase; Value='not tested'; Invoke='not tested'; FocusStable=$null; Detail='window state not reached'} }
-    $valueResult = 'not tested'
-    $invokeResult = 'not tested'
+function Test-Operation([string]$phase, [ValidateSet('SetValue','Invoke')][string]$operation) {
+    $result = 'not tested'
     $detail = ''
-    $foreground = [LocalFixtureWindow]::GetForegroundWindow()
+    $before = $null
+    $after = $null
+    $verified = $null
+    $called = $false
+    $initial = Wait-FixtureState $phase
+    if ($null -eq $initial) {
+        return [pscustomobject]@{Phase=$phase; Operation=$operation; Result=$result; Before=$null; AfterCall=$null; AfterCheck=$null; FocusStable=$null; Detail='stable window state not reached'}
+    }
     try {
-        $prior = (Get-Value 'fixture-receipt').Current.Value
-        if ($prior -notmatch '\A([0-9]+):') { throw 'Invalid receipt.' }
-        $nextCount = [int]$Matches[1] + 1
-        $expectedReceipt = '{0}:{1}' -f $nextCount,$payload
-        $value = Get-Value 'fixture-draft'
-        if ((Get-FixtureState) -ne $phase -or [LocalFixtureWindow]::GetForegroundWindow() -ne $foreground) { throw 'Window state changed before test.' }
-        if ($value.Current.IsReadOnly) { throw 'Fixture unexpectedly read-only.' }
-        $value.SetValue($payload)
-        $valueResult = if ((Get-Value 'fixture-draft').Current.Value -ceq $payload) {'pass'} else {'mismatch'}
-        if ($valueResult -ne 'pass') { throw 'Value readback mismatch.' }
-        $button = Get-FixtureControl 'fixture-record'
-        $invoke = [Windows.Automation.InvokePattern]$button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
-        if ((Get-FixtureState) -ne $phase -or [LocalFixtureWindow]::GetForegroundWindow() -ne $foreground) { throw 'Window state changed before local button test.' }
-        $invoke.Invoke()
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        do {
-            $actual = (Get-Value 'fixture-receipt').Current.Value
-            if ($actual -ceq $expectedReceipt) { $invokeResult = 'pass'; break }
-            Start-Sleep -Milliseconds 100
-        } while ($timer.Elapsed.TotalSeconds -lt 3)
-        if ($invokeResult -ne 'pass') { $invokeResult = 'receipt mismatch or timeout' }
-    } catch { $detail = $_.Exception.Message }
-    $stable = ((Get-FixtureState) -eq $phase -and [LocalFixtureWindow]::GetForegroundWindow() -eq $foreground)
-    return [pscustomobject]@{Phase=$phase; Value=$valueResult; Invoke=$invokeResult; FocusStable=$stable; Detail=$detail}
+        # Independently acquire the fixture control and expected outcome.
+        # Invoke uses the current local value, never assumes SetValue succeeded.
+        if ($operation -eq 'SetValue') {
+            $value = Get-Value 'fixture-draft'
+            if ($value.Current.IsReadOnly) { throw 'Fixture unexpectedly read-only.' }
+            $payload = "local-$phase"
+        } else {
+            $prior = (Get-Value 'fixture-receipt').Current.Value
+            if ($prior -notmatch '\A([0-9]+):') { throw 'Invalid receipt.' }
+            $nextCount = [int]$Matches[1] + 1
+            $currentValue = (Get-Value 'fixture-draft').Current.Value
+            $expectedReceipt = '{0}:{1}' -f $nextCount,$currentValue
+            $button = Get-FixtureControl 'fixture-record'
+            $invoke = [Windows.Automation.InvokePattern]$button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+        }
+        $before = Get-FocusSample
+        if (-not (Same-Focus $initial $before)) { throw 'Window state changed during preparation; no action.' }
+        $called = $true
+        try {
+            if ($operation -eq 'SetValue') { $value.SetValue($payload) }
+            else { $invoke.Invoke() }
+        } finally {
+            # Take this sample even if the UIA provider throws.
+            $after = Get-FocusSample
+        }
+        if ($operation -eq 'SetValue') {
+            $result = if ((Get-Value 'fixture-draft').Current.Value -ceq $payload) {'pass'} else {'mismatch'}
+        } else {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                $actual = (Get-Value 'fixture-receipt').Current.Value
+                if ($actual -ceq $expectedReceipt) { $result = 'pass'; break }
+                Start-Sleep -Milliseconds 100
+            } while ($timer.Elapsed.TotalSeconds -lt 3)
+            if ($result -ne 'pass') { $result = 'receipt mismatch or timeout' }
+        }
+    } catch {
+        $detail = $_.Exception.Message
+        if ($called -and $result -eq 'not tested') { $result = 'error or unknown' }
+    }
+    $verified = Get-FocusSample
+    $stable = if ($called -and $null -ne $after) {
+        (Same-Focus $before $after) -and (Same-Focus $before $verified)
+    } else { $null }
+    return [pscustomobject]@{
+        Phase=$phase; Operation=$operation; Result=$result
+        Before=$before.Phase; AfterCall=$after.Phase; AfterCheck=$verified.Phase
+        SameForegroundAfterCall=if ($called -and $null -ne $after) {$before.Foreground -eq $after.Foreground} else {$null}
+        SameForegroundAfterCheck=if ($called) {$before.Foreground -eq $verified.Foreground} else {$null}
+        FocusStable=$stable; Detail=$detail
+    }
 }
+
 try {
     $startup = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -135,12 +187,22 @@ try {
     } while ($startup.Elapsed.TotalSeconds -lt 15)
     Assert-Fixture
     $results = @()
-    Write-Host '1. Bring the local fixture to the foreground. Do not edit it.'
-    $results += Test-Phase 'foreground' 'local-foreground'
-    Write-Host '2. Switch to this terminal or another app; leave the fixture unminimized.'
-    $results += Test-Phase 'background' 'local-background'
-    Write-Host '3. Minimize the fixture manually.'
-    $results += Test-Phase 'minimized' 'local-minimized'
+    foreach ($phase in @('foreground','background','minimized')) {
+        $instruction = switch ($phase) {
+            'foreground' { 'Activate the local fixture.' }
+            'background' { 'Switch to another app; leave the fixture unminimized.' }
+            'minimized' { 'Minimize the local fixture using its title bar or taskbar.' }
+        }
+        Write-Host "${phase}: $instruction Keep the state unchanged until both results appear."
+        foreach ($operation in @('SetValue','Invoke')) {
+            Write-Host "  $operation : waiting for stable $phase state..."
+            $row = Test-Operation $phase $operation
+            $results += $row
+            Write-Host "  $operation : $($row.Result); before=$($row.Before); after=$($row.AfterCall); focus stable=$($row.FocusStable)"
+            if ($row.Detail) { Write-Host "  Detail: $($row.Detail)" }
+            if ($row.FocusStable -eq $false) { Write-Host "  Restore $phase state manually for the next operation." }
+        }
+    }
     $results | Format-Table -AutoSize | Out-Host
     $results | ConvertTo-Json -Depth 3
     Write-Host 'Local fixture only; no conclusions about third-party application support.'

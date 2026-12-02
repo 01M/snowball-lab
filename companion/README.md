@@ -321,10 +321,16 @@ pwsh -NoProfile -STA -File .\companion\tests\local-uia-fixture.ps1
 ```
 
 This launches a disposable WPF window owned by the test. Follow the three
-console prompts (foreground, background, minimized). The driver checks
+console prompts (foreground, background, minimized). Each phase runs two
+independent operations after 1.5 seconds of stable sampled window state.
+Keep the state unchanged until both results appear; if it changes, restore
+the requested state manually for the next operation. The driver checks
 ValuePattern readback and InvokePattern receipt on its own child process only.
 It does not accept an external target, use SendInput, interact with Discord,
 modify the clipboard, or access the network. The focus check compares the
-foreground window before and after the operation, not a continuous focus trace.
+foreground window immediately before the call, after the call, and after
+readback. This is sampled evidence, not a continuous focus trace. Invoke uses
+the current local text, regardless of the previous SetValue result. No action
+is retried after a call; a changed state before a call leaves it untested.
 A passed fixture test only establishes behavior of standard WPF controls.
 CI parses the script; interactive execution must be verified locally.
