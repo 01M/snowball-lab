@@ -1,10 +1,18 @@
 mod model;
 mod prepare;
+mod bridge;
 
 #[cfg(windows)]
 mod uia;
 
 fn main() {
+    if std::env::args().nth(1).as_deref()==Some("--bridge") {
+        if let Err(error)=bridge::run() {
+            eprintln!("Bridge: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(windows)]
     {
         if let Err(error) = uia::run() {

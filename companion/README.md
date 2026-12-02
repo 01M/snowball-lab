@@ -1,4 +1,4 @@
-# Snowball Companion 0.5.0
+# Snowball Companion 0.6.0
 
 Independent Windows UI Automation diagnostic; no WASM or Sunbird changes.
 
@@ -50,7 +50,7 @@ race remains possible. Switch windows to stop, or Ctrl+C. UIA calls are
 synchronous and intervals/timeouts are not hard guarantees.
 Optional --focus-test with --test-composer LABEL retains a one-shot focus
 test; use it separately in a test channel. No text changes in that mode.
-No direct network access at runtime, credentials, or persistent logs.
+UI modes do not access the network, credentials, or persistent logs.
 Windows dependency is pinned to 0.58.0; Cargo generates Cargo.lock.
 
 ## Explicit one-shot submission (experimental)
@@ -72,3 +72,23 @@ A cleared composer is only a local observation, not proof of a server or bot
 acknowledgement. Verify the actual response separately. Windows SendInput
 has a remaining foreground race and provider accessibility state can be
 stale. Do not use the mode in channels or games that disallow automation.
+
+## Local Tracker bridge (v1)
+
+Standalone diagnostic mode, independent from UI modes. In PowerShell:
+
+```powershell
+$env:SNOWBALL_BRIDGE_KEY = [guid]::NewGuid().ToString("N")
+$env:SNOWBALL_BRIDGE_KEY | Set-Clipboard
+cargo run --manifest-path .\companion\Cargo.toml -- --bridge
+```
+
+Paste the generated key into the Snowball Lab plugin's Companion bridge key
+setting (not a Discord token). In the Automation tab press Send Tracker snapshot.
+Receiver binds only 127.0.0.1:48761, accepts one authenticated snapshot, then
+exits; timeout 120 seconds. No UI input in this mode, no command endpoints,
+no persistent storage. Clear the clipboard and key after testing. Do not share
+the key in logs. The key is local authentication, not protection against
+malicious software already running as the same Windows user. No account IDs,
+raw bot text, target identities or Discord credentials are exchanged.
+Snapshot is diagnostic only and never authorizes gameplay actions.
