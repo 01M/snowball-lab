@@ -2044,20 +2044,16 @@ impl Plugin for Preview {
             },
             (Hook::ChartSizeToggle|Hook::ChartCompact|Hook::ChartTextToggle,Event::Press)=>{
                 let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|p.screen));
-                let active=match screen{
-                    Some(Hook::Leaderboard)=>BOARD_SECTION.with_borrow(|s|*s==BoardSection::Trends),
-                    Some(Hook::Session)=>SESSION_SECTION.with_borrow(|s|*s==SessionSection::Analytics),
-                    _=>false,
-                };
-                if active{
-                    let mode=(if tag==Hook::ChartCompact{PlotSize::Compact}else{PlotSize::Wide},tag==Hook::ChartTextToggle);
-                    match screen{
-                        Some(Hook::Leaderboard)=>TREND_CHART.set(mode),
-                        Some(Hook::Session)=>BALANCE_CHART.set(mode),
-                        _=>return Ok(()),
-                    }
-                    update(screen.expect("active chart"))
-                }else{Ok(())}
+                let mode=(if tag==Hook::ChartCompact{PlotSize::Compact}else{PlotSize::Wide},tag==Hook::ChartTextToggle);
+                match screen{
+                    Some(Hook::Leaderboard) if BOARD_SECTION.with_borrow(|s|*s==BoardSection::Trends)=>{
+                        TREND_CHART.set(mode);update(Hook::Leaderboard)
+                    },
+                    Some(Hook::Session) if SESSION_SECTION.with_borrow(|s|*s==SessionSection::Analytics)=>{
+                        BALANCE_CHART.set(mode);update(Hook::Session)
+                    },
+                    _=>Ok(()),
+                }
             },
             (Hook::SessionReview | Hook::SessionAnalytics | Hook::SessionJournal, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session)){
