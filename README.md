@@ -32,11 +32,11 @@ Whether you're casually collecting snowballs or chasing the leaderboard, Snowbal
 
 | Screen | Explore |
 | :--- | :--- |
-| 🎯 **Overview** | Inventory, coins, hits, accuracy, upgrade levels and their current effects. |
-| 🏆 **Leaderboard** | Hits, Coins and Pelted rankings, historical trends, time windows and personal rank history. |
-| 📊 **Session** | Saved segments, an event journal, balance charts, earnings, spending and accuracy analysis. |
-| 🛒 **Economy** | Current shop offers, upgrade comparisons, offline simulations, timing controls and a saved price catalog. |
-| 🔍 **Diagnostics** | Observation freshness, storage usage, redacted diagnostic export and plugin settings. |
+| **🎯&nbsp;Overview** | Inventory, coins, hits, accuracy, upgrade levels and their current effects. |
+| **🏆&nbsp;Leaderboard** | Hits, Coins and Pelted rankings, historical trends, time windows and personal rank history. |
+| **📊&nbsp;Session** | Saved segments, an event journal, balance charts, earnings, spending and accuracy analysis. |
+| **🛒&nbsp;Economy** | Current shop offers, upgrade comparisons, offline simulations, timing controls and a saved price catalog. |
+| **🔍&nbsp;Diagnostics** | Observation freshness, storage usage, redacted diagnostic export and plugin settings. |
 
 **Keep your progress.** Save up to 1,024 journal events, 256 session segments and 2,048 leaderboard snapshots per category. Cumulative journal statistics remain available as older entries are evicted. Export your retained events as JSON or CSV.
 
