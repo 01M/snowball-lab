@@ -16,3 +16,11 @@ SDK components incorporated into the compiled WASM retain their applicable upstr
 The SDK also has transitive dependencies (including talc and wit-bindgen); their respective license and attribution requirements remain applicable. This notice is not an exhaustive dependency attribution inventory or legal determination of the combined binary's licensing. Before distributing future builds, review the resolved dependency graph and required notices, and include applicable license texts and source-access information with the distribution.
 
 The project is independent of Discord and Sunbird. Their names identify the supported environment and do not imply endorsement.
+
+## 2.1.1 candidate dependency review
+
+Evidence: [versioned CI run 46919348914](https://github.com/01M/snowball-lab/actions/runs/46919348914), job 143596144755. The guest build compiles sunbird-sdk and sunbird-sdk-macros 0.6.1 (pinned upstream EUPL-1.2), talc 5.1.1, allocator-api2 0.4.0, lock_api 0.4.14, scopeguard 1.2.0 and wit-bindgen 0.63.0; the latter declares Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT in its published Cargo manifest. Rust's rebuilt standard library and its dependencies are also present. The SDK macro expands guest WIT bindings and initializes the Talc allocator. Host-side packer and proc-macro dependencies must be distinguished from actual embedded runtime code: compilation logs alone do not prove which bytes survive linking/optimization.
+
+The European Commission's [EUPL guidance](https://interoperable-europe.ec.europa.eu/collection/eupl/how-use-eupl) distinguishes interoperability linking of independent works from creation of a derivative work and permits combining permissively licensed code with EUPL-covered material under applicable terms. No blanket MIT-only binary claim or legal conclusion about derivative status is made here.
+
+Before publishing the new binary, collect exact resolved guest dependency license/copyright notices and Rust toolchain notices, preserve the SDK EUPL text and pinned source location, and provide them with the distributed artifact. Confirm the final artifact's license scope; the current preliminary inventory does not establish full compliance. No relicensing of original Snowball Lab source is proposed.

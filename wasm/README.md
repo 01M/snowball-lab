@@ -4,7 +4,7 @@ The recommended installation is the ready-made [stable WASM release](https://git
 
 ## Source status
 
-**main: 2.1.1 release candidate** — five normal command refusals now handled without invalidating consistent state. Initial patch CI passed; final versioned build and host check pending. Published stable remains v2.1.0 until release approval.
+**main: 2.1.1 release candidate** — five normal command refusals now handled without invalidating consistent state. Initial and final versioned push CI passed (173/173); exact draft artifact and host check pending. Published stable remains v2.1.0 until release approval.
 
 The 2.1 update adds expanded local history, cumulative journal analytics, three leaderboard categories, retained history filters, JSON/CSV export, offline upgrade comparison/simulation, English/Russian UI, optional Composer quick actions and shortcut, and redacted diagnostics. See [release notes](RELEASE_NOTES.md) and [architecture](../ARCHITECTURE.md). Detailed development history is preserved in [CHANGELOG.md](../CHANGELOG.md).
 
