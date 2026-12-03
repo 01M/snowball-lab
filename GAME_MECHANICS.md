@@ -1,6 +1,6 @@
 # Game mechanics
 
-Observations from Snowball Bot responses and shop snapshots, as of 2026-12-02. Values may change with the event or bot configuration.
+Observations from Snowball Bot responses and shop snapshots, as of 2026-12-03. Values may change with the event or bot configuration.
 
 ## Confirmed baseline
 
@@ -27,7 +27,9 @@ Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; h
 | Aim Training | IV | 62% → 66% | 102 | Purchased |
 | Aim Training | V | 66% → 70% | 164 | Purchased |
 | Aim Training | VI | 70% → 74% | 262 | Purchased |
-| Aim Training | VII | 74% → 78% | 419 | Shop quote |
+| Aim Training | VII | 74% → 78% | 419 | Purchased |
+| Aim Training | VIII | 78% → 82% | 671 | Purchased; price observed in shop |
+| Aim Training | IX | 82% → 86% | 1074 | Shop quote |
 | Warm Mittens | I | 30s → 26s cooldown | 40 | Purchased |
 | Warm Mittens | II | 26s → 22s cooldown | 76 | Purchased |
 | Warm Mittens | III | 22s → 18s cooldown | 144 | Purchased |
@@ -37,9 +39,9 @@ Observed maximum levels: Bigger Pockets 10, Snow Shovel 5, Aim Training 10, Warm
 
 The observed capacity sequence matches 5 + 3 × level through level V. The observed Pockets prices match rounded 20 × 1.5^(level − 1) through level V; the 152-coin level VI extrapolation was subsequently confirmed by the Beta 4 shop screen. Observed Snow Shovel prices for levels I–V are 30, 54, 97, 175 and 315 coins, all purchased. They are consistent with rounded 30 × 1.8^(level − 1), but this is an observed fit, not a general server pricing specification. Snow Shovel V is the observed maximum. Other unobserved upgrade levels still require actual shop evidence.
 
-Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The confirmed table now contains 22 of 30 upgrade levels, including unpurchased quotes.
+Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The observed table now contains 24 of 30 upgrade levels, including unpurchased quotes.
 
-Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40 − 64 − 102 = 99 coins. The observed effects through the level VII quote increase listed hit chance by four percentage points per level. Prices 25, 40, 64, 102, 164, 262 and 419 are consistent with rounding 25 × 1.6^(level − 1) to the nearest integer; levels VIII–X remain unverified. Level VI was purchased for 262 coins in dev.23; level VII is a quote only.
+Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40 − 64 − 102 = 99 coins. The observed effects through the level IX quote increase listed hit chance by four percentage points per level. Prices 25, 40, 64, 102, 164, 262, 419, 671 and 1074 are consistent with rounding 25 × 1.6^(level − 1) to the nearest integer; level X remains unverified. Level VI was purchased for 262 coins in dev.23. On 2026-12-03 shop and purchase responses confirm levels VII and VIII and the level IX quote. Level VII reconciles 1046 − 419 = 627 coins. Level VIII was quoted at 671 coins; its successful purchase left 184 coins. Gameplay may have occurred between the shop snapshot and purchase, so no intervening earnings are inferred as verified observations. The final observed shop shows Bigger Pockets V/10 (20 capacity), Snow Shovel V/5 (6 per collect, maxed), Aim Training VIII/10 (82% listed hit chance), Warm Mittens III/5 (18s collect cooldown), and 184 coins. Level IX remains an unpurchased quote. Evidence is rendered shop and purchase text supplied by the user, not imported journal entries.
 
 ## Reconciled examples
 
