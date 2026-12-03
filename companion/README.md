@@ -635,3 +635,19 @@ can add 500 ms plus provider call duration to a passive wait, and a
 blocked provider call cannot be interrupted. Local read-only diagnostics
 retain their stop-on-error behavior. The same-process provider panic is
 not repaired by this client-side mitigation.
+
+### UIA stability overhaul — stage 4b: in-flight passive read reacquisition
+
+The bounded 0x80040201 snapshot reacquisition is now also used after
+local input acceptance and observed draft clearance in template, ordinary
+plan, setup and recovery-result waits. It is not used for active
+preparation, a non-cleared draft or a control request. The earlier
+session/result boundary limits whether a second read may start; the
+previous result-verification and timeout branches remain unchanged.
+A queued or already verified frame remains in its existing local slot,
+and is not interpreted as permission to repeat input. Initial and
+reacquired snapshots still go through existing readiness checks.
+A second provider error or a window change during reacquisition remains
+fail-closed. The new deadline-composition regression includes the
+insufficient-budget boundary. These changes do not repair a Phoenix
+process panic or interrupt a blocked COM call.

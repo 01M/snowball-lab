@@ -125,7 +125,8 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
 }
 
 // Only a read-only observation is repeatable. Never invoke this from a
-// control request, draft preparation, or an uncertain submission path.
+// control request or draft preparation. After submission, use only once
+// local input acceptance and draft clearance have already been observed.
 fn passive_snapshot(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
     identity:(u32,u32),deadline:Option<Instant>)->std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>{
     let same_window=||window_identity(hwnd)==Some(identity)&&WindowState::read(hwnd)==WindowState::Foreground;
@@ -679,8 +680,17 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
                 continue;
             }
         }
-        let root=unsafe{automation.ElementFromHandle(hwnd)?};
-        let s=snapshot(automation,&root,true)?.ok_or("template snapshot unavailable")?;
+        let observation=if let Some(accepted)=input_accepted_at.filter(|_|automatic&&cleared){
+            // A queued result still needs a fresh verified composer.
+            let boundary=if pending.is_some()||result.is_some(){None}else{
+                Some(accepted+if recoverable{Duration::from_secs(30)}else{crate::cycle::LATE_RESULT_LIMIT})
+            };
+            passive_snapshot(automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))?
+        }else{
+            let root=unsafe{automation.ElementFromHandle(hwnd)?};
+            snapshot(automation,&root,true)?
+        };
+        let s=observation.ok_or("template snapshot unavailable")?;
         if unsafe{GetForegroundWindow()}!=hwnd||recoverable&&(!s.focused||s.composer_name!=label){
             if !recoverable{return Err("foreground changed during template test".into());}
             let owned=if input_accepted_at.is_none()&&submitted_at.is_none(){
@@ -792,7 +802,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
 // Bounded startup query: reuse the existing guarded preparation machine.
 // A matching Tracker result and cleared composer are both required.
 fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
-    bridge:&PlanBridge,before:crate::bridge_protocol::Frame,command:Command,deadline:Instant)
+    bridge:&PlanBridge,before:crate::bridge_protocol::Frame,command:Command,deadline:Instant,identity:(u32,u32))
     ->std::result::Result<crate::bridge_protocol::Frame,Box<dyn std::error::Error>>{
     if !matches!(command,Command::Stats|Command::Shop){return Err("invalid setup query".into());}
     println!("Setup query: {}",command.text());
@@ -816,8 +826,14 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
             thread::sleep(Duration::from_millis(500));
             continue;
         }
-        let root=unsafe{automation.ElementFromHandle(hwnd)?};
-        let s=snapshot(automation,&root,true)?.ok_or("setup query snapshot unavailable")?;
+        let observation=if p.phase==Phase::Finished&&submitted_at.is_some(){
+            let limit=deadline.min(phase_start+Duration::from_secs(8));
+            passive_snapshot(automation,hwnd,identity,Some(limit))?
+        }else{
+            let root=unsafe{automation.ElementFromHandle(hwnd)?};
+            snapshot(automation,&root,true)?
+        };
+        let s=observation.ok_or("setup query snapshot unavailable")?;
         if unsafe{GetForegroundWindow()}!=hwnd{return Err("setup query foreground changed".into());}
         if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){
             return Err("setup query composer changed or inconsistent".into());
@@ -927,8 +943,14 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                     continue;
                 }
             }
-            let root=unsafe{automation.ElementFromHandle(hwnd)?};
-            let s=snapshot(automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
+            let observation=if p.phase==Phase::Finished&&sent{
+                let boundary=Some(phase_start+Duration::from_secs(30));
+                passive_snapshot(automation,hwnd,identity,cycle::read_retry_deadline(deadline,boundary))?
+            }else{
+                let root=unsafe{automation.ElementFromHandle(hwnd)?};
+                snapshot(automation,&root,true)?
+            };
+            let s=observation.ok_or("cycle snapshot unavailable")?;
             if unsafe{GetForegroundWindow()}!=hwnd||s.composer_name!=label||p.focus_pause_needed(&s){
                 let owned=if !sent{crate::cycle::InterruptedDraft::from_phase(Command::Stats,p.phase)}else{None};
                 wait_for_focus(automation,hwnd,identity,label,bridge,deadline,owned)?;
@@ -1096,10 +1118,10 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     // They never count as gameplay steps or accept purchase arguments.
     if auto_setup{
         let query_deadline=Instant::now()+Duration::from_secs(60);
-        baseline=run_setup_query(&automation,hwnd,label,&bridge,baseline,Command::Stats,query_deadline)?;
+        baseline=run_setup_query(&automation,hwnd,label,&bridge,baseline,Command::Stats,query_deadline,identity)?;
         println!("Fresh stats observed.");
         if cycle_steps.is_some()&&baseline.snapshot.timing.is_none(){
-            baseline=run_setup_query(&automation,hwnd,label,&bridge,baseline,Command::Shop,query_deadline)?;
+            baseline=run_setup_query(&automation,hwnd,label,&bridge,baseline,Command::Shop,query_deadline,identity)?;
             println!("Validated shop quote received.");
         }
     }
@@ -1215,8 +1237,17 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     continue;
                 }
             }
-            let root=unsafe{automation.ElementFromHandle(hwnd)?};
-            let s=snapshot(&automation,&root,true)?.ok_or("plan stopped: UI snapshot unavailable")?;
+            let observation=if let Some(accepted)=input_accepted_at.filter(|_|p.phase==Phase::Finished){
+                let boundary=if observed.is_some(){None}
+                    else if scheduler.is_some(){
+                        Some(accepted+if unlimited{Duration::from_secs(30)}else{crate::cycle::LATE_RESULT_LIMIT})
+                    }else{Some(phase_start+Duration::from_secs(8))};
+                passive_snapshot(&automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))?
+            }else{
+                let root=unsafe{automation.ElementFromHandle(hwnd)?};
+                snapshot(&automation,&root,true)?
+            };
+            let s=observation.ok_or("plan stopped: UI snapshot unavailable")?;
             if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||s.composer_name!=label||p.focus_pause_needed(&s)){
                 let owned=if input_accepted_at.is_none()&&submit_started.is_none(){
                     crate::cycle::InterruptedDraft::from_phase(command,p.phase)

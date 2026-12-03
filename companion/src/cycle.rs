@@ -17,6 +17,13 @@ pub fn stale_read_delay(code:u32,remaining:Option<Duration>)->Option<Duration>{
     let delay=Duration::from_millis(500);
     (code==ELEMENT_NOT_AVAILABLE&&remaining.is_none_or(|r|r>delay)).then_some(delay)
 }
+// A passive reacquisition must fit both the session and result-wait budget.
+pub fn read_retry_deadline(session:Option<Instant>,boundary:Option<Instant>)->Option<Instant>{
+    match (session,boundary){
+        (Some(a),Some(b))=>Some(a.min(b)),
+        (a,b)=>a.or(b),
+    }
+}
 // Read-only recovery probes are intentionally infrequent during an outage.
 pub fn recovery_backoff(attempt:u32)->Duration{
     Duration::from_secs(15u64<<attempt.min(3))
@@ -204,6 +211,19 @@ mod tests{
         for code in [0x80040200,0x80010108,0x800706ba,0x80004005]{
             assert_eq!(stale_read_delay(code,None),None);
         }
+    }
+    #[test]fn read_retry_deadline_preserves_the_earliest_bound(){
+        let t=Instant::now();
+        let short=t+Duration::from_secs(8);
+        let long=t+Duration::from_secs(120);
+        assert_eq!(read_retry_deadline(None,None),None);
+        assert_eq!(read_retry_deadline(Some(short),None),Some(short));
+        assert_eq!(read_retry_deadline(None,Some(long)),Some(long));
+        assert_eq!(read_retry_deadline(Some(long),Some(short)),Some(short));
+        assert_eq!(read_retry_deadline(Some(short),Some(long)),Some(short));
+        let now=short-Duration::from_millis(499);
+        assert_eq!(stale_read_delay(ELEMENT_NOT_AVAILABLE,
+            read_retry_deadline(Some(long),Some(short)).map(|d|d.saturating_duration_since(now))),None);
     }
     #[test]fn passive_result_boundaries_do_not_extend_existing_timeouts(){
         let ms=Duration::from_millis;
