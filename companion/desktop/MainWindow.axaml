@@ -29,7 +29,7 @@
      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8"><Ellipse Classes="statusDot" Width="8" Height="8" Fill="{Binding StateBrush}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding State}" FontWeight="SemiBold"/></Grid>
      <TextBlock Classes="caption" Text="{Binding ConnectionDetail}" TextWrapping="Wrap"/>
      <Border Height="1" Background="#2C3749"/>
-     <TextBlock Classes="caption" Text="v0.11.7 · Bridge v3"/>
+     <TextBlock Classes="caption" Text="v0.11.8 · Bridge v3"/>
      <TextBlock Classes="caption" Text="{Binding DisplayScaling}"/>
      <TextBlock Name="MotionStatus" Classes="caption" Text="Motion off" ToolTip.Tip="Uses Windows animation preference at startup."/>
     </StackPanel>

@@ -213,23 +213,27 @@ internal static class SmokeTests
                 explicitTiming.Arguments.Contains("--capture-composer")) return 52;
             settings.Write(s with { Composer = "Write to #fixture" });
             if (settings.Read().Composer != "Write to #fixture") return 53;
-            var (defaultLabel, defaultIndex) = TestChannels.Restore(null);
-            if (defaultIndex != 0 || defaultLabel != "Написать #⛄-snowball-bot") return 105;
-            foreach (var label in new[] { defaultLabel, "Написать #☃\uFE0F-snowball-bot", "Message #⛄-snowball-bot" })
+            var (defaultPrefix, defaultIndex) = TestChannels.Restore(null);
+            if (defaultIndex != 0 || defaultPrefix != "Написать #") return 105;
+            foreach (var prefix in new[] { defaultPrefix, "Message #", "Write to #" })
             {
                 for (int i = 0; i < 2; i++)
                 {
-                    var selected = TestChannels.Label(label, i);
+                    var selected = TestChannels.Label(prefix, i);
+                    if (selected != prefix + (i == 0 ? "⛄-snowball-bot" : "☃\uFE0F-snowball-bot-2")) return 106;
                     settings.Write(s with { Composer = selected });
                     var (restored, index) = TestChannels.Restore(settings.Read().Composer);
-                    if (restored != label || index != i) return 106;
+                    if (restored != prefix || index != i) return 107;
                     var channelRequest = SessionRequest.Create(1, "collect", "", "", "", "5", null, true, selected);
                     var position = Array.IndexOf(channelRequest.Arguments, "--test-composer");
-                    if (position < 0 || channelRequest.Arguments[position + 1] != selected) return 107;
+                    if (position < 0 || channelRequest.Arguments[position + 1] != selected) return 108;
                 }
             }
-            if (TestChannels.Restore("Message #other") != (defaultLabel, 0)) return 108;
-            try { SessionRequest.Create(1, "collect", "", "", "", "5", null, false, defaultLabel); return 109; }
+            if (TestChannels.Restore("Message #other") != (defaultPrefix, 0)) return 109;
+            // Migrate the incorrect second-channel emoji from 0.11.7.
+            var legacy = TestChannels.Restore("Написать #⛄-snowball-bot-2");
+            if (legacy != (defaultPrefix, 1) || TestChannels.Label(legacy.Prefix, legacy.Index) != "Написать #☃\uFE0F-snowball-bot-2") return 110;
+            try { SessionRequest.Create(1, "collect", "", "", "", "5", null, false, TestChannels.Label(defaultPrefix, 0)); return 111; }
             catch (InvalidDataException) { }
             if (SessionPreflight.SoleMatchingTemplate(new[] { template }, "") != template ||
                 SessionPreflight.SoleMatchingTemplate(new[] { template }, "Other") is not null ||

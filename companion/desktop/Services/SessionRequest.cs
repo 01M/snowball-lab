@@ -2,27 +2,33 @@ using System.Globalization;
 
 namespace Snowball.Desktop.Services;
 
-// Keep the exact previously working accessible prefix, including the snowman
-// variation selector, while restricting the UI choices to the two game channels.
+// The two channel names use different Unicode snowmen.
 internal static class TestChannels
 {
-    internal const string DefaultLabel = "Написать #⛄-snowball-bot";
-    internal static (string BaseLabel, int Index) Restore(string? saved)
+    internal const string DefaultPrefix = "Написать #";
+    internal const string First = "⛄-snowball-bot";
+    internal const string Second = "☃\uFE0F-snowball-bot-2";
+    internal static (string Prefix, int Index) Restore(string? saved)
     {
-        if (string.IsNullOrEmpty(saved)) return (DefaultLabel, 0);
-        var second = saved.EndsWith("-snowball-bot-2", StringComparison.Ordinal);
-        var label = second ? saved[..^2] : saved;
-        foreach (var prefix in new[] { "Написать #", "Message #", "Write to #" })
+        if (string.IsNullOrEmpty(saved)) return (DefaultPrefix, 0);
+        foreach (var prefix in new[] { DefaultPrefix, "Message #", "Write to #" })
+        {
+            if (!saved.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            var suffix = saved[prefix.Length..];
             foreach (var emoji in new[] { "⛄", "⛄\uFE0F", "☃", "☃\uFE0F" })
-                if (label == prefix + emoji + "-snowball-bot") return (label, second ? 1 : 0);
-        return (DefaultLabel, 0);
+            {
+                if (suffix == emoji + "-snowball-bot") return (prefix, 0);
+                if (suffix == emoji + "-snowball-bot-2") return (prefix, 1);
+            }
+        }
+        return (DefaultPrefix, 0);
     }
-    internal static string Label(string baseLabel, int index) => index switch
+    internal static string Label(string prefix, int index) => prefix + (index switch
     {
-        0 => baseLabel,
-        1 => baseLabel + "-2",
+        0 => First,
+        1 => Second,
         _ => throw new ArgumentOutOfRangeException(nameof(index))
-    };
+    });
 }
 
 // Only explicit authorized test modes are exposed. No arbitrary shell,

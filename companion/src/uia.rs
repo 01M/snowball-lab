@@ -1197,6 +1197,24 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
         }
     }
 }
+// Only tolerate optional emoji presentation selectors on these exact two
+// configured labels. Bind the real observed label and keep subsequent guards exact.
+fn known_snowball_label(label:&str)->Option<(&str,u8)>{
+    for prefix in ["Написать #","Message #","Write to #"]{
+        if let Some(suffix)=label.strip_prefix(prefix){
+            let channel=match suffix{
+                "⛄-snowball-bot"|"⛄\u{fe0f}-snowball-bot"|"⛄\u{fe0e}-snowball-bot"=>1,
+                "☃-snowball-bot-2"|"☃\u{fe0f}-snowball-bot-2"|"☃\u{fe0e}-snowball-bot-2"=>2,
+                _=>return None,
+            };
+            return Some((prefix,channel));
+        }
+    }
+    None
+}
+fn configured_label_matches(requested:&str,observed:&str)->bool{
+    requested==observed||known_snowball_label(requested).is_some_and(|expected|known_snowball_label(observed)==Some(expected))
+}
 fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>,cycle_steps:Option<crate::cycle::Limit>,auto_setup:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
     use crate::{plan,bridge_protocol::Kind};
     let unlimited=matches!(cycle_steps,Some(crate::cycle::Limit::Unlimited));
@@ -1274,7 +1292,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         thread::sleep(Duration::from_millis(250));
     };
     let bound_label=initial.composer_name.clone();
-    if bound_label.trim().is_empty()||requested_label.is_some_and(|s|s!=bound_label.as_str()){
+    if bound_label.trim().is_empty()||requested_label.is_some_and(|s|!configured_label_matches(s,&bound_label)){
         return Err("composer label missing or differs from configured channel".into());
     }
     // Readiness wait is limited to the already observed window and label.
@@ -2026,6 +2044,21 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
 mod optional_read_tests{
     use super::*;
     use windows::core::{Error,HRESULT};
+
+    #[test]
+    fn snowball_labels_match_presentation_variants_not_other_channels(){
+        for prefix in ["Написать #","Message #","Write to #"]{
+            let first=format!("{prefix}⛄-snowball-bot");
+            let second=format!("{prefix}☃\u{fe0f}-snowball-bot-2");
+            assert!(configured_label_matches(&first,&format!("{prefix}⛄\u{fe0f}-snowball-bot")));
+            assert!(configured_label_matches(&second,&format!("{prefix}☃-snowball-bot-2")));
+            assert!(!configured_label_matches(&first,&second));
+            assert!(!configured_label_matches(&second,&format!("{prefix}⛄-snowball-bot-2")));
+            assert!(!configured_label_matches(&second,&format!("{prefix}☃-snowball-bot-3")));
+        }
+        assert!(!configured_label_matches("Message #other","Message #other\u{fe0f}"));
+        assert!(configured_label_matches("Message #fixture","Message #fixture"));
+    }
 
     #[test]
     fn control_read_preserves_original_hresult(){

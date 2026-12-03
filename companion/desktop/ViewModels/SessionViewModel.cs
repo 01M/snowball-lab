@@ -18,7 +18,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private readonly SettingsStore settingsStore = SettingsStore.Default();
     private int modeIndex;
     private string own = "", target = "", actions = "collect,throw", steps = "8", gap = "5";
-    private string composerBase = TestChannels.DefaultLabel;
+    private string composerPrefix = TestChannels.DefaultPrefix;
     private int testChannelIndex;
     private ThrowTemplate? selectedTemplate;
     private string progress = "—", channel = "Not bound", batch = "—";
@@ -163,7 +163,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public bool IsCycle => IsBoundedCycle || IsUnlimited;
     public bool ShowFiniteProgress => !IsUnlimited;
     public bool IsPlan => ModeIndex == 1;
-    public string[] TestChannelNames { get; } = ["#⛄-snowball-bot", "#⛄-snowball-bot-2"];
+    public string[] TestChannelNames { get; } = ["#" + TestChannels.First, "#" + TestChannels.Second];
     public int TestChannelIndex
     {
         get => testChannelIndex;
@@ -175,7 +175,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             SaveSettings();
         }
     }
-    public string Composer => TestChannels.Label(composerBase, TestChannelIndex);
+    public string Composer => TestChannels.Label(composerPrefix, TestChannelIndex);
     public string StartLabel => IsTest ? "Start authorized test" : "Start session";
     public string Own { get => own; set { if (running || own == (value ?? "")) return; Set(ref own, value ?? ""); } }
     public string Target { get => target; set { if (running || target == (value ?? "")) return; Set(ref target, value ?? ""); } }
@@ -244,7 +244,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             var s = settingsStore.Read();
             var loaded = SettingsStore.Validate(s);
             ModeIndex = s.Mode; Own = s.Own; Target = s.Target;
-            (composerBase, testChannelIndex) = TestChannels.Restore(s.Composer);
+            (composerPrefix, testChannelIndex) = TestChannels.Restore(s.Composer);
             Changed(nameof(TestChannelIndex)); Changed(nameof(Composer));
             Actions = s.Actions; Steps = s.Steps; Gap = s.Gap;
             foreach (var t in loaded) Templates.Add(t);
