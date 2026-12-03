@@ -624,6 +624,8 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
     let mut cleared=false;
     let mut result=None;
     let mut late_reported=false;
+    let mut passive_read=crate::cycle::IdleReadGate::default();
+    let mut pending=None;
     loop{
         if crate::cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
         if unsafe{GetForegroundWindow()}!=hwnd{
@@ -637,7 +639,18 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
                 return Ok((None,None));
             }
             cleared=true;
+            passive_read.reset();
             continue;
+        }
+        if automatic&&cleared&&input_accepted_at.is_some(){
+            if pending.is_none(){pending=bridge.poll()?;}
+            let elapsed=input_accepted_at.expect("checked acceptance").elapsed();
+            let boundary=pending.is_some()||result.is_some()||
+                crate::cycle::result_boundary_due(elapsed,Duration::from_secs(30),late_reported,false);
+            if !passive_read.due(Instant::now(),boundary){
+                thread::sleep(Duration::from_millis(250));
+                continue;
+            }
         }
         let root=unsafe{automation.ElementFromHandle(hwnd)?};
         let s=snapshot(automation,&root,true)?.ok_or("template snapshot unavailable")?;
@@ -652,13 +665,15 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
                 return Ok((None,None));
             }
             cleared=true;
+            passive_read.reset();
             continue;
         }
         if s.composer_name!=label{return Err("template composer label changed".into());}
         if s.read_only{return Err("template composer read-only".into());}
         if s.document.as_ref()!=Some(&s.value){return Err("template composer text inconsistent".into());}
         if !s.focused{return Err("template composer focus lost".into());}
-        if let Some((frame,received))=bridge.poll()?{
+        let event=match pending.take(){Some(event)=>Some(event),None=>bridge.poll()?};
+        if let Some((frame,received))=event{
             let Some((_,verified_at))=verified.as_ref()else{return Err("response before draft verification".into());};
             if received<*verified_at||result.is_some()||automatic&&submitted_at.is_none_or(|t|received<t){return Err("unexpected template response".into());}
             crate::plan::verify(baseline,frame,Command::Throw).map_err(|e|format!("template throw rejected: {e}"))?;
@@ -669,6 +684,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
         // applying the response timeout; no new input is involved.
         if verified.is_some()&&input_accepted_at.is_some()&&s.value.is_empty()&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){
             cleared=true;
+            passive_read.verified(Instant::now());
             if let Some(frame)=result{
                 if late_reported{println!("Late Tracker result verified; original action settled.");}
                 return Ok((Some(frame),input_accepted_at));
@@ -757,6 +773,7 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
     let mut phase_start=Instant::now();
     let mut submitted_at=None;
     let mut observed=None;
+    let mut passive_read=crate::cycle::IdleReadGate::default();
     loop{
         if Instant::now()>=deadline||phase_start.elapsed()>Duration::from_secs(8){
             return Err(format!("setup query {} timeout in {:?}; no retry",command.text(),p.phase).into());
@@ -768,6 +785,10 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
             crate::plan::verify_setup(before,frame,command)?;
             observed=Some(frame);
         }
+        if p.phase==Phase::Finished&&!passive_read.due(Instant::now(),observed.is_some()){
+            thread::sleep(Duration::from_millis(500));
+            continue;
+        }
         let root=unsafe{automation.ElementFromHandle(hwnd)?};
         let s=snapshot(automation,&root,true)?.ok_or("setup query snapshot unavailable")?;
         if unsafe{GetForegroundWindow()}!=hwnd{return Err("setup query foreground changed".into());}
@@ -777,6 +798,7 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
         if p.phase==Phase::Finished{
             if !s.focused&&s.value.is_empty()&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){return Err("setup query composer focus lost".into());}
             if setup_readiness(&s,label)!=SetupReadiness::Ready{return Err("setup query composer no longer ready".into());}
+            passive_read.verified(Instant::now());
             if let Some(frame)=observed{return Ok(frame);}
         }else{
             // Any argument-shaped shop draft is rejected; never select an upgrade.
@@ -808,16 +830,25 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
     let mut baseline=before;
     let mut original:Option<Frame>=None;
     let mut probes=0u32;
+    // Retain a dequeued frame across a focus pause until readiness is checked.
+    let mut pending=None;
     println!("Recovery started: original result unverified; gameplay input paused.");
     'recover: loop{
         let delay=cycle::recovery_backoff(probes);
         println!("Recovery waiting: {}s before a read-only stats probe.",delay.as_secs());
         let next=Instant::now()+delay;
+        let mut passive_read=cycle::IdleReadGate::default();
         loop{
             if cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
             if unsafe{GetForegroundWindow()}!=hwnd{
                 wait_for_focus(automation,hwnd,identity,label,bridge,deadline,None)?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
+                passive_read.reset();
+                continue;
+            }
+            if pending.is_none(){pending=bridge.poll()?;}
+            if !passive_read.due(Instant::now(),pending.is_some()||Instant::now()>=next){
+                thread::sleep(Duration::from_millis(500));
                 continue;
             }
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
@@ -825,10 +856,13 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
             if unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label{
                 wait_for_focus(automation,hwnd,identity,label,bridge,deadline,None)?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
+                passive_read.reset();
                 continue;
             }
             if setup_readiness(&s,label)!=SetupReadiness::Ready{return Err("recovery composer changed; no further input".into());}
-            if let Some((frame,_))=bridge.poll()?{
+            passive_read.verified(Instant::now());
+            let event=match pending.take(){Some(event)=>Some(event),None=>bridge.poll()?};
+            if let Some((frame,_))=event{
                 if plan::fresh_stats(frame)&&probes>0{
                     plan::verify_recovery_stats(baseline,frame,if original.is_some(){None}else{Some(command)})?;
                     return Ok((frame,original));
@@ -845,6 +879,7 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
         let mut phase_start=Instant::now();
         let mut sent=false;
         let mut stats:Option<Frame>=None;
+        passive_read.reset();
         println!("Recovery probe: /stats (read-only).");
         loop{
             if cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
@@ -855,7 +890,16 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                 if !sent{continue 'recover;}
                 p.phase=Phase::Finished;
                 phase_start=Instant::now();
+                passive_read.reset();
                 continue;
+            }
+            if p.phase==Phase::Finished{
+                if pending.is_none(){pending=bridge.poll()?;}
+                let boundary=pending.is_some()||stats.is_some()||phase_start.elapsed()>=Duration::from_secs(30);
+                if !passive_read.due(Instant::now(),boundary){
+                    thread::sleep(Duration::from_millis(500));
+                    continue;
+                }
             }
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
             let s=snapshot(automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
@@ -866,10 +910,12 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                 if !sent{continue 'recover;}
                 p.phase=Phase::Finished;
                 phase_start=Instant::now();
+                passive_read.reset();
                 continue;
             }
             if s.read_only||s.document.as_ref()!=Some(&s.value){return Err("recovery composer changed; no further input".into());}
-            if let Some((frame,_))=bridge.poll()?{
+            let event=match pending.take(){Some(event)=>Some(event),None=>bridge.poll()?};
+            if let Some((frame,_))=event{
                 if stats.is_some(){return Err("multiple recovery observations; no further input".into());}
                 if plan::fresh_stats(frame)&&(sent||probes>0){
                     plan::verify_recovery_stats(baseline,frame,if original.is_some(){None}else{Some(command)})?;
@@ -884,6 +930,7 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
             }
             if p.phase==Phase::Finished||p.phase==Phase::Initial&&stats.is_some(){
                 if setup_readiness(&s,label)!=SetupReadiness::Ready{return Err("recovery composer changed; no further input".into());}
+                passive_read.verified(Instant::now());
                 if let Some(frame)=stats{return Ok((frame,original));}
                 if phase_start.elapsed()>=Duration::from_secs(30){
                     probes=probes.saturating_add(1);
@@ -1106,6 +1153,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         let mut chosen_target:Option<String>=None;
         let mut no_target_reported=false;
         let mut late_reported=false;
+        let mut passive_read=crate::cycle::IdleReadGate::default();
         loop{
             if crate::cycle::expired(deadline,Instant::now()){
                 return Err("test session time limit; no retry".into());
@@ -1121,6 +1169,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 }
                 p.phase=Phase::Finished;
                 phase_start=Instant::now();
+                passive_read.reset();
                 continue;
             }
             if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed".into());}
@@ -1130,6 +1179,15 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 plan::verify(baseline,f,command).map_err(|e|format!("plan stopped: {e}; no retry"))?;
                 println!("Observed response latency: {} ms",received_at.saturating_duration_since(t).as_millis());
                 observed=Some(f);
+            }
+            if p.phase==Phase::Finished{
+                let timeout_due=if let Some(accepted)=input_accepted_at.filter(|_|scheduler.is_some()){
+                    crate::cycle::result_boundary_due(accepted.elapsed(),Duration::from_secs(8),late_reported,unlimited)
+                }else{phase_start.elapsed()>Duration::from_secs(8)};
+                if !passive_read.due(Instant::now(),observed.is_some()||timeout_due){
+                    thread::sleep(Duration::from_millis(500));
+                    continue;
+                }
             }
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
             let s=snapshot(&automation,&root,true)?.ok_or("plan stopped: UI snapshot unavailable")?;
@@ -1144,6 +1202,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 }
                 p.phase=Phase::Finished;
                 phase_start=Instant::now();
+                passive_read.reset();
                 continue;
             }
             if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during read".into());}
@@ -1169,6 +1228,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             if p.phase==Phase::Finished{
                 if !s.value.is_empty()||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){return Err("plan stopped: composer changed while awaiting result".into());}
                 if !s.focused{return Err("plan stopped: composer focus lost while awaiting result".into());}
+                passive_read.verified(Instant::now());
                 if let Some(f)=observed{
                     if late_reported{println!("Late Tracker result verified; original action settled.");}
                     baseline=f;break;

@@ -22,6 +22,13 @@ pub fn result_wait(elapsed:Duration,normal:Duration)->ResultWait{
     else if elapsed>=normal{ResultWait::Late}
     else{ResultWait::Normal}
 }
+// Force a new observation at the existing wait transitions; do not extend
+// timeouts by throttling. The 30s recovery boundary is for the regular
+// unlimited result path; template recovery already uses a 30s normal wait.
+pub fn result_boundary_due(elapsed:Duration,normal:Duration,late_reported:bool,recovery_at_30:bool)->bool{
+    elapsed>=LATE_RESULT_LIMIT||(!late_reported&&elapsed>=normal)||
+        (recovery_at_30&&elapsed>=Duration::from_secs(30))
+}
 // Provenance comes from a successful paste or a completed input transition,
 // never a prefix match against arbitrary user text.
 pub enum InterruptedDraft<'a>{Exact(&'a str),Command{command:Command,accepted_tab:bool}}
@@ -52,7 +59,7 @@ impl ResumeGate{
         resume
     }
 }
-// Throttle UIA only during passive cooldown observation. Native window and
+// Throttle UIA only during passive observation. Native window and
 // bridge checks remain outside this gate. A boundary always needs a fresh read.
 const IDLE_UIA_INTERVAL:Duration=Duration::from_secs(1);
 #[derive(Default)]
@@ -180,6 +187,22 @@ mod tests{
             assert_eq!(result_wait(LATE_RESULT_LIMIT-Duration::from_millis(1),normal),ResultWait::Late);
             assert_eq!(result_wait(LATE_RESULT_LIMIT,normal),ResultWait::Expired);
         }
+    }
+    #[test]fn passive_result_boundaries_do_not_extend_existing_timeouts(){
+        let ms=Duration::from_millis;
+        let normal=Duration::from_secs(8);
+        assert!(!result_boundary_due(ms(7999),normal,false,true));
+        assert!(result_boundary_due(ms(8000),normal,false,true));
+        assert!(!result_boundary_due(ms(8001),normal,true,true));
+        assert!(!result_boundary_due(ms(29999),normal,true,true));
+        assert!(result_boundary_due(ms(30000),normal,true,true));
+        assert!(!result_boundary_due(ms(30000),normal,true,false));
+        let template=Duration::from_secs(30);
+        assert!(!result_boundary_due(ms(29999),template,false,false));
+        assert!(result_boundary_due(ms(30000),template,false,false));
+        assert!(!result_boundary_due(ms(30001),template,true,false));
+        assert!(result_boundary_due(LATE_RESULT_LIMIT,template,true,false));
+        assert!(result_boundary_due(LATE_RESULT_LIMIT,normal,true,true));
     }
     #[test]fn unlimited_has_no_fixed_step_or_time_budget(){
         let t=Instant::now();

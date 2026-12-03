@@ -600,3 +600,19 @@ Persistent composer-only changes may be detected later during passive
 waiting, and transient changes between samples may not be observed.
 This is a reduction in provider traffic, not a proof of crash resolution.
 The pure gate regression covers initial, periodic, boundary and reset reads.
+
+### UIA stability overhaul — stage 3b: passive result observation
+
+After draft clearance is verified, the template, ordinary plan, setup and
+recovery result waits share the one-second passive UIA gate. Existing native
+foreground checks, bridge polls, active preparation and draft-clearance
+polling intervals are retained. A received frame or relevant timeout
+boundary bypasses the gate and requires a fresh snapshot before the
+existing outcome checks. Focus resume resets the gate. Recovery backoff
+also uses the gate, keeping any dequeued frame across a focus pause rather
+than discarding it. No change to result verification, retry rules, deadlines,
+input requests or cooldown settings. No new UIA calls are introduced.
+Persistent composer-only changes may be detected later; transient changes
+between observations can be missed. The existing provider calls still
+cannot be forcibly interrupted by a deadline. Unit tests cover the existing
+8s, 30s and 120s result boundaries. No claim of live crash resolution.
