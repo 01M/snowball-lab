@@ -4,7 +4,7 @@ The original Snowball Lab source and documentation, to the extent the project co
 
 ## Sunbird SDK
 
-Snowball Lab's Rust/WASM plugin uses the Sunbird SDK and its macros and generated interfaces from [sunbird-tools/sunbird](https://github.com/sunbird-tools/sunbird). The build script for releases v2.1.0 and v2.1.1 pins upstream revision [3c0869fec4353e1dd46355c78f9b515c9eb0ffda](https://github.com/sunbird-tools/sunbird/tree/3c0869fec4353e1dd46355c78f9b515c9eb0ffda). The upstream workspace declares EUPL-1.2.
+Snowball Lab's Rust/WASM plugin uses the Sunbird SDK and its macros and generated interfaces from [sunbird-tools/sunbird](https://github.com/sunbird-tools/sunbird). The build script for releases v2.1.0, v2.1.1 and v2.1.2 pins upstream revision [3c0869fec4353e1dd46355c78f9b515c9eb0ffda](https://github.com/sunbird-tools/sunbird/tree/3c0869fec4353e1dd46355c78f9b515c9eb0ffda). The upstream workspace declares EUPL-1.2.
 
 - [Upstream source and copyright/license notices](https://github.com/sunbird-tools/sunbird/tree/3c0869fec4353e1dd46355c78f9b515c9eb0ffda)
 - [Upstream license at the pinned revision](https://github.com/sunbird-tools/sunbird/blob/3c0869fec4353e1dd46355c78f9b515c9eb0ffda/LICENSE)
@@ -30,3 +30,7 @@ For future binaries, repeat the version-specific dependency review and collectio
 The v2.1.1 draft build reproduced the previous candidate WASM byte-for-byte. The [build-derived manifest](wasm/licenses/v2.1.1.json) records the exact guest compilation package versions, SDK/Rust revisions and WASM hash. Use [the collector](wasm/tools/collect_notices.py) to retrieve the original published crate notices and source archives, pinned Rust standard-library copyright information, and tagged project/SDK licenses into a companion ZIP. It does not rebuild or publish. See the [build guide](wasm/README.md) for the command. The inventory intentionally includes guest build-time dependencies and is not an exhaustive linked-symbol analysis or certification of legal compliance.
 
 The published [v2.1.1 release](https://github.com/01M/snowball-lab/releases/tag/v2.1.1) includes [THIRD_PARTY_LICENSES.zip](https://github.com/01M/snowball-lab/releases/download/v2.1.1/THIRD_PARTY_LICENSES.zip), containing version-specific notices and registry source archives. SHA-256: `3f503387365b8f5b67c5846a0ef7a95b4d59320804eea9ce10648c4048da4157`. The matching tagged source and SDK revision remain accessible. This package does not certify the legal status of the combined binary.
+
+## 2.1.2 release evidence
+
+The tag-build guest registry package inventory matches v2.1.1 (44 package/version pairs). The [v2.1.2 manifest](wasm/licenses/v2.1.2.json) identifies the actual published WASM digest, SDK and Rust revisions. The user successfully ran the collector and uploaded [THIRD_PARTY_LICENSES.zip](https://github.com/01M/snowball-lab/releases/download/v2.1.2/THIRD_PARTY_LICENSES.zip), 4701082 bytes, SHA-256 `ebd96642f218332e9a22c259f78c4cc4271d1b28ad3e5552d8f2cf9392128e4c`, confirmed via published asset metadata. Contents were not independently inspected here; this is not legal certification.

@@ -4,9 +4,9 @@ The recommended installation is the ready-made [stable WASM release](https://git
 
 ## Source status
 
-**main: 2.1.1** — five normal command refusals now handled without invalidating consistent state. Push and tag CI passed (173/173); WASM digests matched. Stable v2.1.1 is published and automatic distribution succeeded. Repeat host smoke test omitted by user decision for this patch.
+**main: 2.1.2 stable** — automatic observation of both snowball channels with shared history. Push and tag CI passed 176/176; user confirms the CI candidate works in Phoenix and public leaderboards are shared. Published WASM digest differs from the same-size CI candidate; user elected to skip repeat live testing. Release notice bundle published and automatic distribution succeeded.
 
-The 2.1 update adds expanded local history, cumulative journal analytics, three leaderboard categories, retained history filters, JSON/CSV export, offline upgrade comparison/simulation, English/Russian UI, optional Composer quick actions and shortcut, and redacted diagnostics. See [2.1.0 release notes](https://github.com/01M/snowball-lab/releases/tag/v2.1.0), [2.1.1 release notes](RELEASE_NOTES.md) and [architecture](../ARCHITECTURE.md). Detailed development history is preserved in [CHANGELOG.md](../CHANGELOG.md).
+The 2.1 update adds expanded local history, cumulative journal analytics, three leaderboard categories, retained history filters, JSON/CSV export, offline upgrade comparison/simulation, English/Russian UI, optional Composer quick actions and shortcut, and redacted diagnostics. See [2.1.0 release notes](https://github.com/01M/snowball-lab/releases/tag/v2.1.0), [2.1.1 release notes](https://github.com/01M/snowball-lab/releases/tag/v2.1.1), [2.1.2 release notes](RELEASE_NOTES.md) and [architecture](../ARCHITECTURE.md). Detailed development history is preserved in [CHANGELOG.md](../CHANGELOG.md).
 
 Dev.47 passed 166 native tests, pinned SDK packaging and the full synthetic native benchmark. In-place history continuity, normal restart, sampled filters, rank history and Russian Overview were verified in Phoenix. Dev.48 ran on updated Sunbird 2026.12.02.1126-eee357b with zero reported UI errors and working Text charts. Dev.49 splits chart modes; final 2.1.0 changes version strings, documentation and fixes a chart callback compilation error. 166 native tests passed on 7c176e9, and clean WASM packaging passed on 006424a (native inputs unchanged). User confirms final component works; supplied binary matches the recorded SHA-256. See the release checklist for remaining unverified cases.
 
@@ -38,18 +38,18 @@ cd snowball-lab
 For an existing checkout, use `git pull --ff-only`.
 
 ```powershell
-$test = Join-Path $env:TEMP "snowball-2.1.1-tests.exe"
+$test = Join-Path $env:TEMP "snowball-2.1.2-tests.exe"
 rustc --edition=2024 --test .\wasm\src\tests.rs -o $test
 if ($LASTEXITCODE -ne 0) { throw "Test compilation failed" }
 & $test
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
-pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\v2.1.1
+pwsh -File .\wasm\build.ps1 -OutputDir .\wasm\out\v2.1.2
 if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
-explorer .\wasm\out\v2.1.1
+explorer .\wasm\out\v2.1.2
 ```
 
-The 2.1.1 release passed 173 native tests (166 prior + seven new) and final WASM packaging in both push and tag CI. Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary and pre-upgrade storage backup; do not silently downgrade after v4 writes. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The pinned script passed a clean dev.47 build with all 12 source files plus Cargo.toml verified. Build the final source afresh.
+The 2.1.2 release passed 176 native tests in both push and tag CI (three new tests over 2.1.1). Install the output `snowball-lab.wasm` via Sunbird's local installer. The stable identity is still `snowball-lab`; update without deleting storage. Keep the stable binary and pre-upgrade storage backup; do not silently downgrade after v4 writes. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout. The script discovers the complete src tree recursively, verifies copied source hashes and refuses changed or unexpected existing sources or output files. A fresh SDK checkout is recommended. The pinned script passed a clean dev.47 build with all 12 source files plus Cargo.toml verified. Build the final source afresh.
 
 To build a previous release rather than the current source, check out its tag (`v2.1.0` or `v2.0.0`) in a separate checkout and follow its build instructions.
 
@@ -120,7 +120,7 @@ For a new draft, review the ZIP and its dependency index; then upload as `THIRD_
 
 ## Experimental branch: Companion diagnostics
 The stable release notes above describe main, not this experimental
-checkout. This branch builds 2.1.1-dev.5.auto.11 with explicit opt-in
+checkout. This branch builds 2.1.2-dev.1.auto.1 with explicit opt-in
 local diagnostic stream (Bridge v3). The stable release URL is unchanged.
 Use the paired Companion; start/stop in Diagnostics > Status. No new
 permissions or remote Discord transport changes are introduced by this

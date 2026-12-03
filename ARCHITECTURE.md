@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The current stable release is [v2.1.1](https://github.com/01M/snowball-lab/releases/tag/v2.1.1). The canonical implementation is under [wasm](wasm). Push and release CI passed 173 native tests and produced matching WASM digests. Sampled Phoenix validation was performed for 2.1.0; repeat live smoke checks for 2.1.1 were omitted by user decision. The [release evidence ledger](wasm/RELEASE_CHECKLIST.md) records exact limitations. Historical JavaScript, experiments and benchmarks are separate references, not current WASM build inputs. The observer uses only the gateway grant and sends no game requests. Refresh redraws local observations.
+The current stable release is [v2.1.2](https://github.com/01M/snowball-lab/releases/tag/v2.1.2). The canonical implementation is under [wasm](wasm). Push and release CI passed 176 native tests. The push candidate worked in Phoenix; the same-size release WASM has a different digest and repeat live testing was omitted by user decision. The [release evidence ledger](wasm/RELEASE_CHECKLIST.md) records exact limitations. Historical JavaScript, experiments and benchmarks are separate references, not current WASM build inputs. The observer uses only the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -16,6 +16,10 @@ Incoming gateway events
   |     +-- validated shop quote --> catalog / offline model
   +-- native UI reads local snapshots on explicit redraw
 ```
+
+## 2.1.2: two game channels
+
+The 2.1.1 release observed the original channel only. The 2.1.2 release uses one exact allowlist in core.rs for both channel-scoped create/update registrations and the guest routing gate. Same-tag registrations are independent in the pinned Sunbird host: each has its own subscription ID and exact channel filter. All four handles are retained only after successful initialization. Incoming responses still pass the existing bot, caller, completeness, ordering and dedup checks; no active-chat state is consulted. Personal history and storage keys are unchanged. The user confirmed shared personal stats; the user subsequently explicitly confirmed equal public leaderboards and working candidate behavior in Phoenix. The release and stable distribution are complete. Late events remain subject to conservative stale recovery.
 
 ## Current Rust modules
 
