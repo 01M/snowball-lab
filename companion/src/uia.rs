@@ -190,6 +190,16 @@ fn idle_sample(observation:std::result::Result<Option<Snapshot>,Box<dyn std::err
     focus_aware_sample(observation,unlimited,"cycle snapshot unavailable")
 }
 
+// Classify only transient read failures; structural ambiguity is not transient.
+fn reacquire_reason<T>(read:&Result<ReadObservation<T>>)->Option<&'static str>{
+    match read{
+        Ok(ReadObservation::Unavailable(ReadAbsence::MissingComposer))=>Some("composer temporarily unavailable"),
+        Ok(ReadObservation::Unavailable(ReadAbsence::DraftChanged))=>Some("draft changed during read"),
+        Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>Some("HRESULT=0x80040201"),
+        _=>None,
+    }
+}
+
 // Retry only a read-only observation, never a control request. During
 // preparation the caller retains its phase and all input history. After
 // submission, use only once local acceptance and clearance are observed.
@@ -198,21 +208,26 @@ fn snapshot_with_reacquisition(automation:&IUIAutomation,hwnd:windows::Win32::Fo
     let check_window=||check_snapshot_window(window_identity(hwnd)==Some(identity),WindowState::read(hwnd)==WindowState::Foreground);
     check_window()?;
     let read=||unsafe{automation.ElementFromHandle(hwnd)}.and_then(|root|snapshot(automation,&root,true));
-    let failure=match read(){
-        Ok(s)=>{check_window()?;return strict_snapshot(s);}
-        Err(e)=>e,
+    let first=read();
+    let Some(reason)=reacquire_reason(&first)else{
+        let observation=first?;
+        check_window()?;
+        return strict_snapshot(observation);
     };
-    if failure.code().0 as u32!=crate::cycle::ELEMENT_NOT_AVAILABLE{return Err(failure.into());}
     check_window()?;
-    let now=Instant::now();
-    let remaining=deadline.map(|d|d.saturating_duration_since(now));
-    let Some(delay)=crate::cycle::stale_read_delay(failure.code().0 as u32,remaining)else{return Err(failure.into());};
-    println!("UIA snapshot read interrupted: HRESULT=0x80040201; reacquiring once after {} ms; no input.",delay.as_millis());
+    let remaining=deadline.map(|d|d.saturating_duration_since(Instant::now()));
+    // Share the existing one-reacquisition time budget for all three cases.
+    let Some(delay)=crate::cycle::stale_read_delay(crate::cycle::ELEMENT_NOT_AVAILABLE,remaining)else{
+        return strict_snapshot(first?);
+    };
+    println!("UIA snapshot read interrupted: {reason}; reacquiring once after {} ms; no input.",delay.as_millis());
     thread::sleep(delay);
     check_window()?;
-    if crate::cycle::expired(deadline,Instant::now()){return Err(failure.into());}
+    if crate::cycle::expired(deadline,Instant::now()){
+        return Err("UIA snapshot retry exceeded deadline; no further input".into());
+    }
     // read() obtains a new root, array and element references.
-    // A second provider error is fatal, not converted to a focus pause.
+    // The second observation keeps its original strict outcome; no further retry.
     let fresh=read()?;
     check_window()?;
     if crate::cycle::expired(deadline,Instant::now()){
@@ -2017,6 +2032,24 @@ mod optional_read_tests{
         assert!(idle_sample(Err(Error::from_hresult(HRESULT(0x80040204u32 as i32)).into()),true).is_err());
         assert!(idle_sample(strict_snapshot(ReadObservation::Unavailable(ReadAbsence::AmbiguousComposer)),true).is_err());
         assert!(idle_sample(Err(check_snapshot_window(false,true).unwrap_err()),true).is_err());
+    }
+
+    #[test]
+    fn reacquisition_is_limited_to_transient_reads(){
+        for reason in [ReadAbsence::MissingComposer,ReadAbsence::DraftChanged]{
+            let read:Result<ReadObservation<()>>=Ok(ReadObservation::Unavailable(reason));
+            assert!(reacquire_reason(&read).is_some());
+        }
+        for reason in [ReadAbsence::AmbiguousComposer,ReadAbsence::ComposerIdentityChanged,ReadAbsence::ListItemTypeChanged]{
+            let read:Result<ReadObservation<()>>=Ok(ReadObservation::Unavailable(reason));
+            assert!(reacquire_reason(&read).is_none());
+        }
+        let good:Result<ReadObservation<()>>=Ok(ReadObservation::Observed(()));
+        assert!(reacquire_reason(&good).is_none());
+        for code in [0x80040201u32,0x80040204,0x80010108,0x80004005]{
+            let read:Result<ReadObservation<()>>=Err(Error::from_hresult(HRESULT(code as i32)));
+            assert_eq!(reacquire_reason(&read).is_some(),code==crate::cycle::ELEMENT_NOT_AVAILABLE);
+        }
     }
 
     #[test]
