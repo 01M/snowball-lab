@@ -824,3 +824,15 @@ sequence gaps, sticky acknowledgement faults and distinction between
 stats-only resynchronization and a verified action. No production
 worker or input path is added. These are component-contract tests,
 not execution of the actual Windows UIA loop, Phoenix or Sunbird.
+
+### Phoenix 2229 comparison — pre-submit guard diagnostics
+
+A live comparison on build 2229 completed 56 verified observations and
+stopped on HRESULT 0x80040201 before the next Enter was logged. Two
+previous snapshot reacquisitions succeeded. This does not identify the
+exact failed COM call. The final control guard is separate from the
+read-only snapshot reacquisition path. Annotate failures in composer
+lookup, shared control guards and final submission reads with the stage
+and original numeric HRESULT. Preserve the existing error, refusal and
+one-shot semantics; no retry or extra provider call is introduced.
+The diagnostic labels contain no draft content or participant names.

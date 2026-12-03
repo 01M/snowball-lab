@@ -274,14 +274,23 @@ fn report(s: &Snapshot, show_draft: bool, elapsed: Duration) {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Probe { Focus, Type(Command), Select(Command), Accept(Command), Submit(Command) }
 
+// Preserve the original HRESULT and refusal path; log only failed reads.
+// No extra provider calls, retries, or draft/participant contents.
+fn control_read<T>(stage:&str,result:Result<T>)->Result<T>{
+    result.map_err(|error|{
+        eprintln!("UIA control guard read failed: {stage}; HRESULT=0x{:08X}",error.code().0 as u32);
+        error
+    })
+}
+
 fn guarded_composer(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
     expected_name: &str) -> Result<Option<IUIAutomationElement>> {
     unsafe {
         if GetForegroundWindow() != hwnd { return Ok(None); }
-        let root = automation.ElementFromHandle(hwnd)?;
-        let Some(item) = find_composer(automation,&root)?.into_option() else {return Ok(None);};
-        if item.CurrentName()?.to_string() != expected_name
-            || !item.CurrentIsEnabled()?.as_bool() || GetForegroundWindow() != hwnd {
+        let root = control_read("composer.ElementFromHandle",automation.ElementFromHandle(hwnd))?;
+        let Some(item) = control_read("composer.find_composer",find_composer(automation,&root))?.into_option() else {return Ok(None);};
+        if control_read("composer.CurrentName",item.CurrentName())?.to_string() != expected_name
+            || !control_read("composer.CurrentIsEnabled",item.CurrentIsEnabled())?.as_bool() || GetForegroundWindow() != hwnd {
             return Ok(None);
         }
         Ok(Some(item))
@@ -306,14 +315,14 @@ fn send_paired_input(events:&[INPUT])->u32{
 fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
     expected_name: &str, probe: Probe, expected_draft: &str) -> Result<bool> {
     unsafe {
-        let Some(item) = guarded_composer(automation, hwnd, expected_name)? else {
+        let Some(item) = control_read("control.composer_guard",guarded_composer(automation, hwnd, expected_name))? else {
             println!("skipped: composer/window guard"); return Ok(false);
         };
-        let value = item.GetCurrentPattern(UIA_ValuePatternId)?.cast::<IUIAutomationValuePattern>()?;
-        let document = item.GetCurrentPattern(UIA_TextPatternId)?.cast::<IUIAutomationTextPattern>()?;
-        if value.CurrentIsReadOnly()?.as_bool()
-            || value.CurrentValue()?.to_string() != expected_draft
-            || document.DocumentRange()?.GetText(-1)?.to_string() != expected_draft {
+        let value = control_read("control.ValuePattern",item.GetCurrentPattern(UIA_ValuePatternId).and_then(|p|p.cast::<IUIAutomationValuePattern>()))?;
+        let document = control_read("control.TextPattern",item.GetCurrentPattern(UIA_TextPatternId).and_then(|p|p.cast::<IUIAutomationTextPattern>()))?;
+        if control_read("control.CurrentIsReadOnly",value.CurrentIsReadOnly())?.as_bool()
+            || control_read("control.CurrentValue",value.CurrentValue())?.to_string() != expected_draft
+            || control_read("control.DocumentRange.GetText",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string() != expected_draft {
             println!("skipped: draft changed or inconsistent"); return Ok(false);
         }
         match probe {
@@ -360,10 +369,10 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                     Command::Throw => expected_draft.strip_prefix("/throw target:@")
                         .is_some_and(|t| !t.trim().is_empty() && !t.contains(['\r', '\n'])),
                 };
-                if !shape_ok || !item.CurrentHasKeyboardFocus()?.as_bool() { return Ok(false); }
+                if !shape_ok || !control_read("submit.CurrentHasKeyboardFocus",item.CurrentHasKeyboardFocus())?.as_bool() { return Ok(false); }
                 // Independent re-read immediately before the final key event.
-                let root = automation.ElementFromHandle(hwnd)?;
-                let Some(fresh) = snapshot(automation, &root, true)?.into_option() else { return Ok(false); };
+                let root = control_read("submit.ElementFromHandle",automation.ElementFromHandle(hwnd))?;
+                let Some(fresh) = control_read("submit.independent_snapshot",snapshot(automation, &root, true))?.into_option() else { return Ok(false); };
                 if fresh.composer_name != expected_name || fresh.value != expected_draft
                     || fresh.document.as_ref() != Some(&fresh.value) || fresh.read_only
                     || !fresh.focused || !fresh.suggestions.is_empty() || !fresh.argument_lists.is_empty() {
@@ -372,9 +381,9 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                 for modifier in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB, VK_RETURN] {
                     if GetAsyncKeyState(i32::from(modifier.0)) < 0 { return Ok(false); }
                 }
-                if value.CurrentValue()?.to_string() != expected_draft
-                    || document.DocumentRange()?.GetText(-1)?.to_string() != expected_draft
-                    || !item.CurrentHasKeyboardFocus()?.as_bool()
+                if control_read("submit.final.CurrentValue",value.CurrentValue())?.to_string() != expected_draft
+                    || control_read("submit.final.DocumentRange.GetText",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string() != expected_draft
+                    || !control_read("submit.CurrentHasKeyboardFocus",item.CurrentHasKeyboardFocus())?.as_bool()
                     || GetForegroundWindow() != hwnd { return Ok(false); }
                 let events = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
                     r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
@@ -1896,6 +1905,15 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
 mod optional_read_tests{
     use super::*;
     use windows::core::{Error,HRESULT};
+
+    #[test]
+    fn control_read_preserves_original_hresult(){
+        use windows::core::{Error,HRESULT};
+        let stale=0x80040201u32 as i32;
+        let result=control_read::<()>("fixture",Err(Error::from_hresult(HRESULT(stale))));
+        assert_eq!(result.unwrap_err().code().0,stale);
+        assert_eq!(control_read("fixture",Ok(42)).unwrap(),42);
+    }
 
     #[test]
     fn incomplete_snapshot_never_becomes_a_focus_pause(){
