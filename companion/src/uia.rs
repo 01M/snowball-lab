@@ -480,7 +480,7 @@ fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
 }
 fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
     bridge:&PlanBridge,baseline:crate::bridge_protocol::Frame,template:&crate::template::Template,
-    own:&str,target:&str,deadline:Option<Instant>,automatic:bool)->std::result::Result<crate::bridge_protocol::Frame,Box<dyn std::error::Error>>{
+    own:&str,target:&str,deadline:Option<Instant>,automatic:bool)->std::result::Result<(crate::bridge_protocol::Frame,Option<Instant>),Box<dyn std::error::Error>>{
     if bridge.poll()?.is_some(){return Err("Tracker changed before paste".into());}
     let clipboard_sequence=crate::clipboard::sequence();
     if !paste_template(automation,hwnd,label,template)?{return Err("template paste refused; no submission".into());}
@@ -489,6 +489,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
     let mut previous_readiness=None;
     let mut verified=None;
     let mut submitted_at=None;
+    let mut input_accepted_at=None;
     let mut cleared=false;
     let mut result=None;
     loop{
@@ -534,7 +535,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
                 cleared=true;
             }
             if cleared&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){
-                if let Some(frame)=result{return Ok(frame);}
+                if let Some(frame)=result{return Ok((frame,input_accepted_at));}
             }
         }else if verified.is_none(){
             if draft_readiness(template,&s,own,target)==DraftReadiness::Ready{
@@ -556,6 +557,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             if !control_probe(automation,hwnd,label,Probe::Submit(Command::Throw),&s.value)?{
                 return Err("template submission refused or incomplete; no retry".into());
             }
+            input_accepted_at=Some(Instant::now());
             println!("Template Enter requested once; awaiting matching Tracker result.");
         }
         thread::sleep(Duration::from_millis(250));
@@ -733,7 +735,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     let deadline=cycle_steps.map_or(Some(started+Duration::from_secs(180)),|mode|mode.deadline(started));
     let mut scheduler=if cycle_steps.is_some(){
         let (cooldown,batch)=baseline.snapshot.timing.ok_or("cycle requires timing from the v3 plugin and fresh /stats")?;
-        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, full-batch threshold {batch}; throw interval 4s.");
+        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, full-batch threshold {batch}; throw interval 4s from local input acceptance, confirmation still required.");
         Some(crate::cycle::Scheduler::new(Instant::now(),cooldown,batch).ok_or("invalid timing")?)
     }else{None};
     let mut index=0u64;
@@ -768,8 +770,11 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         }else{commands[index as usize]};
         if !plan::ready(baseline,command){return Err("plan stopped: inventory precondition failed; no input".into());}
         println!("Plan step {step}/{total_label}: {}",command.text());
+        let mut input_accepted_at=None;
         if let Some(t)=template.filter(|_|command==Command::Throw){
-            baseline=run_template_throw(&automation,hwnd,label,&bridge,baseline,t,own,target,deadline,cycle_steps.is_some())?;
+            let (frame,accepted_at)=run_template_throw(&automation,hwnd,label,&bridge,baseline,t,own,target,deadline,cycle_steps.is_some())?;
+            baseline=frame;
+            input_accepted_at=accepted_at;
         }else{
         let mut p=Preparation::with_send_once(command,true);
         let mut phase_start=Instant::now();
@@ -828,6 +833,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
                     if action==Action::Submit{submit_started=Some(Instant::now());}
                     let accepted=control_probe(&automation,hwnd,label,probe,&s.value)?;
+                    if action==Action::Submit&&accepted{input_accepted_at=Some(Instant::now());}
                     outcome=p.action_result(action,accepted);
                 }
                 if old!=p.phase{phase_start=Instant::now();println!("phase: {:?} -> {:?}",old,p.phase);}
@@ -845,7 +851,12 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             thread::sleep(Duration::from_millis(500));
         }
         }
-        if let Some(s)=scheduler.as_mut(){s.completed(command,Instant::now());}
+        if let Some(s)=scheduler.as_mut(){
+            // Reaching here requires the existing matching Tracker result and
+            // cleared composer. Local input acceptance is not server receipt.
+            let accepted_at=input_accepted_at.ok_or("confirmed cycle action missing local acceptance time")?;
+            s.completed(command,accepted_at);
+        }
         println!("Step {step}/{total_label}: matching Tracker event observed ({})",baseline.result.wire());
         index=step;
         if total.is_none_or(|n|index<n){

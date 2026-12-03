@@ -31,10 +31,12 @@ impl Scheduler{
             Some(Command::Throw)
         }else{None}
     }
-    pub fn completed(&mut self,command:Command,now:Instant){
+    // Call only after verified completion, using the previously recorded
+    // local input acceptance time rather than confirmation time.
+    pub fn completed(&mut self,command:Command,accepted_at:Instant){
         match command{
-            Command::Collect=>self.next_collect=now+self.cooldown,
-            Command::Throw=>self.next_throw=now+THROW_INTERVAL,
+            Command::Collect=>self.next_collect=accepted_at+self.cooldown,
+            Command::Throw=>self.next_throw=accepted_at+THROW_INTERVAL,
             Command::Stats|Command::Shop=>{}, // Setup queries are outside the gameplay scheduler.
         }
     }
@@ -88,6 +90,40 @@ mod tests{
         assert_eq!(scheduler.next(at(20),20,20),Some(Command::Throw));
         assert_eq!(scheduler.next(at(37),0,20),None);
         assert_eq!(scheduler.next(at(38),0,20),Some(Command::Collect));
+    }
+    #[test]fn acceptance_and_confirmation_are_separate_clocks(){
+        let t=Instant::now();
+        let mut s=Scheduler::new(t,18,6).unwrap();
+        let sent=t+Duration::from_secs(4);
+        let confirmed=sent+Duration::from_millis(1300);
+        // Caller records completion only after a matching observation.
+        s.completed(Command::Throw,sent);
+        assert_eq!(s.next(confirmed,19,20),None);
+        assert_eq!(s.next(sent+THROW_INTERVAL-Duration::from_millis(1),19,20),None);
+        assert_eq!(s.next(sent+THROW_INTERVAL,19,20),Some(Command::Throw));
+        let collect=t+Duration::from_secs(20);
+        s.completed(Command::Collect,collect);
+        assert_eq!(s.next(collect+Duration::from_secs(18),0,20),None);
+        assert_eq!(s.next(collect+Duration::from_secs(19),0,20),Some(Command::Collect));
+    }
+    #[test]fn randomized_offline_confirmation_latency_fixture(){
+        // Reproducible pseudo-random latencies; no live delay or input changes.
+        let t=Instant::now();
+        let mut seed=0x5eed_u64;
+        for _ in 0..1000 {
+            seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let latency=Duration::from_millis((seed>>32)%8001);
+            let mut s=Scheduler::new(t,18,6).unwrap();
+            let sent=t+THROW_INTERVAL;
+            let confirmed=sent+latency;
+            s.completed(Command::Throw,sent);
+            let expected=confirmed.max(sent+THROW_INTERVAL);
+            assert_eq!(s.next(expected,19,20),Some(Command::Throw));
+            if confirmed<sent+THROW_INTERVAL {
+                assert_eq!(s.next(confirmed,19,20),None);
+            }
+            assert_eq!(s.next(sent+THROW_INTERVAL-Duration::from_millis(1),19,20),None);
+        }
     }
     #[test]fn invalid_timing_and_empty(){
         let t=Instant::now();

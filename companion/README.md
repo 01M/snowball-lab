@@ -231,7 +231,12 @@ Choose Bounded cooldown test cycle, import one verified human participant
 template, specify your own and expected target display names, and enter
 a limit of 1–16 actions (default 8). Pair and stage the template as before.
 Cycle uses the confirmed collect cooldown + 1 second and a fixed 4-second
-interval after observed throw results (3-second manual observation + margin).
+throw interval (3-second manual observation + margin). The cooldown clock
+uses local acceptance of Enter, not the later Tracker confirmation; a
+matching observation and the cleared composer still gate every next step.
+Local input acceptance is not proof of server receipt. The one-second
+post-result gap remains. Randomized confirmation latencies are exercised
+only in an offline timing fixture; no humanization or live jitter.
 It collects only if a full batch fits, otherwise throws when ready or waits.
 A one-second inter-action gap applies independently. No random delays,
 automatic retry, or unbounded background operation. Each pasted throw is
