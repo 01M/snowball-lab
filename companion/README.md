@@ -732,3 +732,16 @@ the snapshot; it does not prove that the provider exposes every menu
 (notably, list reads remain conditional on slash-shaped drafts).
 Long focus pauses and expired result classification remain separate
 audit items. No live Phoenix test is implied.
+
+### UIA stability audit — 4.2: preserve recovery boundary after a long pause
+
+The unlimited result-wait branches now examine the existing 30-second
+recovery threshold independently of the bounded Normal/Late/Expired
+classifier. A long focus pause can cross both 30 and 120 seconds without
+an intermediate observation. Upon returning to a verified empty
+composer, a matching already observed result still settles first;
+otherwise the existing recovery path handles unresolved delivery.
+Bounded sessions keep their 120-second expiry and no input is replayed.
+A regression checks both modes at 30 seconds, 120 seconds and one hour.
+This does not change provider retry deadlines, queue limits, or recovery
+verification. A failed UIA observation may still prevent recovery.

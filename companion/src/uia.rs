@@ -780,10 +780,10 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
         }
         if automatic&&cleared&&result.is_none()&&input_accepted_at.is_some(){
             let elapsed=input_accepted_at.expect("checked acceptance").elapsed();
+            if crate::cycle::result_recovery_due(elapsed,recoverable){return Ok((None,input_accepted_at));}
             match crate::cycle::result_wait(elapsed,Duration::from_secs(30)){
                 crate::cycle::ResultWait::Normal=>{},
                 crate::cycle::ResultWait::Late=>{
-                    if recoverable{return Ok((None,input_accepted_at));}
                     if !late_reported{
                         println!("Awaiting late Tracker result: no further input; delivery unknown.");
                         late_reported=true;
@@ -1334,10 +1334,10 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             if !(p.phase==Phase::Finished&&observed.is_some()){
             if scheduler.is_some()&&p.phase==Phase::Finished&&observed.is_none()&&input_accepted_at.is_some(){
                 let elapsed=input_accepted_at.expect("checked acceptance").elapsed();
+                if crate::cycle::result_recovery_due(elapsed,unlimited){needs_recovery=true;break;}
                 match crate::cycle::result_wait(elapsed,Duration::from_secs(8)){
                     crate::cycle::ResultWait::Normal=>{},
                     crate::cycle::ResultWait::Late=>{
-                        if unlimited&&elapsed>=Duration::from_secs(30){needs_recovery=true;break;}
                         if !late_reported{
                             println!("Awaiting late Tracker result: no further input; delivery unknown.");
                             late_reported=true;

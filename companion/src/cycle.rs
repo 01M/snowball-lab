@@ -35,6 +35,11 @@ pub fn result_wait(elapsed:Duration,normal:Duration)->ResultWait{
     else if elapsed>=normal{ResultWait::Late}
     else{ResultWait::Normal}
 }
+// Only called after accepted input, current empty-composer validation,
+// and examination of available observations. A long pause may skip Late.
+pub fn result_recovery_due(elapsed:Duration,unlimited:bool)->bool{
+    unlimited&&elapsed>=Duration::from_secs(30)
+}
 // Force a new observation at the existing wait transitions; do not extend
 // timeouts by throttling. The 30s recovery boundary is for the regular
 // unlimited result path; template recovery already uses a 30s normal wait.
@@ -224,6 +229,15 @@ mod tests{
         let now=short-Duration::from_millis(499);
         assert_eq!(stale_read_delay(ELEMENT_NOT_AVAILABLE,
             read_retry_deadline(Some(long),Some(short)).map(|d|d.saturating_duration_since(now))),None);
+    }
+    #[test]fn recovery_boundary_is_not_lost_after_a_long_pause(){
+        for elapsed in [Duration::ZERO,Duration::from_millis(29999),Duration::from_secs(30),
+            Duration::from_secs(119),LATE_RESULT_LIMIT,Duration::from_secs(3600)]{
+            assert!(!result_recovery_due(elapsed,false));
+            assert_eq!(result_recovery_due(elapsed,true),elapsed>=Duration::from_secs(30));
+        }
+        assert_eq!(result_wait(LATE_RESULT_LIMIT,Duration::from_secs(8)),ResultWait::Expired);
+        assert!(result_recovery_due(LATE_RESULT_LIMIT,true));
     }
     #[test]fn passive_result_boundaries_do_not_extend_existing_timeouts(){
         let ms=Duration::from_millis;
