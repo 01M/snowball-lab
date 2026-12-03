@@ -799,3 +799,17 @@ removed channel receiver. ObservationQueue now provides a condition-variable
 wait with the existing caller timeouts and shared fault/FIFO handling.
 Both startup callers use the new queue. Offline regressions cover timeout,
 publication and fault handling. No protocol or input policy changes.
+
+### UIA stability audit — 4.6: typed incomplete observations
+
+Composer lookup and snapshot now return a typed observation: observed,
+missing composer, ambiguous composer, changed composer identity,
+changed list-item type or changed draft. Windows HRESULTs remain errors.
+Active reads retain the structural failure reason; no incomplete read
+can become a focus interruption. One-shot control guards refuse all
+incomplete reads. Focus Pause logs the distinct structural reason and
+remains passive until the existing readiness gate is satisfied.
+Standalone diagnostics retain their refusal policy. No new retry,
+input, or provider call is added. Regressions cover all refusal reasons.
+A snapshot is still a non-atomic observation, and hidden provider
+state is not proven absent.

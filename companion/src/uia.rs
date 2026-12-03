@@ -1,4 +1,4 @@
-use crate::model::{argument_like, is_command_label, ArgumentList, Command, Snapshot, Suggestion};
+use crate::model::{argument_like, is_command_label, ArgumentList, Command, Snapshot, Suggestion, ReadAbsence, ReadObservation};
 use crate::prepare::{Action, Outcome, Phase, Preparation, SetupReadiness, setup_readiness, result_readiness};
 use std::{thread, time::{Duration, Instant}};
 use windows::{
@@ -29,7 +29,7 @@ impl Drop for Apartment {
 // Search only the composer identity; never enumerate unrelated controls.
 // Keep the uniqueness check even when the keyboard focus belongs to a picker.
 // Any failed property read of a returned candidate invalidates this lookup.
-fn find_composer(automation:&IUIAutomation,root:&IUIAutomationElement)->Result<Option<IUIAutomationElement>>{
+fn find_composer(automation:&IUIAutomation,root:&IUIAutomationElement)->Result<ReadObservation<IUIAutomationElement>>{
     unsafe{
         let condition=automation.CreatePropertyCondition(UIA_AutomationIdPropertyId,&VARIANT::from("chat-composer"))?;
         let items=root.FindAll(TreeScope_Descendants,&condition)?;
@@ -37,15 +37,18 @@ fn find_composer(automation:&IUIAutomation,root:&IUIAutomationElement)->Result<O
         for index in 0..items.Length()?{
             let item=items.GetElement(index)?;
             if item.CurrentAutomationId()?.to_string()!="chat-composer"{
-                return Ok(None);
+                return Ok(ReadObservation::Unavailable(ReadAbsence::ComposerIdentityChanged));
             }
             if item.CurrentControlType()?!=UIA_EditControlTypeId||item.CurrentIsOffscreen()?.as_bool(){
                 continue;
             }
-            if composer.is_some(){return Ok(None);}
+            if composer.is_some(){return Ok(ReadObservation::Unavailable(ReadAbsence::AmbiguousComposer));}
             composer=Some(item);
         }
-        Ok(composer)
+        Ok(match composer{
+            Some(item)=>ReadObservation::Observed(item),
+            None=>ReadObservation::Unavailable(ReadAbsence::MissingComposer),
+        })
     }
 }
 
@@ -69,9 +72,12 @@ fn optional_read<T>(read:Result<T>)->Result<Option<T>>{
     }
 }
 
-fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arguments: bool) -> Result<Option<Snapshot>> {
+fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arguments: bool) -> Result<ReadObservation<Snapshot>> {
     unsafe {
-        let Some(composer) = find_composer(automation,root)? else {return Ok(None);};
+        let composer=match find_composer(automation,root)?{
+            ReadObservation::Observed(item)=>item,
+            ReadObservation::Unavailable(reason)=>return Ok(ReadObservation::Unavailable(reason)),
+        };
         let value = composer.GetCurrentPattern(UIA_ValuePatternId)?
             .cast::<IUIAutomationValuePattern>()?;
         let draft = value.CurrentValue()?.to_string();
@@ -85,7 +91,7 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
             let candidates=find_list_items(automation,root)?;
             for index in 0..candidates.Length()?{
                 let item=candidates.GetElement(index)?;
-                if item.CurrentControlType()?!=UIA_ListItemControlTypeId{return Ok(None);}
+                if item.CurrentControlType()?!=UIA_ListItemControlTypeId{return Ok(ReadObservation::Unavailable(ReadAbsence::ListItemTypeChanged));}
                 let Some(name) = optional_read(item.CurrentName())? else { continue };
                 let name = name.to_string();
                 let slash_label = is_command_label(&name);
@@ -120,8 +126,8 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
                 }
             }
         }
-        if value.CurrentValue()?.to_string() != draft { return Ok(None); }
-        Ok(Some(Snapshot {
+        if value.CurrentValue()?.to_string() != draft { return Ok(ReadObservation::Unavailable(ReadAbsence::DraftChanged)); }
+        Ok(ReadObservation::Observed(Snapshot {
             composer_name: composer.CurrentName()?.to_string(),
             focused: composer.CurrentHasKeyboardFocus()?.as_bool(),
             read_only: value.CurrentIsReadOnly()?.as_bool(),
@@ -130,6 +136,16 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
             suggestions,
             argument_lists,
         }))
+    }
+}
+
+// Active observations retain a specific reason and refuse any incomplete
+// sample. Only the typed foreground interruption may enter Focus Pause.
+fn strict_snapshot(observation:ReadObservation<Snapshot>)->std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>{
+    match observation{
+        ReadObservation::Observed(s)=>Ok(Some(s)),
+        ReadObservation::Unavailable(ReadAbsence::MissingComposer)=>Ok(None),
+        ReadObservation::Unavailable(reason)=>Err(format!("UIA snapshot unavailable: {}; no further input",reason.reason()).into()),
     }
 }
 
@@ -168,7 +184,7 @@ fn snapshot_with_reacquisition(automation:&IUIAutomation,hwnd:windows::Win32::Fo
     check_window()?;
     let read=||unsafe{automation.ElementFromHandle(hwnd)}.and_then(|root|snapshot(automation,&root,true));
     let failure=match read(){
-        Ok(s)=>{check_window()?;return Ok(s);}
+        Ok(s)=>{check_window()?;return strict_snapshot(s);}
         Err(e)=>e,
     };
     if failure.code().0 as u32!=crate::cycle::ELEMENT_NOT_AVAILABLE{return Err(failure.into());}
@@ -187,6 +203,7 @@ fn snapshot_with_reacquisition(automation:&IUIAutomation,hwnd:windows::Win32::Fo
     if crate::cycle::expired(deadline,Instant::now()){
         return Err("UIA snapshot retry exceeded deadline; no further input".into());
     }
+    let fresh=strict_snapshot(fresh)?;
     if fresh.is_some(){println!("UIA snapshot read reacquired; readiness checks still required.");}
     Ok(fresh)
 }
@@ -262,7 +279,7 @@ fn guarded_composer(automation: &IUIAutomation, hwnd: windows::Win32::Foundation
     unsafe {
         if GetForegroundWindow() != hwnd { return Ok(None); }
         let root = automation.ElementFromHandle(hwnd)?;
-        let Some(item) = find_composer(automation,&root)? else {return Ok(None);};
+        let Some(item) = find_composer(automation,&root)?.into_option() else {return Ok(None);};
         if item.CurrentName()?.to_string() != expected_name
             || !item.CurrentIsEnabled()?.as_bool() || GetForegroundWindow() != hwnd {
             return Ok(None);
@@ -346,7 +363,7 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                 if !shape_ok || !item.CurrentHasKeyboardFocus()?.as_bool() { return Ok(false); }
                 // Independent re-read immediately before the final key event.
                 let root = automation.ElementFromHandle(hwnd)?;
-                let Some(fresh) = snapshot(automation, &root, true)? else { return Ok(false); };
+                let Some(fresh) = snapshot(automation, &root, true)?.into_option() else { return Ok(false); };
                 if fresh.composer_name != expected_name || fresh.value != expected_draft
                     || fresh.document.as_ref() != Some(&fresh.value) || fresh.read_only
                     || !fresh.focused || !fresh.suggestions.is_empty() || !fresh.argument_lists.is_empty() {
@@ -528,7 +545,7 @@ fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
     unsafe{
         let Some(item)=guarded_composer(automation,hwnd,label)? else{return Ok(false);};
         let root=automation.ElementFromHandle(hwnd)?;
-        let Some(s)=snapshot(automation,&root,true)? else{return Ok(false);};
+        let Some(s)=snapshot(automation,&root,true)?.into_option() else{return Ok(false);};
         if s.composer_name!=label||!s.focused||s.read_only||!s.value.is_empty()
             ||s.document.as_ref()!=Some(&s.value)||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){return Ok(false);}
         let seq=crate::clipboard::sequence();
@@ -618,7 +635,7 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
     println!("Focus pause: input suspended; return to the same empty composer.");
     let mut readiness=crate::cycle::ResumeGate::default();
     let mut read_health=crate::cycle::PauseReadHealth::default();
-    let mut missing_reported=false;
+    let mut last_absence=None;
     let mut stale_reported=false;
     let mut draft_reported=false;
     let mut previous_owned:Option<String>=None;
@@ -642,10 +659,10 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
                 stale_reported=false;
             }else{
                 match observation{
-                    Ok(Some(s))=>{
+                    Ok(ReadObservation::Observed(s))=>{
                         read_health.clear();
                         stale_reported=false;
-                        missing_reported=false;
+                        last_absence=None;
                         ready=setup_readiness(&s,label)==SetupReadiness::Ready;
                         if s.composer_name==label&&s.focused&&!s.value.is_empty(){
                             let matching=owned.as_ref().is_some_and(|o|o.matches(&s.value))
@@ -672,12 +689,12 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
                             }
                         }else if !ready{previous_owned=None;}
                     }
-                    Ok(None)=>{
+                    Ok(ReadObservation::Unavailable(reason))=>{
                         read_health.clear();
                         stale_reported=false;
-                        if !missing_reported{
-                            println!("Focus pause: no stable unique composer; waiting without input.");
-                            missing_reported=true;
+                        if last_absence!=Some(reason){
+                            println!("Focus pause: {}; waiting without input.",reason.reason());
+                            last_absence=Some(reason);
                         }
                     }
                     Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>{
@@ -767,7 +784,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             snapshot_with_reacquisition(automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,Some(limit)))
         }else{
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
-            Ok(snapshot(automation,&root,true)?)
+            strict_snapshot(snapshot(automation,&root,true)?)
         };
         let sample=focus_aware_sample(observation,recoverable,"template snapshot unavailable")?;
         if sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||recoverable&&sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label){
@@ -917,7 +934,7 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
             snapshot_with_reacquisition(automation,hwnd,identity,Some(limit))?
         }else{
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
-            snapshot(automation,&root,true)?
+            strict_snapshot(snapshot(automation,&root,true)?)?
         };
         let s=observation.ok_or("setup query snapshot unavailable")?;
         if unsafe{GetForegroundWindow()}!=hwnd{return Err("setup query foreground changed".into());}
@@ -1038,7 +1055,7 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                 snapshot_with_reacquisition(automation,hwnd,identity,cycle::read_retry_deadline(deadline,boundary))
             }else{
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
-                Ok(snapshot(automation,&root,true)?)
+                strict_snapshot(snapshot(automation,&root,true)?)
             };
             let sample=focus_aware_sample(observation,true,"cycle snapshot unavailable")?;
             if sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|s.composer_name!=label||p.focus_pause_needed(s)){
@@ -1165,7 +1182,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         if len>0&&String::from_utf16_lossy(&title[..len as usize]).ends_with("Discord"){
             let read_started=Instant::now();
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
-            let initial=snapshot(&automation,&root,true)?.ok_or("no unique visible composer")?;
+            let initial=strict_snapshot(snapshot(&automation,&root,true)?)?.ok_or("no unique visible composer")?;
             if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during setup".into());}
             println!("Setup UIA sample: {} ms",read_started.elapsed().as_millis());
             break (hwnd,initial);
@@ -1199,7 +1216,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         thread::sleep(Duration::from_millis(250));
         if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during readiness wait".into());}
         let root=unsafe{automation.ElementFromHandle(hwnd)?};
-        sample=snapshot(&automation,&root,true)?.ok_or("composer no longer unique during readiness wait")?;
+        sample=strict_snapshot(snapshot(&automation,&root,true)?)?.ok_or("composer no longer unique during readiness wait")?;
     }
     let label=bound_label.as_str();
     let identity=window_identity(hwnd).ok_or("bound window identity unavailable")?;
@@ -1340,7 +1357,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 snapshot_with_reacquisition(&automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))
             }else{
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
-                Ok(snapshot(&automation,&root,true)?)
+                strict_snapshot(snapshot(&automation,&root,true)?)
             };
             let sample=focus_aware_sample(observation,unlimited,"plan stopped: UI snapshot unavailable")?;
             if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|s.composer_name!=label||p.focus_pause_needed(s))){
@@ -1555,7 +1572,7 @@ fn inspect_background(options:BackgroundOptions)->std::result::Result<(),Box<dyn
         return Err("initial foreground window title does not end with Discord".into());
     }
     let root=unsafe{automation.ElementFromHandle(hwnd)?};
-    let initial=snapshot(&automation,&root,false)?.ok_or("initial composer unavailable")?;
+    let initial=strict_snapshot(snapshot(&automation,&root,false)?)?.ok_or("initial composer unavailable")?;
     if window_identity(hwnd)!=Some(identity)||WindowState::read(hwnd)!=WindowState::Foreground
         ||initial.composer_name!=options.label||!initial.value.is_empty()||initial.document.as_ref()!=Some(&initial.value){
         return Err("initial composer does not match the configured empty test composer".into());
@@ -1578,7 +1595,7 @@ fn inspect_background(options:BackgroundOptions)->std::result::Result<(),Box<dyn
             let c=&mut counts[state as usize];
             c.samples+=1;
             let (available,agreed,focused,empty,error)=match observation{
-                Ok(Some(s))=>{
+                Ok(ReadObservation::Observed(s))=>{
                     if s.composer_name!=options.label{reason="configured composer changed";break;}
                     c.available+=1;
                     let agreed=s.document.as_ref()==Some(&s.value);
@@ -1588,7 +1605,7 @@ fn inspect_background(options:BackgroundOptions)->std::result::Result<(),Box<dyn
                     c.empty+=u64::from(empty);
                     (true,agreed,s.focused,empty,false)
                 },
-                Ok(None)=>(false,false,false,false,false),
+                Ok(ReadObservation::Unavailable(_))=>(false,false,false,false,false),
                 Err(_)=>{c.errors+=1;(false,false,false,false,true)}
             };
             let current=(state,available,agreed,focused,empty,error);
@@ -1783,7 +1800,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         total_us += elapsed.as_micros();
         max_us = max_us.max(elapsed.as_micros());
         match observation {
-            Ok(Some(s)) => {
+            Ok(ReadObservation::Observed(s)) => {
                 missing = false;
                 if inspect_members&&!member_metadata_reported&&s.value=="/throw target:"&&!s.argument_lists.is_empty(){
                     let root=unsafe{automation.ElementFromHandle(hwnd)?};
@@ -1843,13 +1860,13 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
-            Ok(None) => {
+            Ok(ReadObservation::Unavailable(reason)) => {
                 if let Some(p) = preparation.as_mut().filter(|p| p.active()) {
                     p.stop("snapshot unavailable");
                     println!("prepare stopped: snapshot unavailable");
                 }
                 failures += 1;
-                if !missing { println!("No stable unique visible chat-composer."); }
+                if !missing { println!("Snapshot unavailable: {}.",reason.reason()); }
                 missing = true;
                 previous = None;
             }
@@ -1879,6 +1896,15 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
 mod optional_read_tests{
     use super::*;
     use windows::core::{Error,HRESULT};
+
+    #[test]
+    fn incomplete_snapshot_never_becomes_a_focus_pause(){
+        for reason in [ReadAbsence::MissingComposer,ReadAbsence::AmbiguousComposer,
+            ReadAbsence::ComposerIdentityChanged,ReadAbsence::ListItemTypeChanged,ReadAbsence::DraftChanged]{
+            let result=strict_snapshot(ReadObservation::Unavailable(reason));
+            assert!(focus_aware_sample(result,true,"missing").is_err());
+        }
+    }
 
     #[test]
     fn only_same_window_focus_interruption_can_pause(){

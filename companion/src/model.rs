@@ -23,6 +23,42 @@ pub struct Snapshot {
     pub argument_lists: Vec<ArgumentList>,
 }
 
+// Reasons for refusing a structurally incomplete read. Provider HRESULTs
+// remain in the outer Result rather than being recast as missing data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadAbsence {
+    MissingComposer,
+    AmbiguousComposer,
+    ComposerIdentityChanged,
+    ListItemTypeChanged,
+    DraftChanged,
+}
+impl ReadAbsence {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::MissingComposer => "no unique visible composer",
+            Self::AmbiguousComposer => "multiple visible composers",
+            Self::ComposerIdentityChanged => "composer identity changed during read",
+            Self::ListItemTypeChanged => "list item type changed during read",
+            Self::DraftChanged => "draft changed during read",
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadObservation<T> {
+    Observed(T),
+    Unavailable(ReadAbsence),
+}
+impl<T> ReadObservation<T> {
+    // One-shot control guards only need refusal, not the reason.
+    pub fn into_option(self) -> Option<T> {
+        match self {
+            Self::Observed(value) => Some(value),
+            Self::Unavailable(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Inconsistent,
@@ -106,6 +142,17 @@ mod tests {
     fn suggestion(container: Option<&str>) -> Suggestion {
         Suggestion { name: "/tts message".into(), selected: true,
             container: container.map(str::to_owned) }
+    }
+    #[test]
+    fn structural_read_absence_never_produces_an_observation() {
+        let reasons=[ReadAbsence::MissingComposer,ReadAbsence::AmbiguousComposer,
+            ReadAbsence::ComposerIdentityChanged,ReadAbsence::ListItemTypeChanged,ReadAbsence::DraftChanged];
+        for (i,reason) in reasons.iter().enumerate(){
+            assert!(ReadObservation::<Snapshot>::Unavailable(*reason).into_option().is_none());
+            assert!(reasons[..i].iter().all(|other|other.reason()!=reason.reason()));
+        }
+        let s=snapshot("");
+        assert_eq!(ReadObservation::Observed(s.clone()).into_option(),Some(s));
     }
     #[test]
     fn distinguishes_empty_and_text() {
