@@ -930,6 +930,9 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
                 if automatic{println!("Restored draft verified; awaiting independent pre-submit read.");}
                 else{println!("Restored draft verified: {:?}. Check the visible participant and press Enter yourself.",s.value);}
                 verified=Some((s.value.clone(),Instant::now()));
+                // No input occurred on this transition. Re-read immediately;
+                // all independent pre-submit checks remain mandatory.
+                if automatic{continue;}
             }
         }else if cleared||verified.as_ref().is_some_and(|(draft,_)|draft!=&s.value)
             ||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
@@ -1015,6 +1018,7 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
             }
             if old!=p.phase{phase_start=Instant::now();println!("phase: setup {} {:?}",command.text(),p.phase);}
             if let Outcome::Stop(reason)=outcome{return Err(format!("setup query stopped: {reason}").into());}
+            if outcome==Outcome::SubmissionReady{continue;}
         }
         thread::sleep(Duration::from_millis(500));
     }
@@ -1162,6 +1166,7 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                 }
                 if old!=p.phase{phase_start=Instant::now();}
                 if let Outcome::Stop(reason)=outcome{return Err(format!("recovery stats stopped: {reason}").into());}
+                if outcome==Outcome::SubmissionReady{continue;}
             }
             thread::sleep(Duration::from_millis(500));
         }
@@ -1511,6 +1516,9 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                         "Waiting for the configured highlighted target. If exact UIA name cannot be verified, select it manually with Tab. Do not press Enter."
                     }else{"Choose the configured consenting test participant manually with Tab. Do not press Enter."}),
                     Outcome::Stop(reason)=>return Err(format!("plan stopped: {reason}").into()),
+                    // SubmissionReady changes only local state; the next
+                    // iteration still independently reads and verifies the draft.
+                    Outcome::SubmissionReady=>continue,
                     Outcome::SubmitRequested=>println!("Enter requested once; awaiting matching Tracker observation."),
                     _=>{}
                 }
