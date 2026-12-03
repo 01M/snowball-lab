@@ -133,26 +133,59 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
     }
 }
 
+// A focus interruption is not an absent composer or a provider failure.
+// Only the existing unlimited pause path may consume this typed outcome.
+#[derive(Debug)]
+struct SnapshotFocusInterrupted;
+impl std::fmt::Display for SnapshotFocusInterrupted{
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
+        f.write_str("foreground changed during UIA snapshot; no further input")
+    }
+}
+impl std::error::Error for SnapshotFocusInterrupted{}
+
+fn check_snapshot_window(identity_matches:bool,foreground:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
+    if !identity_matches{return Err("UIA snapshot window identity changed; no further input".into());}
+    if !foreground{return Err(Box::new(SnapshotFocusInterrupted));}
+    Ok(())
+}
+fn focus_aware_sample(observation:std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>,
+    allow_pause:bool,missing:&'static str)->std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>{
+    match observation{
+        Ok(Some(s))=>Ok(Some(s)),
+        Ok(None)=>Err(missing.into()),
+        Err(e) if allow_pause&&e.is::<SnapshotFocusInterrupted>()=>Ok(None),
+        Err(e)=>Err(e),
+    }
+}
+
 // Retry only a read-only observation, never a control request. During
 // preparation the caller retains its phase and all input history. After
 // submission, use only once local acceptance and clearance are observed.
 fn snapshot_with_reacquisition(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
     identity:(u32,u32),deadline:Option<Instant>)->std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>{
-    let same_window=||window_identity(hwnd)==Some(identity)&&WindowState::read(hwnd)==WindowState::Foreground;
-    if !same_window(){return Err("UIA snapshot window changed; no further input".into());}
+    let check_window=||check_snapshot_window(window_identity(hwnd)==Some(identity),WindowState::read(hwnd)==WindowState::Foreground);
+    check_window()?;
     let read=||unsafe{automation.ElementFromHandle(hwnd)}.and_then(|root|snapshot(automation,&root,true));
-    let failure=match read(){Ok(s)=>return Ok(s),Err(e)=>e};
+    let failure=match read(){
+        Ok(s)=>{check_window()?;return Ok(s);}
+        Err(e)=>e,
+    };
+    if failure.code().0 as u32!=crate::cycle::ELEMENT_NOT_AVAILABLE{return Err(failure.into());}
+    check_window()?;
     let now=Instant::now();
     let remaining=deadline.map(|d|d.saturating_duration_since(now));
     let Some(delay)=crate::cycle::stale_read_delay(failure.code().0 as u32,remaining)else{return Err(failure.into());};
-    if !same_window(){return Err(failure.into());}
     println!("UIA snapshot read interrupted: HRESULT=0x80040201; reacquiring once after {} ms; no input.",delay.as_millis());
     thread::sleep(delay);
-    if !same_window()||crate::cycle::expired(deadline,Instant::now()){return Err(failure.into());}
+    check_window()?;
+    if crate::cycle::expired(deadline,Instant::now()){return Err(failure.into());}
     // read() obtains a new root, array and element references.
+    // A second provider error is fatal, not converted to a focus pause.
     let fresh=read()?;
-    if !same_window()||crate::cycle::expired(deadline,Instant::now()){
-        return Err("UIA snapshot retry lost its window or deadline; no further input".into());
+    check_window()?;
+    if crate::cycle::expired(deadline,Instant::now()){
+        return Err("UIA snapshot retry exceeded deadline; no further input".into());
     }
     if fresh.is_some(){println!("UIA snapshot read reacquired; readiness checks still required.");}
     Ok(fresh)
@@ -694,16 +727,16 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             let boundary=if pending.is_some()||result.is_some(){None}else{
                 Some(accepted+if recoverable{Duration::from_secs(30)}else{crate::cycle::LATE_RESULT_LIMIT})
             };
-            snapshot_with_reacquisition(automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))?
+            snapshot_with_reacquisition(automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))
         }else if automatic&&submitted_at.is_none()&&input_accepted_at.is_none(){
             let limit=started+Duration::from_secs(if verified.is_none(){5}else{30});
-            snapshot_with_reacquisition(automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,Some(limit)))?
+            snapshot_with_reacquisition(automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,Some(limit)))
         }else{
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
-            snapshot(automation,&root,true)?
+            Ok(snapshot(automation,&root,true)?)
         };
-        let s=observation.ok_or("template snapshot unavailable")?;
-        if unsafe{GetForegroundWindow()}!=hwnd||recoverable&&(!s.focused||s.composer_name!=label){
+        let sample=focus_aware_sample(observation,recoverable,"template snapshot unavailable")?;
+        if sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||recoverable&&sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label){
             if !recoverable{return Err("foreground changed during template test".into());}
             let owned=if input_accepted_at.is_none()&&submitted_at.is_none(){
                 Some(crate::cycle::InterruptedDraft::Exact(verified.as_ref().map(|(s,_)|s.as_str()).unwrap_or(template.text.as_str())))
@@ -717,6 +750,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             passive_read.reset();
             continue;
         }
+        let s=sample.ok_or("template snapshot unavailable")?;
         if s.composer_name!=label{return Err("template composer label changed".into());}
         if s.read_only{return Err("template composer read-only".into());}
         if s.document.as_ref()!=Some(&s.value){return Err("template composer text inconsistent".into());}
@@ -907,13 +941,14 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                 thread::sleep(Duration::from_millis(500));
                 continue;
             }
-            let s=snapshot_with_reacquisition(automation,hwnd,identity,deadline)?.ok_or("cycle snapshot unavailable")?;
-            if unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label{
+            let sample=focus_aware_sample(snapshot_with_reacquisition(automation,hwnd,identity,deadline),true,"cycle snapshot unavailable")?;
+            if sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label){
                 wait_for_focus(automation,hwnd,identity,label,bridge,deadline,None)?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
                 passive_read.reset();
                 continue;
             }
+            let s=sample.ok_or("cycle snapshot unavailable")?;
             if setup_readiness(&s,label)!=SetupReadiness::Ready{return Err("recovery composer changed; no further input".into());}
             passive_read.verified(Instant::now());
             let event=match pending.take(){Some(event)=>Some(event),None=>bridge.poll()?};
@@ -958,16 +993,16 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
             }
             let observation=if p.phase==Phase::Finished&&sent{
                 let boundary=Some(phase_start+Duration::from_secs(30));
-                snapshot_with_reacquisition(automation,hwnd,identity,cycle::read_retry_deadline(deadline,boundary))?
+                snapshot_with_reacquisition(automation,hwnd,identity,cycle::read_retry_deadline(deadline,boundary))
             }else if p.phase.can_reacquire_before_submit(sent){
                 let boundary=Some(phase_start+Duration::from_secs(8));
-                snapshot_with_reacquisition(automation,hwnd,identity,cycle::read_retry_deadline(deadline,boundary))?
+                snapshot_with_reacquisition(automation,hwnd,identity,cycle::read_retry_deadline(deadline,boundary))
             }else{
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
-                snapshot(automation,&root,true)?
+                Ok(snapshot(automation,&root,true)?)
             };
-            let s=observation.ok_or("cycle snapshot unavailable")?;
-            if unsafe{GetForegroundWindow()}!=hwnd||s.composer_name!=label||p.focus_pause_needed(&s){
+            let sample=focus_aware_sample(observation,true,"cycle snapshot unavailable")?;
+            if sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|s.composer_name!=label||p.focus_pause_needed(s)){
                 let owned=if !sent{crate::cycle::InterruptedDraft::from_phase(Command::Stats,p.phase)}else{None};
                 wait_for_focus(automation,hwnd,identity,label,bridge,deadline,owned)?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
@@ -977,6 +1012,7 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                 passive_read.reset();
                 continue;
             }
+            let s=sample.ok_or("cycle snapshot unavailable")?;
             if s.read_only||s.document.as_ref()!=Some(&s.value){return Err("recovery composer changed; no further input".into());}
             let event=match pending.take(){Some(event)=>Some(event),None=>bridge.poll()?};
             if let Some((frame,_))=event{
@@ -1172,15 +1208,16 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     thread::sleep(Duration::from_millis(250));
                     continue;
                 }
-                let s=snapshot_with_reacquisition(&automation,hwnd,identity,deadline)?.ok_or("cycle snapshot unavailable")?;
+                let sample=focus_aware_sample(snapshot_with_reacquisition(&automation,hwnd,identity,deadline),unlimited,"cycle snapshot unavailable")?;
                 // Diagnostic reason only; the same readiness checks remain mandatory.
                 // Recheck the window after sampling: the user may have switched during UIA.
-                if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label){
+                if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label)){
                     wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline,None)?;
                     idle_read.reset();
                     continue;
                 }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
+                let s=sample.ok_or("cycle snapshot unavailable")?;
                 if s.composer_name!=label{return Err("cycle stopped: composer label changed".into());}
                 if s.read_only{return Err("cycle stopped: composer read-only".into());}
                 if !s.value.is_empty(){return Err("cycle stopped: composer contains text".into());}
@@ -1258,16 +1295,16 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     else if scheduler.is_some(){
                         Some(accepted+if unlimited{Duration::from_secs(30)}else{crate::cycle::LATE_RESULT_LIMIT})
                     }else{Some(phase_start+Duration::from_secs(8))};
-                snapshot_with_reacquisition(&automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))?
+                snapshot_with_reacquisition(&automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))
             }else if p.phase.can_reacquire_before_submit(submit_started.is_some()||input_accepted_at.is_some()){
                 let boundary=Some(phase_start+Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}));
-                snapshot_with_reacquisition(&automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))?
+                snapshot_with_reacquisition(&automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))
             }else{
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
-                snapshot(&automation,&root,true)?
+                Ok(snapshot(&automation,&root,true)?)
             };
-            let s=observation.ok_or("plan stopped: UI snapshot unavailable")?;
-            if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||s.composer_name!=label||p.focus_pause_needed(&s)){
+            let sample=focus_aware_sample(observation,unlimited,"plan stopped: UI snapshot unavailable")?;
+            if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|s.composer_name!=label||p.focus_pause_needed(s))){
                 let owned=if input_accepted_at.is_none()&&submit_started.is_none(){
                     crate::cycle::InterruptedDraft::from_phase(command,p.phase)
                 }else{None};
@@ -1282,6 +1319,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 continue;
             }
             if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during read".into());}
+            let s=sample.ok_or("plan stopped: UI snapshot unavailable")?;
             if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){return Err("plan stopped: composer changed or inconsistent".into());}
             if !(p.phase==Phase::Finished&&observed.is_some()){
             if scheduler.is_some()&&p.phase==Phase::Finished&&observed.is_none()&&input_accepted_at.is_some(){
@@ -1395,12 +1433,13 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
                 if bridge.poll()?.is_some(){return Err("plan stopped: unexpected Tracker update during gap".into());}
-                let s=snapshot_with_reacquisition(&automation,hwnd,identity,deadline)?.ok_or("plan stopped: UI snapshot unavailable")?;
-                if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label){
+                let sample=focus_aware_sample(snapshot_with_reacquisition(&automation,hwnd,identity,deadline),unlimited,"plan stopped: UI snapshot unavailable")?;
+                if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label)){
                     wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline,None)?;
                     continue 'cycle;
                 }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
+                let s=sample.ok_or("plan stopped: UI snapshot unavailable")?;
                 if s.composer_name!=label||s.read_only||!s.value.is_empty()||s.document.as_ref()!=Some(&s.value)||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
                     return Err("plan stopped: composer no longer ready during gap".into());
                 }
@@ -1798,6 +1837,22 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
 mod optional_read_tests{
     use super::*;
     use windows::core::{Error,HRESULT};
+
+    #[test]
+    fn only_same_window_focus_interruption_can_pause(){
+        assert!(check_snapshot_window(true,true).is_ok());
+        let lost=check_snapshot_window(true,false).unwrap_err();
+        assert!(lost.is::<SnapshotFocusInterrupted>());
+        assert!(focus_aware_sample(Err(lost),true,"missing").unwrap().is_none());
+        assert!(focus_aware_sample(Err(Box::new(SnapshotFocusInterrupted)),false,"missing").is_err());
+        for foreground in [false,true]{
+            let replaced=check_snapshot_window(false,foreground).unwrap_err();
+            assert!(!replaced.is::<SnapshotFocusInterrupted>());
+            assert!(focus_aware_sample(Err(replaced),true,"missing").is_err());
+        }
+        assert!(focus_aware_sample(Ok(None),true,"missing").is_err());
+        assert!(focus_aware_sample(Err(Error::from_hresult(HRESULT(0x80040201u32 as i32)).into()),true,"missing").is_err());
+    }
 
     #[test]
     fn unavailable_property_invalidates_observation(){

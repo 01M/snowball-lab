@@ -699,3 +699,20 @@ ambiguous local acceptance, or a failing control request. A second
 provider failure or change of foreground during reacquisition still
 fails closed. The new phase-policy test covers every phase and the
 submission-started flag. No change to cooldown or retry of input.
+
+### UIA stability overhaul — stage 4e: focus interruption during observation
+
+A typed snapshot interruption distinguishes a changed foreground from a
+closed or replaced bound window. The reacquisition helper checks native
+window identity and foreground before reading, after a successful read,
+before the retry and after a successful retry. An initial element-unavailable
+failure also checks the window before considering a retry. The existing
+unlimited focus pause consumes only the typed same-window interruption,
+in template, plan, cooldown, gap and recovery paths. A missing snapshot,
+identity change or second provider error remains fatal. Setup queries and
+bounded sessions retain stop behavior. Existing focus-pause draft handling,
+queued frames and readiness checks are reused; no new input or retry of
+control actions is introduced. If the foreground changes and returns
+between native checks, that transient change may not be observed.
+Tests cover the typed distinction and rejection of missing snapshots,
+other errors and non-pausing modes.
