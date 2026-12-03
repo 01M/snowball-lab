@@ -80,7 +80,7 @@
         <StackPanel IsVisible="{Binding IsTest}" Spacing="10">
          <StackPanel IsVisible="{Binding IsBoundedCycle}" Spacing="5"><TextBlock Classes="muted" Text="Step limit (1–64; max 10 min)"/><TextBox Text="{Binding Steps}" MaxLength="3"/></StackPanel>
          <TextBlock IsVisible="{Binding IsUnlimited}" Classes="caption" Text="No fixed action or time limit. Stop ends the session; focus loss, invalid observations or a failed command still stop input." TextWrapping="Wrap"/>
-         <TextBlock IsVisible="{Binding IsCycle}" Classes="caption" Text="Throw interval: 3–3.2s (+0–200ms timing margin). Collect timing unchanged." TextWrapping="Wrap"/>
+         <TextBlock IsVisible="{Binding IsCycle}" Classes="caption" Text="Cooldowns start at verified results. Server refusals defer the action without counting a step." TextWrapping="Wrap"/>
          <StackPanel IsVisible="{Binding IsPlan}" Spacing="5"><TextBlock Classes="muted" Text="Actions (1–8)"/><TextBox Text="{Binding Actions}" MaxLength="128"/><TextBlock Classes="muted" Text="Gap in seconds"/><TextBox Text="{Binding Gap}" MaxLength="3"/></StackPanel>
          <TextBlock Classes="muted" Text="Test channel"/><ComboBox ItemsSource="{Binding TestChannelNames}" SelectedIndex="{Binding TestChannelIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
          <TextBlock Classes="caption" Text="{Binding Composer}" TextWrapping="Wrap"/>

@@ -144,14 +144,29 @@ impl Scheduler{
             Some(Command::Throw)
         }else{None}
     }
-    // Call only after verified completion, using the previously recorded
-    // local input acceptance time rather than confirmation time.
-    pub fn completed(&mut self,command:Command,accepted_at:Instant){
+    // Call only after verified completion, using confirmation time.
+    pub fn cooldown_refused(&mut self,command:Command,now:Instant)->Duration{
+        let margin=Duration::from_secs(1);
         match command{
-            Command::Collect=>self.next_collect=accepted_at+self.cooldown,
+            Command::Throw=>{
+                let delay=THROW_INTERVAL+margin;
+                self.next_throw=self.next_throw.max(now+delay);
+                self.next_throw.saturating_duration_since(now)
+            },
+            Command::Collect=>{
+                let delay=self.cooldown+margin;
+                self.next_collect=self.next_collect.max(now+delay);
+                self.next_collect.saturating_duration_since(now)
+            },
+            _=>Duration::ZERO,
+        }
+    }
+    pub fn completed(&mut self,command:Command,confirmed_at:Instant){
+        match command{
+            Command::Collect=>self.next_collect=confirmed_at+self.cooldown,
             Command::Throw=>{
                 let delay=self.throw_delay();
-                self.next_throw=accepted_at+delay;
+                self.next_throw=confirmed_at+delay;
             },
             Command::Stats|Command::Shop=>{}, // Setup queries are outside the gameplay scheduler.
         }
@@ -337,16 +352,27 @@ mod tests{
         assert_eq!(s.next(sent+Duration::from_millis(2999),19,20),None);
         assert_eq!(s.next(sent+Duration::from_millis(3000),19,20),Some(Command::Throw));
     }
+    #[test]fn cooldown_refusal_waits_full_interval_without_shortening_existing_timer(){
+        let t=Instant::now();
+        let mut s=Scheduler::with_seed(t,18,6,None).unwrap();
+        let now=t+Duration::from_secs(30);
+        assert_eq!(s.cooldown_refused(Command::Throw,now),Duration::from_secs(4));
+        assert_eq!(s.next(now+Duration::from_millis(3999),15,20),None);
+        assert_eq!(s.next(now+Duration::from_secs(4),15,20),Some(Command::Throw));
+        assert_eq!(s.cooldown_refused(Command::Collect,now),Duration::from_secs(20));
+        assert_eq!(s.next(now+Duration::from_millis(19999),0,20),None);
+        assert_eq!(s.next(now+Duration::from_secs(20),0,20),Some(Command::Collect));
+    }
     #[test]fn acceptance_and_confirmation_are_separate_clocks(){
         let t=Instant::now();
         let mut s=Scheduler::with_seed(t,18,6,None).unwrap();
         let sent=t+THROW_INTERVAL;
         let confirmed=sent+Duration::from_millis(1300);
         // Caller records completion only after a matching observation.
-        s.completed(Command::Throw,sent);
+        s.completed(Command::Throw,confirmed);
         assert_eq!(s.next(confirmed,19,20),None);
-        assert_eq!(s.next(sent+THROW_INTERVAL-Duration::from_millis(1),19,20),None);
-        assert_eq!(s.next(sent+THROW_INTERVAL,19,20),Some(Command::Throw));
+        assert_eq!(s.next(confirmed+THROW_INTERVAL-Duration::from_millis(1),19,20),None);
+        assert_eq!(s.next(confirmed+THROW_INTERVAL,19,20),Some(Command::Throw));
         let collect=t+Duration::from_secs(20);
         s.completed(Command::Collect,collect);
         assert_eq!(s.next(collect+Duration::from_secs(18),0,20),None);
@@ -362,13 +388,11 @@ mod tests{
             let mut s=Scheduler::with_seed(t,18,6,None).unwrap();
             let sent=t+THROW_INTERVAL;
             let confirmed=sent+latency;
-            s.completed(Command::Throw,sent);
-            let expected=confirmed.max(sent+THROW_INTERVAL);
+            s.completed(Command::Throw,confirmed);
+            let expected=confirmed+THROW_INTERVAL;
             assert_eq!(s.next(expected,19,20),Some(Command::Throw));
-            if confirmed<sent+THROW_INTERVAL {
-                assert_eq!(s.next(confirmed,19,20),None);
-            }
-            assert_eq!(s.next(sent+THROW_INTERVAL-Duration::from_millis(1),19,20),None);
+            assert_eq!(s.next(confirmed,19,20),None);
+            assert_eq!(s.next(expected-Duration::from_millis(1),19,20),None);
         }
     }
     #[test]fn positive_throw_jitter_is_bounded_and_stable(){

@@ -55,6 +55,24 @@ pub fn verify(before:Frame,after:Frame,command:Command)->Result<(),&'static str>
     };
     if valid{Ok(())}else{Err("result is refused, unknown, or inventory delta disagrees")}
 }
+// A confirmed refusal is not a successful gameplay step. Accept it only
+// when sequence, command, inventory, timing and every other counter agree.
+pub fn verify_cycle_result(before:Frame,after:Frame,command:Command,scheduled:bool)->Result<(),&'static str>{
+    if after.result!=ResultCode::Cooldown{return verify(before,after,command);}
+    let wire=match command{
+        Command::Throw=>WireCommand::Throw,Command::Collect=>WireCommand::Collect,
+        _=>return Err("unexpected cooldown command"),
+    };
+    let [a,r,c,d]=before.snapshot.counters;
+    if !before.valid()||!after.valid()||before.seq.checked_add(1)!=Some(after.seq)
+        ||after.kind!=Kind::Event||after.command!=wire
+        ||before.snapshot.status!=Status::Observed||after.snapshot.status!=Status::Observed
+        ||before.snapshot.inventory!=after.snapshot.inventory||before.snapshot.timing!=after.snapshot.timing
+        ||c.checked_add(1).is_none_or(|next|after.snapshot.counters!=[a,r,next,d]){
+        return Err("cooldown observation inconsistent; no retry");
+    }
+    if scheduled{Ok(())}else{Err("server cooldown; fixed test plan stopped")}
+}
 // Recovery accepts an authoritative fresh stats frame only in sequence.
  // Do not attribute a stats-only difference to the original action.
 pub fn verify_recovery_stats(before:Frame,after:Frame,unresolved:Option<Command>)->Result<(),&'static str>{
@@ -246,6 +264,31 @@ mod tests{
         assert!(throws>0&&collects>0);
         let end=Frame{seq:before.seq+1,kind:Kind::End,snapshot:Snapshot::EMPTY,command:WireCommand::None,result:ResultCode::None};
         assert!(receiver.accept(&end)&&receiver.ended());
+    }
+    #[test]fn cooldown_is_verified_but_not_success(){
+        let mut before=frame(19,15,1434,WireCommand::Throw,ResultCode::Hit);
+        before.snapshot.counters=[17,0,0,0];
+        before.snapshot=before.snapshot.with_timing(18,6);
+        for (command,wire) in [(Command::Throw,WireCommand::Throw),(Command::Collect,WireCommand::Collect)]{
+            let mut after=before;
+            after.seq=20;after.command=wire;after.result=ResultCode::Cooldown;
+            after.snapshot.counters[2]=1;
+            assert!(verify_cycle_result(before,after,command,true).is_ok());
+            assert!(verify_cycle_result(before,after,command,false).is_err());
+            assert!(verify(before,after,command).is_err());
+            for (index,value) in [(0,18),(1,1),(2,2),(3,1)]{
+                let mut bad=after;bad.snapshot.counters[index]=value;
+                assert!(verify_cycle_result(before,bad,command,true).is_err());
+            }
+            let mut bad=after;bad.snapshot.inventory=Some((14,20,1434));
+            assert!(verify_cycle_result(before,bad,command,true).is_err());
+            bad=after;bad.seq+=1;
+            assert!(verify_cycle_result(before,bad,command,true).is_err());
+            bad=after;bad.snapshot.timing=None;
+            assert!(verify_cycle_result(before,bad,command,true).is_err());
+            bad=after;bad.command=WireCommand::Upgrade;
+            assert!(verify_cycle_result(before,bad,command,true).is_err());
+        }
     }
     #[test]fn no_retry_on_refusal_or_gap(){
         let a=frame(2,18,788,WireCommand::Stats,ResultCode::Stats);

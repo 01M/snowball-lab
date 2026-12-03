@@ -885,7 +885,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
         if let Some((frame,received))=event{
             let Some((_,verified_at))=verified.as_ref()else{return Err("response before draft verification".into());};
             if received<*verified_at||result.is_some()||automatic&&submitted_at.is_none_or(|t|received<t){return Err("unexpected template response".into());}
-            crate::plan::verify(baseline,frame,Command::Throw).map_err(|e|format!("template throw rejected: {e}"))?;
+            crate::plan::verify_cycle_result(baseline,frame,Command::Throw,automatic).map_err(|e|format!("template throw rejected: {e}"))?;
             if let Some(sent)=submitted_at{println!("Observed response latency: {} ms",received.saturating_duration_since(sent).as_millis());}
             result=Some(frame);
         }
@@ -1092,7 +1092,7 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                     return Ok((frame,original));
                 }
                 if original.is_some(){return Err("unexpected recovery observation; no further input".into());}
-                plan::verify(baseline,frame,command)?;
+                plan::verify_cycle_result(baseline,frame,command,true)?;
                 baseline=frame;original=Some(frame);
                 if probes==0{return Ok((frame,original));}
             }
@@ -1159,7 +1159,7 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                     plan::verify_recovery_stats(baseline,frame,if original.is_some(){None}else{Some(command)})?;
                     stats=Some(frame);
                 }else if original.is_none(){
-                    plan::verify(baseline,frame,command)?;
+                    plan::verify_cycle_result(baseline,frame,command,true)?;
                     baseline=frame;original=Some(frame);
                     if !sent&&probes==0&&p.phase==Phase::Initial&&setup_readiness(&s,label)==SetupReadiness::Ready{
                         return Ok((frame,original));
@@ -1338,7 +1338,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     let deadline=cycle_steps.map_or(Some(started+Duration::from_secs(180)),|mode|mode.deadline(started));
     let mut scheduler=if cycle_steps.is_some(){
         let (cooldown,batch)=baseline.snapshot.timing.ok_or("cycle requires timing from the v3 plugin and fresh /stats")?;
-        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, full-batch threshold {batch}; throw interval {}ms + 0–{}ms from local input acceptance, confirmation still required.",crate::cycle::THROW_INTERVAL.as_millis(),crate::cycle::THROW_JITTER_MAX_MS);
+        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, full-batch threshold {batch}; throw interval {}ms + 0–{}ms from verified result, confirmation still required.",crate::cycle::THROW_INTERVAL.as_millis(),crate::cycle::THROW_JITTER_MAX_MS);
         Some(crate::cycle::Scheduler::new(Instant::now(),cooldown,batch).ok_or("invalid timing")?)
     }else{None};
     let mut index=0u64;
@@ -1438,7 +1438,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             if let Some((f,received_at))=bridge.poll()?{
                 let Some(t)=submit_started else{return Err("plan stopped: Tracker updated before submission".into());};
                 if received_at<t||observed.is_some(){return Err("plan stopped: unexpected or multiple responses".into());}
-                plan::verify(baseline,f,command).map_err(|e|format!("plan stopped: {e}; no retry"))?;
+                plan::verify_cycle_result(baseline,f,command,scheduler.is_some()).map_err(|e|format!("plan stopped: {e}; no retry"))?;
                 println!("Observed response latency: {} ms",received_at.saturating_duration_since(t).as_millis());
                 observed=Some(f);
             }
@@ -1587,13 +1587,21 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 continue;
             }
         }
+        if confirmed_result==crate::bridge_protocol::ResultCode::Cooldown{
+            let s=scheduler.as_mut().ok_or("server cooldown; fixed test plan stopped")?;
+            input_accepted_at.ok_or("cooldown missing local acceptance time")?;
+            // No confirmed step and no replay of the previous input. Wait
+            // one full command cooldown from the verified refusal, plus margin.
+            let delay=s.cooldown_refused(command,Instant::now());
+            println!("Server cooldown confirmed: {} deferred for {} ms; no successful step counted.",command.text(),delay.as_millis());
+            continue 'cycle;
+        }
         if let Some(s)=scheduler.as_mut().filter(|_|!needs_recovery){
-            // Reaching here requires the existing matching Tracker result and
-            // cleared composer. Local input acceptance is not server receipt.
-            let accepted_at=input_accepted_at.ok_or("confirmed cycle action missing local acceptance time")?;
-            s.completed(command,accepted_at);
+            input_accepted_at.ok_or("confirmed cycle action missing local acceptance time")?;
+            let confirmed_at=Instant::now();
+            s.completed(command,confirmed_at);
             if command==Command::Throw{
-                println!("Next throw interval: {} ms (from local input acceptance).",s.next_throw_at().saturating_duration_since(accepted_at).as_millis());
+                println!("Next throw interval: {} ms (from verified result).",s.next_throw_at().saturating_duration_since(confirmed_at).as_millis());
             }
         }
         println!("Step {step}/{total_label}: matching Tracker event observed ({})",confirmed_result.wire());
