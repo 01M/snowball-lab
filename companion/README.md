@@ -429,3 +429,18 @@ An unmatched begin record is a correlation clue, not proof of causation.
 Identity mode does not read draft contents; Value/Text require an empty
 composer. Use `-SelfTest` to validate trace ordering and redaction without UIA.
 CI runs this offline self-test and parses the script; it does not run Phoenix.
+
+### Local changing-tree read fixture
+
+```powershell
+pwsh -NoProfile -STA -File .\companion\tests\local-uia-read-fixture.ps1
+```
+
+This separate local WPF process replaces an edit control and a list every
+400 ms. The driver binds only the child PID, generated window title and HWND,
+then reads exact fixture IDs. Generation markers bracket independent value
+reads; transitions and provider errors are not accepted as stable data.
+The test records counts, not content, and terminates only its own child.
+The interactive fixture requires a Windows desktop. CI parses the script
+and executes the offline classifier test; it does not exercise the live
+WPF tree or Phoenix. A pass cannot establish compatibility with AccessKit.

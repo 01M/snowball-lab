@@ -127,6 +127,16 @@ jobs:
           pwsh -NoProfile -File ./companion/tests/phoenix-read-trace.ps1 -SelfTest
           if ($LASTEXITCODE -ne 0) { throw 'Phoenix trace self-test failed' }
 
+      - name: Validate changing-tree read fixture offline
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './companion/tests/local-uia-read-fixture.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+          pwsh -NoProfile -File ./companion/tests/local-uia-read-fixture.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'Local read fixture self-test failed' }
+
       - name: Run Companion regression and loopback tests
         shell: pwsh
         run: |
