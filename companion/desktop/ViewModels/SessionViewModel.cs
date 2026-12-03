@@ -23,6 +23,10 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private readonly ObservationHistory history = new();
     private readonly ObservationReader observationReader = new();
     private SessionOutcome? sessionOutcome;
+    private Observation? lastObserved;
+    private bool metricsHistorical;
+    public bool MetricsHistorical => metricsHistorical;
+    private void SetMetricsHistorical(bool value) => Set(ref metricsHistorical, value, nameof(MetricsHistorical));
     private SessionReportBuilder? reportBuilder;
     private double inventoryPercent, progressPercent;
     private bool followLog = true;
@@ -110,13 +114,14 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         "Connecting" => "Starting local receiver",
         "Stopping" => "Stopping local process",
         "Completed" or "Stopped" => "Local receiver stopped",
+        "Focus lost" => "Input stopped; no automatic restart",
         "Error" => "Check session activity",
         "Ending" => "Plugin stream ending",
         _ => "Local receiver offline"
     };
     public Avalonia.Media.IBrush StateBrush => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(State switch
     {
-        "Receiving" => "#6FD9B0", "Error" => "#F2A5A9", "Idle stream" or "Stopping" => "#EDBD79",
+        "Receiving" => "#6FD9B0", "Error" => "#F2A5A9", "Idle stream" or "Stopping" or "Focus lost" => "#EDBD79",
         "Listening" or "Connecting" => "#82D6FA", _ => "#8491A7"
     }));
     private void HistoryChanged()
@@ -297,6 +302,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         reportBuilder = new SessionReportBuilder(DateTimeOffset.UtcNow, CurrentMode, request.ExpectedSteps);
         int? exitCode = null;
         string failureKind = "none";
+        lastObserved = null;
+        SetMetricsHistorical(false);
         InventoryPercent = ProgressPercent = 0;
         Inventory = Coins = Cooldown = Batch = Progress = "—"; Channel = "Not bound"; Counters = "Waiting for observation";
         finalizing = false;
@@ -320,7 +327,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             failureKind = "none";
             while (Drain()) { }
             var result = outcome.Finish(exitCode.Value, observationReader.Faulted || observationReader.HasIncompleteFrame);
-            if (result.State == "Error") failureKind = observationReader.Faulted || observationReader.HasIncompleteFrame ? "observation_integrity" : outcome.Faulted ? "completion_integrity" : exitCode != 0 ? "worker_exit" : "missing_completion";
+            if (result.State == "Focus lost") failureKind = outcome.ReadinessFailureKind ?? "worker_exit";
+            if (result.State == "Error") failureKind = observationReader.Faulted || observationReader.HasIncompleteFrame ? "observation_integrity" : outcome.Faulted ? "completion_integrity" : exitCode != 0 ? outcome.ReadinessFailureKind ?? "worker_exit" : "missing_completion";
             State = result.State;
             Report($"Worker exited: {exitCode}. {result.Summary} Stop the plugin stream before restarting.");
         }
@@ -329,7 +337,15 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             finalizing = true;
             Changed(nameof(CanStop));
-            InvalidateObservation();
+            // Display only the last complete observation from this session.
+            // Historical data is not live and never feeds the worker.
+            if (lastObserved is { } last)
+            {
+                Inventory = last.Inventory; Coins = last.Coins;
+                InventoryPercent = last.Percent; Cooldown = last.Cooldown; Batch = last.Batch;
+                SetMetricsHistorical(true);
+            }
+            else InvalidateObservation();
             if (history.Gap()) HistoryChanged();
             try
             {
@@ -428,6 +444,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     }
     private void ApplyObservation(Observation observation)
     {
+        if (observation.Inventory != "—" && !observationReader.Faulted && sessionOutcome?.Faulted != true)
+            lastObserved = observation;
         Inventory = observation.Inventory; Coins = observation.Coins;
         InventoryPercent = observation.Percent; Cooldown = observation.Cooldown; Batch = observation.Batch;
         Counters = observation.Counters;

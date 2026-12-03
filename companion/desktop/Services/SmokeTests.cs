@@ -330,6 +330,25 @@ internal static class SmokeTests
             duplicateEnd.Observe("Bridge ended by plugin. Rejected requests: 0");
             duplicateEnd.Observe("Bridge ended by plugin. Rejected requests: 0");
             if (!duplicateEnd.Faulted || duplicateEnd.Finish(0, false).State != "Error") return 91;
+            foreach (var (message, kind) in new[] {
+                ("foreground changed", "foreground_changed"),
+                ("composer focus lost", "composer_focus_lost") })
+            {
+                var focus = new SessionOutcome(null);
+                focus.Observe("Step 1/unlimited: matching Tracker event observed (hit)");
+                focus.Observe("Error: Companion: cycle stopped: " + message);
+                if (focus.ReadinessFailureKind != kind || focus.Finish(1, false).State != "Focus lost" ||
+                    focus.Finish(1, true).State != "Error" || focus.Confirmed != 1) return 92;
+                focus.RequestStop();
+                if (focus.Finish(1, false).State != "Stopped") return 93;
+            }
+            var invalidDraft = new SessionOutcome(null);
+            invalidDraft.Observe("Error: Companion: cycle stopped: composer contains text");
+            if (invalidDraft.ReadinessFailureKind != "composer_not_empty" ||
+                invalidDraft.Finish(1, false).State != "Error") return 94;
+            var unknownStop = new SessionOutcome(null);
+            unknownStop.Observe("Error: Companion: cycle stopped: composer not ready");
+            if (unknownStop.ReadinessFailureKind is not null || unknownStop.Finish(1, false).State != "Error") return 95;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

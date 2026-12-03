@@ -40,6 +40,7 @@
    <Grid Grid.Row="1" Name="PageHost" ClipToBounds="True">
     <ScrollViewer IsVisible="{Binding ShowOverview}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <StackPanel Spacing="14">
+      <TextBlock IsVisible="{Binding MetricsHistorical}" Classes="caption" Foreground="#EDBD79" Text="Last observed values · session ended · not live" TextWrapping="Wrap"/>
       <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
        <Border Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Snowballs"/><TextBlock Name="InventoryMetric" Classes="metric" Text="{Binding Inventory}"/><ProgressBar Classes="meter" Value="{Binding InventoryPercent, Mode=OneWay}" Maximum="100" Height="5"/></StackPanel></Border>
        <Border Grid.Column="1" Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Coins"/><TextBlock Name="CoinsMetric" Classes="metric" Foreground="#EDBD79" Text="{Binding Coins}"/><TextBlock Classes="caption" Text="Observed balance"/></StackPanel></Border>

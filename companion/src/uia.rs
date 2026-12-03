@@ -747,10 +747,16 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 if bridge.poll()?.is_some(){return Err("cycle stopped: unexpected Tracker update while waiting".into());}
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
                 let s=snapshot(&automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
-                if s.composer_name!=label||!s.focused||s.read_only||!s.value.is_empty()
-                    ||s.document.as_ref()!=Some(&s.value)||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
-                    return Err("cycle stopped: composer not ready".into());
-                }
+                // Diagnostic reason only; the same readiness checks remain mandatory.
+                // Recheck the window after sampling: the user may have switched during UIA.
+                if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
+                if s.composer_name!=label{return Err("cycle stopped: composer label changed".into());}
+                if s.read_only{return Err("cycle stopped: composer read-only".into());}
+                if !s.value.is_empty(){return Err("cycle stopped: composer contains text".into());}
+                if s.document.as_ref()!=Some(&s.value){return Err("cycle stopped: composer text inconsistent".into());}
+                if !s.suggestions.is_empty(){return Err("cycle stopped: slash suggestions visible".into());}
+                if !s.argument_lists.is_empty(){return Err("cycle stopped: argument list visible".into());}
+                if !s.focused{return Err("cycle stopped: composer focus lost".into());}
                 let (balls,capacity,_)=baseline.snapshot.inventory.ok_or("missing inventory")?;
                 if let Some(command)=scheduler.next(Instant::now(),balls,capacity){break command;}
                 if !waiting_reported{

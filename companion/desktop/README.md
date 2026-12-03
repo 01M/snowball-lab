@@ -245,3 +245,14 @@ its confirmed prefix. Repeated or malformed plugin end markers are rejected.
 A report with an integrity fault describes only the prefix confirmed before
 the fault, not the actual total activity. The worker's execution behavior and
 wire protocol are unchanged.
+
+### Focus-loss reporting and historical metrics
+
+Idle cycle readiness failures now identify the failed condition without logging
+composer contents. The same guard conditions remain mandatory, with an extra
+foreground check after sampling. Only exact idle focus-loss errors receive
+`Focus lost`; integrity failures and other errors remain errors. No automatic
+resume, focus capture or timing changes. Overview retains the last complete
+observation of the ended session with an explicit non-live label; a new session
+clears it. Report schema stays at version 3, with more specific FailureKind
+values. The actual focus transition and UI layout require Windows verification.
