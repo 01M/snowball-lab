@@ -716,3 +716,19 @@ control actions is introduced. If the foreground changes and returns
 between native checks, that transient change may not be observed.
 Tests cover the typed distinction and rejection of missing snapshots,
 other errors and non-pausing modes.
+
+### UIA stability audit — 4.1: readiness before result boundaries
+
+Both ordinary and template result waits now share the current-snapshot
+readiness predicate. After observed clearance, a changed/nonempty
+composer cannot pass through a timeout branch into recovery before its
+readiness is checked. The ordinary Finished phase checks the predicate
+before the result-wait decision rather than after it. Template clearance
+requires a ready snapshot. Existing result verification, deadline values,
+focus pause and control operations remain unchanged. Unit tests cover
+wrong label, draft, focus, read-only state, inconsistent document and
+reported picker evidence. This predicate checks evidence available in
+the snapshot; it does not prove that the provider exposes every menu
+(notably, list reads remain conditional on slash-shaped drafts).
+Long focus pauses and expired result classification remain separate
+audit items. No live Phoenix test is implied.

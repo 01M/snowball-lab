@@ -60,6 +60,16 @@ pub fn setup_readiness(s: &Snapshot, expected: &str) -> SetupReadiness {
     if s.focused { SetupReadiness::Ready } else { SetupReadiness::Wait }
 }
 
+// A previously cleared draft must still be empty and ready on the current
+// observation before settling a result or crossing a recovery boundary.
+pub fn result_readiness(s: &Snapshot, expected: &str) -> Result<(), &'static str> {
+    match setup_readiness(s, expected) {
+        SetupReadiness::Ready => Ok(()),
+        SetupReadiness::Wait => Err("composer focus lost while awaiting result"),
+        SetupReadiness::Stop => Err("composer changed while awaiting result"),
+    }
+}
+
 // The index of the release corresponding to the last accepted down
 // event in an incomplete adjacent-pair input batch.
 pub fn unpaired_release_index(accepted:usize,total:usize)->Option<usize>{
@@ -311,6 +321,32 @@ mod tests {
         let mut s = sample("");
         s.argument_lists.push(ArgumentList { container: "members".into(), visible_items: 1, selected_items: 1 });
         assert_eq!(setup_readiness(&s, "test"), SetupReadiness::Stop);
+    }
+
+    #[test]
+    fn result_readiness_requires_a_fresh_empty_consistent_composer() {
+        let ready = sample("");
+        assert_eq!(result_readiness(&ready, "test"), Ok(()));
+        let changed = Err("composer changed while awaiting result");
+        assert_eq!(result_readiness(&ready, "other"), changed);
+        assert_eq!(result_readiness(&sample("user draft"), "test"), changed);
+        let mut s = ready.clone();
+        s.focused = false;
+        assert_eq!(result_readiness(&s, "test"), Err("composer focus lost while awaiting result"));
+        let mut s = ready.clone();
+        s.read_only = true;
+        assert_eq!(result_readiness(&s, "test"), changed);
+        let mut s = ready.clone();
+        s.document = None;
+        assert_eq!(result_readiness(&s, "test"), changed);
+        s.document = Some("different".into());
+        assert_eq!(result_readiness(&s, "test"), changed);
+        let mut s = ready.clone();
+        s.suggestions = menu(Command::Collect, true).suggestions;
+        assert_eq!(result_readiness(&s, "test"), changed);
+        let mut s = ready;
+        s.argument_lists.push(ArgumentList { container: "members".into(), visible_items: 1, selected_items: 1 });
+        assert_eq!(result_readiness(&s, "test"), changed);
     }
 
     #[test]

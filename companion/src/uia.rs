@@ -1,5 +1,5 @@
 use crate::model::{argument_like, is_command_label, ArgumentList, Command, Snapshot, Suggestion};
-use crate::prepare::{Action, Outcome, Phase, Preparation, SetupReadiness, setup_readiness};
+use crate::prepare::{Action, Outcome, Phase, Preparation, SetupReadiness, setup_readiness, result_readiness};
 use std::{thread, time::{Duration, Instant}};
 use windows::{
     core::{Interface, Result, VARIANT},
@@ -755,6 +755,11 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
         if s.read_only{return Err("template composer read-only".into());}
         if s.document.as_ref()!=Some(&s.value){return Err("template composer text inconsistent".into());}
         if !s.focused{return Err("template composer focus lost".into());}
+        // Previously observed clearance is not permission to use a changed
+        // composer at a result or recovery boundary.
+        if cleared{
+            result_readiness(&s,label).map_err(|_|"template draft changed after verification; no further input")?;
+        }
         let event=match pending.take(){Some(event)=>Some(event),None=>bridge.poll()?};
         if let Some((frame,received))=event{
             let Some((_,verified_at))=verified.as_ref()else{return Err("response before draft verification".into());};
@@ -765,7 +770,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
         }
         // A returned, empty composer may settle an already queued result before
         // applying the response timeout; no new input is involved.
-        if verified.is_some()&&input_accepted_at.is_some()&&s.value.is_empty()&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){
+        if verified.is_some()&&input_accepted_at.is_some()&&result_readiness(&s,label).is_ok(){
             cleared=true;
             passive_read.verified(Instant::now());
             if let Some(frame)=result{
@@ -811,7 +816,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
         if s.value.is_empty(){
             if verified.is_some(){
                 if automatic&&submitted_at.is_none(){return Err("draft cleared before authorized submission".into());}
-                cleared=true;
+                if result_readiness(&s,label).is_ok(){cleared=true;}
             }
             if cleared&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){
                 if let Some(frame)=result{
@@ -1321,6 +1326,11 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during read".into());}
             let s=sample.ok_or("plan stopped: UI snapshot unavailable")?;
             if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){return Err("plan stopped: composer changed or inconsistent".into());}
+            // Validate current readiness before any result timeout can
+            // transfer control to recovery. A Finished phase is historical.
+            if p.phase==Phase::Finished{
+                result_readiness(&s,label).map_err(|reason|format!("plan stopped: {reason}"))?;
+            }
             if !(p.phase==Phase::Finished&&observed.is_some()){
             if scheduler.is_some()&&p.phase==Phase::Finished&&observed.is_none()&&input_accepted_at.is_some(){
                 let elapsed=input_accepted_at.expect("checked acceptance").elapsed();
@@ -1340,8 +1350,6 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             }
             }
             if p.phase==Phase::Finished{
-                if !s.value.is_empty()||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){return Err("plan stopped: composer changed while awaiting result".into());}
-                if !s.focused{return Err("plan stopped: composer focus lost while awaiting result".into());}
                 passive_read.verified(Instant::now());
                 if let Some(f)=observed{
                     if late_reported{println!("Late Tracker result verified; original action settled.");}
