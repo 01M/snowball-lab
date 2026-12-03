@@ -15,7 +15,7 @@ Your snowball stats, leaderboard trends and upgrade strategies — right inside 
 ![Built with Rust](https://img.shields.io/badge/Rust-WebAssembly-30363d?logo=rust)
 ![Languages](https://img.shields.io/badge/languages-EN%20%2F%20RU-6baed6)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6baed6)](LICENSE)
-[![WASM release downloads](https://img.shields.io/github/downloads/01M/snowball-lab/total/snowball-lab.wasm?label=WASM%20downloads&color=6baed6)](https://github.com/01M/snowball-lab/releases)
+[![WASM release downloads](https://img.shields.io/github/downloads/01M/snowball-lab/snowball-lab.wasm?displayAssetName=false&label=WASM%20downloads&color=6baed6)](https://github.com/01M/snowball-lab/releases)
 
 </div>
 
