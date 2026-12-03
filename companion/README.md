@@ -773,3 +773,21 @@ The limit is a conservative safety decision, not a measured Phoenix
 recovery threshold. COM blocking and crash screens without a composer
 can still leave a paused session waiting; no hard process watchdog is
 introduced. A regression covers the stale counter and reset.
+
+### UIA stability audit — 4.5: queue admission before acknowledgement
+
+The receive-only local Bridge reserves queue capacity under a mutex
+before sending the existing acknowledgement. The frame becomes visible
+to the consumer only after the write succeeds. A full queue is not
+acknowledged; an ACK write failure or receiver fault makes the queue
+fail closed, rather than letting an already buffered prefix authorize
+further input. A clean close retains FIFO access to committed frames.
+The queue remains bounded at 32 entries; this is integrity protection,
+not unlimited buffering. The consumer may wait for the local ACK write
+(up to the existing socket write timeout, subject to OS behavior).
+A successful socket write does not prove remote receipt or durable
+storage. The printed Tracker frame still represents an observation,
+not a confirmed gameplay step. Standalone bridge behavior, wire schema,
+WASM and input policy are unchanged. Synthetic regression tests cover
+capacity, absent ACK on overflow, sticky faults, failed ACK, FIFO and
+clean versus failed closure. No live integration run is implied.

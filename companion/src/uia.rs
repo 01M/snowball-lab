@@ -425,25 +425,26 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
 // The bridge remains receive-only. The plan is supplied locally at launch;
 // no network frame can enqueue a new action.
 struct PlanBridge{
-    rx:std::sync::mpsc::Receiver<(crate::bridge_protocol::Frame,Instant)>,
+    queue:std::sync::Arc<crate::bridge::ObservationQueue>,
     stop:std::sync::Arc<std::sync::atomic::AtomicBool>,
     worker:Option<thread::JoinHandle<()>>,
 }
 impl PlanBridge{
     fn start(unlimited:bool)->Self{
-        use std::sync::{Arc,atomic::{AtomicBool,Ordering},mpsc};
-        let (tx,rx)=mpsc::sync_channel(32);
+        use std::{io::Write,sync::{Arc,atomic::{AtomicBool,Ordering}}};
+        let queue=Arc::new(crate::bridge::ObservationQueue::default());
+        let producer=queue.clone();
         let stop=Arc::new(AtomicBool::new(false));let flag=stop.clone();
         let worker=thread::spawn(move||{
-            if let Err(e)=crate::bridge::serve(unlimited,||flag.load(Ordering::Acquire),|f|tx.try_send((f,Instant::now())).is_ok()){
-                eprintln!("Bridge: {e}");
-            }
+            let outcome=crate::bridge::serve(unlimited,||flag.load(Ordering::Acquire),
+                |f,stream,reply|producer.publish(f,||stream.write_all(reply)));
+            producer.finish(outcome.is_err());
+            if let Err(e)=outcome{eprintln!("Bridge: {e}");}
         });
-        Self{rx,stop,worker:Some(worker)}
+        Self{queue,stop,worker:Some(worker)}
     }
     fn poll(&self)->std::result::Result<Option<(crate::bridge_protocol::Frame,Instant)>,Box<dyn std::error::Error>>{
-        use std::sync::mpsc::TryRecvError;
-        match self.rx.try_recv(){Ok(f)=>Ok(Some(f)),Err(TryRecvError::Empty)=>Ok(None),Err(TryRecvError::Disconnected)=>Err("diagnostic receiver disconnected".into())}
+        Ok(self.queue.poll()?)
     }
 }
 impl Drop for PlanBridge{

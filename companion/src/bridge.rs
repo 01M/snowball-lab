@@ -2,6 +2,51 @@
 use std::{io::{self, Read, Write}, net::{TcpListener, TcpStream}, time::{Duration, Instant}, thread};
 use crate::bridge_protocol::{self,ADDRESS,PATH,MAX_BODY,Frame,Receiver};
 const MAX_HEADER:usize=4096;
+const OBSERVATION_CAPACITY:usize=32;
+type Observation=(Frame,Instant);
+
+#[derive(Default)]
+struct QueueState{
+    frames:std::collections::VecDeque<Observation>,
+    closed:bool,
+    fault:Option<&'static str>,
+}
+
+// One producer, one consumer. Capacity is reserved under the lock before
+// ACK. Consumers cannot read an unacknowledged frame. Any failed delivery
+// invalidates the queue rather than silently dropping an observation.
+#[derive(Default)]
+pub struct ObservationQueue{state:std::sync::Mutex<QueueState>}
+impl ObservationQueue{
+    pub fn publish(&self,frame:Frame,ack:impl FnOnce()->io::Result<()>)->Result<(),&'static str>{
+        let mut state=self.state.lock().map_err(|_|"diagnostic queue lock poisoned")?;
+        if state.closed||state.fault.is_some(){return Err("diagnostic queue closed or failed");}
+        if state.frames.len()>=OBSERVATION_CAPACITY{
+            state.fault=Some("diagnostic consumer queue full; no acknowledgement");
+            return Err("diagnostic consumer queue full; no acknowledgement");
+        }
+        let received_at=Instant::now();
+        if ack().is_err(){
+            state.fault=Some("snapshot acknowledgement failed; restart session");
+            return Err("snapshot acknowledgement failed; restart session");
+        }
+        state.frames.push_back((frame,received_at));
+        Ok(())
+    }
+    pub fn finish(&self,failed:bool){
+        if let Ok(mut state)=self.state.lock(){
+            state.closed=true;
+            if failed&&state.fault.is_none(){state.fault=Some("diagnostic receiver failed");}
+        }
+    }
+    pub fn poll(&self)->Result<Option<Observation>,&'static str>{
+        let mut state=self.state.lock().map_err(|_|"diagnostic queue lock poisoned")?;
+        if let Some(reason)=state.fault{return Err(reason);}
+        if let Some(frame)=state.frames.pop_front(){return Ok(Some(frame));}
+        if state.closed{return Err("diagnostic receiver disconnected");}
+        Ok(None)
+    }
+}
 
 fn headers(raw: &[u8], key: &str) -> Result<usize, &'static str> {
     let text=std::str::from_utf8(raw).map_err(|_|"invalid HTTP header encoding")?;
@@ -65,7 +110,8 @@ fn read_request(stream: &mut TcpStream, key: &str, deadline: Instant) -> Result<
 
 pub fn run()->Result<(),Box<dyn std::error::Error>>{
     if std::env::args().skip(1).ne(["--bridge"]){return Err("--bridge is a standalone mode".into());}
-    serve(false, ||false, |_|true)
+    serve(false, ||false, |_,stream,reply|stream.write_all(reply)
+        .map_err(|_|"snapshot acknowledgement failed; restart session"))
 }
 
 fn session_deadline(unlimited:bool,now:Instant)->Option<Instant>{
@@ -75,7 +121,9 @@ fn request_deadline(session:Option<Instant>,now:Instant)->Instant{
     let request=now+Duration::from_secs(2);
     session.map_or(request,|d|d.min(request))
 }
-pub fn serve(unlimited:bool,mut stopped:impl FnMut()->bool, mut received:impl FnMut(Frame)->bool)->Result<(),Box<dyn std::error::Error>>{
+pub fn serve(unlimited:bool,mut stopped:impl FnMut()->bool,
+    mut deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>)
+    ->Result<(),Box<dyn std::error::Error>>{
     let key=std::env::var("SNOWBALL_BRIDGE_KEY").map_err(|_|"set SNOWBALL_BRIDGE_KEY first")?;
     if !bridge_protocol::valid_key(&key){return Err("bridge key must be 32 hexadecimal characters".into());}
     let listener=TcpListener::bind(ADDRESS)?;
@@ -109,10 +157,7 @@ pub fn serve(unlimited:bool,mut stopped:impl FnMut()->bool, mut received:impl Fn
                             let [a,r,c,d]=f.snapshot.counters;
                             println!("accepted: {a} | rejected: {r} | cooldowns: {c} | duplicates: {d}");
                         }
-                        if stream.write_all(reply.as_bytes()).is_err(){
-                            return Err("snapshot accepted locally but acknowledgement failed; restart session".into());
-                        }
-                        if !received(f){return Err("diagnostic consumer stopped or queue full".into());}
+                        deliver(f,&mut stream,reply.as_bytes())?;
                         if receiver.ended(){println!("Bridge ended by plugin. Rejected requests: {rejected}");return Ok(());}
                     }
                     refused=>{
@@ -136,6 +181,44 @@ mod tests{
     const KEY:&str="0123456789abcdef0123456789abcdef";
     fn request(extra:&str)->String{
         format!("POST {PATH} HTTP/1.1\r\nHost: {ADDRESS}\r\nContent-Type: text/plain\r\nAuthorization: Bearer {KEY}\r\nContent-Length: 30{extra}")
+    }
+    fn fixture_frame()->Frame{
+        Frame::parse(b"v3,1,start,missing,-,-,-,0,0,0,0,none,none,-,-").unwrap()
+    }
+    #[test]fn observation_queue_reserves_capacity_before_ack(){
+        let q=ObservationQueue::default();
+        for seq in 1..=OBSERVATION_CAPACITY{
+            let mut f=fixture_frame();f.seq=seq as u64;
+            q.publish(f,||Ok(())).unwrap();
+        }
+        let mut called=false;
+        assert!(q.publish(fixture_frame(),||{called=true;Ok(())}).is_err());
+        assert!(!called);
+        assert!(q.poll().is_err());
+        assert!(q.publish(fixture_frame(),||panic!("faulted queue must not ack")).is_err());
+    }
+    #[test]fn observation_queue_ack_failure_invalidates_pending_frames(){
+        let q=ObservationQueue::default();
+        q.publish(fixture_frame(),||Ok(())).unwrap();
+        assert!(q.publish(fixture_frame(),||Err(io::Error::other("fixture failure"))).is_err());
+        assert!(q.poll().is_err());
+        assert_eq!(q.state.lock().unwrap().frames.len(),1);
+    }
+    #[test]fn observation_queue_preserves_fifo_and_distinguishes_close(){
+        let q=ObservationQueue::default();
+        assert!(q.poll().unwrap().is_none());
+        for seq in 1..=3{
+            let mut f=fixture_frame();f.seq=seq;
+            q.publish(f,||Ok(())).unwrap();
+        }
+        q.finish(false);
+        for seq in 1..=3{assert_eq!(q.poll().unwrap().unwrap().0.seq,seq);}
+        assert!(q.poll().is_err());
+        assert!(q.publish(fixture_frame(),||panic!("closed queue must not ack")).is_err());
+        let failed=ObservationQueue::default();
+        failed.publish(fixture_frame(),||Ok(())).unwrap();
+        failed.finish(true);
+        assert!(failed.poll().is_err());
     }
     #[test]fn continuous_receiver_keeps_per_request_deadline(){
         let t=Instant::now();
