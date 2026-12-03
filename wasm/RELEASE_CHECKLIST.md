@@ -283,3 +283,9 @@ Do not treat dev.24 as the final release candidate. Cleanup is complete in sourc
 ## 29. Release presentation and documentation closure
 
 - [x] User screenshot confirms duplicate H1 removed from the published v2.1.1 release description. Workflow commit 4bf753c2d2bc7f27a2d71a9140d40b8866d4a7de separates the title and body for future drafts and validates a nonempty body. [CI #9](https://github.com/01M/snowball-lab/actions/runs/46960790462) succeeded. The new draft path has not yet been executed; no new tag required for documentation cleanup.
+
+## 30. v2.1.2 channel-support candidate (2026-12-03)
+
+- [x] User supplied second channel ID 1578079430520209449 and confirmed matching personal stats across channels. Inspected pinned Sunbird gateway WIT and host imports.rs: independent subscription IDs, exact channel matching and dispatch to matching tags; no need for broader subscriptions or new grants.
+- [x] Candidate source uses one exact two-channel allowlist, four subscriptions and unchanged identity/order/dedup/storage paths. Added three synthetic native tests (allowlist, alternating shared tracker and duplicates, late response and recovery). They do not exercise live host routing.
+- [ ] CI (176 expected tests and WASM packaging), actual second-channel delivery and existing first-channel operation; compare public leaderboard scope before publishing. No host test or public release claimed. Generate version-specific notices for the eventual draft; v2.1.1 remains stable.

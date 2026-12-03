@@ -4,6 +4,12 @@ use std::collections::BTreeMap;
 pub const NAMES: [&str; 4] = ["Bigger Pockets", "Snow Shovel", "Aim Training", "Warm Mittens"];
 const MAX_SEEN: usize = 4096;
 
+// Exact allowlist: keep the host subscriptions and guest routing in sync.
+pub const GAME_CHANNELS: [u64; 2] = [1575194420809048094, 1578079430520209449];
+pub fn game_channel(channel: Option<u64>) -> bool {
+    channel.is_some_and(|id| GAME_CHANNELS.contains(&id))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stats {
     pub balls: u32, pub capacity: u32, pub coins: u32, pub hits: u32,
@@ -401,6 +407,47 @@ mod tests {
         .into_iter().map(|(k,v)|(k.into(),v.into())).collect()
     }
     fn seeded()->Tracker {let mut t=Tracker::default();t.apply(1,1,Response::Stats(parse_stats(&fields()).unwrap()));t}
+    #[test]fn game_channel_allowlist_is_exact(){
+        assert_ne!(GAME_CHANNELS[0],GAME_CHANNELS[1]);
+        assert!(game_channel(Some(1575194420809048094)));
+        assert!(game_channel(Some(1578079430520209449)));
+        for id in [None,Some(0),Some(1575194420809048093),Some(1578079430520209450),Some(u64::MAX)]{
+            assert!(!game_channel(id));
+        }
+    }
+    // Synthetic routing fixture: the real host uses the same allowlist before
+    // the existing author, caller, message and response validation.
+    fn route_game(t:&mut Tracker,channel:u64,id:u64,key:u64,r:Response)->&'static str{
+        if !game_channel(Some(channel)){return "ignored channel";}
+        t.apply(id,key,r)
+    }
+    #[test]fn alternating_channels_share_one_tracker_and_dedup(){
+        let [a,b]=GAME_CHANNELS;let mut t=Tracker::default();
+        let initial=parse_stats(&fields()).unwrap();
+        assert_eq!(route_game(&mut t,a,1,1,Response::Stats(initial.clone())),"stats accepted");
+        let r=Response::Collect{gained:4,left:6,capacity:8};
+        assert_eq!(route_game(&mut t,b,2,2,r.clone()),"event accepted");
+        assert_eq!(route_game(&mut t,b,2,2,r.clone()),"duplicate");
+        assert_eq!(route_game(&mut t,a,2,2,r),"duplicate");
+        assert_eq!(route_game(&mut t,a,3,3,Response::Throw{hit:true,reward:10,left:5}),"event accepted");
+        let state=t.state.clone().unwrap();
+        assert_eq!((state.balls,state.coins,state.hits,state.collected),(5,264,37,79));
+        assert_eq!(route_game(&mut t,42,99,99,Response::Invalid("unrelated")),"ignored channel");
+        assert_eq!(route_game(&mut t,b,4,4,Response::Stats(state.clone())),"stats accepted");
+        assert_eq!(t.state,Some(state));assert!(t.stale.is_none());
+        assert_eq!(t.segment,1);assert_eq!(t.duplicates,2);
+        assert_eq!((t.review.collections,t.review.collected,t.review.throws(),t.review.coins),(1,4,1,10));
+    }
+    #[test]fn cross_channel_late_response_keeps_conservative_recovery(){
+        let [a,b]=GAME_CHANNELS;let mut t=seeded();
+        assert_eq!(route_game(&mut t,b,3,3,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
+        let state=t.state.clone().unwrap();
+        assert_eq!(route_game(&mut t,a,2,2,Response::Throw{hit:false,reward:3,left:0}),"out of order; refresh stats");
+        assert_eq!(t.state,Some(state.clone()));assert!(t.stale.is_some());
+        assert_eq!(t.review.throws(),1);
+        assert_eq!(route_game(&mut t,a,4,4,Response::Stats(state)),"stats accepted");
+        assert!(t.stale.is_none());assert_eq!(t.reconciliation,"recovered from stale");
+    }
     #[test]fn observed_refusal_grammar(){
         assert_eq!(parse_content("throw","You *could* throw a snowball at yourself, but that’s just sad. ☃️"),Response::SelfTarget);
         assert_eq!(parse_content("throw","You could throw a snowball at yourself, but that's just sad. ⛄"),Response::SelfTarget);

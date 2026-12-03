@@ -1,6 +1,6 @@
 # Snowball Lab — roadmap and deferred work
 
-**Status (2026-12-02): v2.1.1 released; no active release-development milestone.** The 2.1.0 milestone and its 2.1.1 reliability follow-up are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
+**Status (2026-12-03): v2.1.1 stable; v2.1.2 channel-support candidate in development.** The 2.1.0 milestone and its 2.1.1 reliability follow-up are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
 
 ## Delivered in the 2.1 series
 
@@ -22,7 +22,7 @@ Native CI passed 173/173 for 2.1.1. The preceding 2.1.0 had sampled Phoenix upgr
 | Performance | Controlled Phoenix memory/redraw/soak measurements; defer broad refactors until evidence supports them. |
 | Release tooling | Verify title/body separation on the next real draft; repeat dependency review for each release, generate matching notices and preserve exact artifact identity. |
 
-No new feature or version is scheduled by this document. Prioritize observed problems and user-approved work. Maintain storage compatibility and observer-only scope; do not delete existing data, fabricate evidence, treat queued writes as durable or publish without explicit approval.
+The current narrow milestone is second-channel support; no additional features are scheduled by this document. Prioritize observed problems and user-approved work. Maintain storage compatibility and observer-only scope; do not delete existing data, fabricate evidence, treat queued writes as durable or publish without explicit approval.
 
 ## Historical 2.1.0 planning record (dev.43)
 
