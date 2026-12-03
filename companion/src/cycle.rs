@@ -11,6 +11,12 @@ pub const THROW_JITTER_MAX_MS:u64=200;
 // Once input has been accepted and its draft has cleared, a delayed
 // observation can still settle that same action. No new input in this wait.
 pub const LATE_RESULT_LIMIT:Duration=Duration::from_secs(120);
+// One retry of a read-only snapshot, never a control action.
+pub const ELEMENT_NOT_AVAILABLE:u32=0x80040201;
+pub fn stale_read_delay(code:u32,remaining:Option<Duration>)->Option<Duration>{
+    let delay=Duration::from_millis(500);
+    (code==ELEMENT_NOT_AVAILABLE&&remaining.is_none_or(|r|r>delay)).then_some(delay)
+}
 // Read-only recovery probes are intentionally infrequent during an outage.
 pub fn recovery_backoff(attempt:u32)->Duration{
     Duration::from_secs(15u64<<attempt.min(3))
@@ -186,6 +192,17 @@ mod tests{
             assert_eq!(result_wait(normal,normal),ResultWait::Late);
             assert_eq!(result_wait(LATE_RESULT_LIMIT-Duration::from_millis(1),normal),ResultWait::Late);
             assert_eq!(result_wait(LATE_RESULT_LIMIT,normal),ResultWait::Expired);
+        }
+    }
+    #[test]fn stale_read_delay_only_accepts_element_unavailable_with_budget(){
+        let delay=Duration::from_millis(500);
+        assert_eq!(stale_read_delay(ELEMENT_NOT_AVAILABLE,None),Some(delay));
+        assert_eq!(stale_read_delay(ELEMENT_NOT_AVAILABLE,Some(delay+Duration::from_millis(1))),Some(delay));
+        for remaining in [Duration::ZERO,Duration::from_millis(499),delay]{
+            assert_eq!(stale_read_delay(ELEMENT_NOT_AVAILABLE,Some(remaining)),None);
+        }
+        for code in [0x80040200,0x80010108,0x800706ba,0x80004005]{
+            assert_eq!(stale_read_delay(code,None),None);
         }
     }
     #[test]fn passive_result_boundaries_do_not_extend_existing_timeouts(){

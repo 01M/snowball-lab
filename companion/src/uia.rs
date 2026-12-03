@@ -64,11 +64,14 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
         let value = composer.GetCurrentPattern(UIA_ValuePatternId)?
             .cast::<IUIAutomationValuePattern>()?;
         let draft = value.CurrentValue()?.to_string();
-        let document = composer.GetCurrentPattern(UIA_TextPatternId)
+        let document = match composer.GetCurrentPattern(UIA_TextPatternId)
             .and_then(|p| p.cast::<IUIAutomationTextPattern>())
             .and_then(|p| p.DocumentRange())
-            .and_then(|r| r.GetText(-1))
-            .ok().map(|s| s.to_string());
+            .and_then(|r| r.GetText(-1)){
+                Ok(text)=>Some(text.to_string()),
+                Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>return Err(e),
+                Err(_)=>None,
+            };
         let mut suggestions = Vec::new();
         let mut argument_lists: Vec<ArgumentList> = Vec::new();
         if draft.starts_with('/') {
@@ -119,6 +122,30 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
             argument_lists,
         }))
     }
+}
+
+// Only a read-only observation is repeatable. Never invoke this from a
+// control request, draft preparation, or an uncertain submission path.
+fn passive_snapshot(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+    identity:(u32,u32),deadline:Option<Instant>)->std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>{
+    let same_window=||window_identity(hwnd)==Some(identity)&&WindowState::read(hwnd)==WindowState::Foreground;
+    if !same_window(){return Err("passive UIA window changed; no further input".into());}
+    let read=||unsafe{automation.ElementFromHandle(hwnd)}.and_then(|root|snapshot(automation,&root,true));
+    let failure=match read(){Ok(s)=>return Ok(s),Err(e)=>e};
+    let now=Instant::now();
+    let remaining=deadline.map(|d|d.saturating_duration_since(now));
+    let Some(delay)=crate::cycle::stale_read_delay(failure.code().0 as u32,remaining)else{return Err(failure.into());};
+    if !same_window(){return Err(failure.into());}
+    println!("UIA passive read interrupted: HRESULT=0x80040201; reacquiring once after {} ms; no input.",delay.as_millis());
+    thread::sleep(delay);
+    if !same_window()||crate::cycle::expired(deadline,Instant::now()){return Err(failure.into());}
+    // read() obtains a new root, array and element references.
+    let fresh=read()?;
+    if !same_window()||crate::cycle::expired(deadline,Instant::now()){
+        return Err("passive UIA retry lost its window or deadline; no further input".into());
+    }
+    if fresh.is_some(){println!("UIA passive read reacquired; readiness checks still required.");}
+    Ok(fresh)
 }
 
 /// Read-only inspection of visible member picker metadata. A missing bot
@@ -851,8 +878,7 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                 thread::sleep(Duration::from_millis(500));
                 continue;
             }
-            let root=unsafe{automation.ElementFromHandle(hwnd)?};
-            let s=snapshot(automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
+            let s=passive_snapshot(automation,hwnd,identity,deadline)?.ok_or("cycle snapshot unavailable")?;
             if unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label{
                 wait_for_focus(automation,hwnd,identity,label,bridge,deadline,None)?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
@@ -1108,8 +1134,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     thread::sleep(Duration::from_millis(250));
                     continue;
                 }
-                let root=unsafe{automation.ElementFromHandle(hwnd)?};
-                let s=snapshot(&automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
+                let s=passive_snapshot(&automation,hwnd,identity,deadline)?.ok_or("cycle snapshot unavailable")?;
                 // Diagnostic reason only; the same readiness checks remain mandatory.
                 // Recheck the window after sampling: the user may have switched during UIA.
                 if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label){
@@ -1125,6 +1150,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 if !s.suggestions.is_empty(){return Err("cycle stopped: slash suggestions visible".into());}
                 if !s.argument_lists.is_empty(){return Err("cycle stopped: argument list visible".into());}
                 if !s.focused{return Err("cycle stopped: composer focus lost".into());}
+                if bridge.poll()?.is_some(){return Err("cycle stopped: unexpected Tracker update while waiting".into());}
                 idle_read.verified(Instant::now());
                 if let Some(command)=scheduler.next(Instant::now(),balls,capacity){break command;}
                 if !waiting_reported{
@@ -1319,8 +1345,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
                 if bridge.poll()?.is_some(){return Err("plan stopped: unexpected Tracker update during gap".into());}
-                let root=unsafe{automation.ElementFromHandle(hwnd)?};
-                let s=snapshot(&automation,&root,true)?.ok_or("plan stopped: UI snapshot unavailable")?;
+                let s=passive_snapshot(&automation,hwnd,identity,deadline)?.ok_or("plan stopped: UI snapshot unavailable")?;
                 if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label){
                     wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline,None)?;
                     continue 'cycle;
@@ -1330,6 +1355,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     return Err("plan stopped: composer no longer ready during gap".into());
                 }
                 if !s.focused{return Err("plan stopped: composer focus lost during gap".into());}
+                if bridge.poll()?.is_some(){return Err("plan stopped: unexpected Tracker update during gap".into());}
                 thread::sleep(Duration::from_millis(500));
             }
         }

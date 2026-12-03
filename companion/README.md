@@ -616,3 +616,22 @@ Persistent composer-only changes may be detected later; transient changes
 between observations can be missed. The existing provider calls still
 cannot be forcibly interrupted by a deadline. Unit tests cover the existing
 8s, 30s and 120s result boundaries. No claim of live crash resolution.
+
+### UIA stability overhaul — stage 4a: bounded passive read reacquisition
+
+Cooldown observation, the post-result gap and recovery backoff now use a
+read-only snapshot wrapper. Only HRESULT 0x80040201 (element unavailable)
+permits one new snapshot after 500 ms, within the session deadline and
+with the same foreground HWND and process/thread identity. The old root,
+array and references are dropped before the new acquisition. A failed
+retry, missing/ambiguous composer, changed window or any other HRESULT
+still fails closed. Fresh observations pass the existing readiness checks;
+cooldown and gap also recheck the bridge after reading. The composer
+TextPattern read now propagates this exact HRESULT instead of silently
+turning it into absent text. Other optional menu-property handling is
+unchanged. No retry is added to control operations, active preparation,
+or in-flight result waits in this stage. No input is repeated. The retry
+can add 500 ms plus provider call duration to a passive wait, and a
+blocked provider call cannot be interrupted. Local read-only diagnostics
+retain their stop-on-error behavior. The same-process provider panic is
+not repaired by this client-side mitigation.
