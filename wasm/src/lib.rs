@@ -254,7 +254,6 @@ const POCKET_ICON: &str = "M6 8h12l2 13H4L6 8z M9 8V5a3 3 0 0 1 6 0v3 M8 14h8";
 const SHOVEL_ICON: &str = "M14 4l6 6 M17 7L8 16 M4 13l7 7-5 1-3-3 1-5z";
 const AIM_ICON: &str = "M12 3v4 M12 17v4 M3 12h4 M17 12h4 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z";
 const MITTEN_ICON: &str = "M6 15V8a2 2 0 0 1 4 0V5a2 2 0 0 1 4 0v3a2 2 0 0 1 4 0v8l-3 5H8l-2-6z";
-const CHANNEL:u64=1575194420809048094;
 const BOT:u64=1572007031743713323;
 // get(None) and an empty key list are ambiguous in the host contract.
 // A positive result is sufficient to block an uncertain first write;
@@ -612,7 +611,7 @@ fn gate_update(v:&Value,me:u64)->bool{
 fn observe(tag:Hook,payload:&Payload)->Option<(bridge_protocol::Command,bridge_protocol::ResultCode)>{
     let Some(me)=sync_account() else{return None;};
     let v=payload.json();
-    if id(&v,"channel_id")!=Some(CHANNEL){return None;}
+    if !core::game_channel(id(&v,"channel_id")){return None;}
     // Loading placeholders are not final bot results.
     if id(&v,"flags").is_some_and(|f|f&128!=0){return None;}
     if tag==Hook::MessageUpdate&&!gate_update(&v,me){return None;}
@@ -2109,16 +2108,18 @@ impl Plugin for Preview {
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
         let mounted = mount(Slot::HeaderActions.name(), &header).map_err(|e| e.name().to_owned())?;
-        let mut subs=Vec::new();
-        for (tag,event) in [(Hook::MessageCreate,GatewayEvent::MessageCreate),(Hook::MessageUpdate,GatewayEvent::MessageUpdate)]{
-            subs.push(subscribe(tag.into(),event.name(),Filter{channel:Some(CHANNEL),guild:None,author:None}).map_err(|e|e.name().to_owned())?);
+        let mut subs=Vec::with_capacity(core::GAME_CHANNELS.len()*2);
+        for channel in core::GAME_CHANNELS{
+            for (tag,event) in [(Hook::MessageCreate,GatewayEvent::MessageCreate),(Hook::MessageUpdate,GatewayEvent::MessageUpdate)]{
+                subs.push(subscribe(tag.into(),event.name(),Filter{channel:Some(channel),guild:None,author:None}).map_err(|e|e.name().to_owned())?);
+            }
         }
-        // Publish required handles only after both subscriptions succeed.
+        // Publish required handles only after all four subscriptions succeed.
         HEADER.set(Some((header,mounted)));
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.1-dev.5.auto.11: gateway subscriptions active; run self /stats");
+        write(Level::Info, "Snowball Lab 2.1.1-dev.5.auto.11: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
         Ok(())
     }
     async fn deferred(tag:Hook,_id:u64){
