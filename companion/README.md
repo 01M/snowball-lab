@@ -555,3 +555,21 @@ flushed before returning from the call, even if window focus has changed.
 No retries, additional provider queries or changes to the live executor.
 Repeat the same bounded diagnostic with a new output filename; a returned
 HRESULT does not by itself establish the cause of the Phoenix panic.
+
+### UIA stability overhaul — stage 1: targeted composer lookup
+
+The worker's snapshot and guarded composer lookup share an AutomationId
+property condition for chat-composer. Both retain the unique visible Edit
+requirement; candidate property errors are propagated, not treated as absence.
+The existing foreground and exact-name checks remain. Unlike a focused-only
+lookup this also covers a composer whose picker owns keyboard focus.
+Snapshots query list items by ControlType only when the observed draft
+starts with slash, preserving the existing menu evidence and draft recheck.
+The filtered array is enumerated without swallowing GetElement or
+CurrentControlType errors. Other existing menu property handling is unchanged.
+There is no broad-search fallback for these two paths. This reduces unrelated
+client property reads but does not prevent internal provider traversal or
+guarantee against stale elements or Phoenix panics. The diagnostic modes
+remain available; three other broad enumeration sites (member metadata,
+explicit command selection and highlighted target confirmation) are not
+changed in this stage. No changes to input requests, timers or recovery.

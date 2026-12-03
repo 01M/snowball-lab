@@ -2,7 +2,7 @@ use crate::model::{argument_like, is_command_label, ArgumentList, Command, Snaps
 use crate::prepare::{Action, Outcome, Phase, Preparation, SetupReadiness, setup_readiness};
 use std::{thread, time::{Duration, Instant}};
 use windows::{
-    core::{Interface, Result},
+    core::{Interface, Result, VARIANT},
     Win32::{
         System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize,
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED},
@@ -26,25 +26,41 @@ impl Drop for Apartment {
     fn drop(&mut self) { unsafe { CoUninitialize() } }
 }
 
+// Search only the composer identity; never enumerate unrelated controls.
+// Keep the uniqueness check even when the keyboard focus belongs to a picker.
+// Any failed property read of a returned candidate invalidates this lookup.
+fn find_composer(automation:&IUIAutomation,root:&IUIAutomationElement)->Result<Option<IUIAutomationElement>>{
+    unsafe{
+        let condition=automation.CreatePropertyCondition(UIA_AutomationIdPropertyId,&VARIANT::from("chat-composer"))?;
+        let items=root.FindAll(TreeScope_Descendants,&condition)?;
+        let mut composer=None;
+        for index in 0..items.Length()?{
+            let item=items.GetElement(index)?;
+            if item.CurrentAutomationId()?.to_string()!="chat-composer"{
+                return Ok(None);
+            }
+            if item.CurrentControlType()?!=UIA_EditControlTypeId||item.CurrentIsOffscreen()?.as_bool(){
+                continue;
+            }
+            if composer.is_some(){return Ok(None);}
+            composer=Some(item);
+        }
+        Ok(composer)
+    }
+}
+
+// Filter before returning the array. UIA can still traverse the provider's
+// tree internally; this only removes the client's unrelated property reads.
+fn find_list_items(automation:&IUIAutomation,root:&IUIAutomationElement)->Result<IUIAutomationElementArray>{
+    unsafe{
+        let condition=automation.CreatePropertyCondition(UIA_ControlTypePropertyId,&VARIANT::from(UIA_ListItemControlTypeId.0))?;
+        root.FindAll(TreeScope_Descendants,&condition)
+    }
+}
+
 fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arguments: bool) -> Result<Option<Snapshot>> {
     unsafe {
-        let elements = root.FindAll(TreeScope_Descendants, &automation.CreateTrueCondition()?)?;
-        let mut composer = None;
-        let mut candidates = Vec::new();
-        for index in 0..elements.Length()? {
-            let Ok(item) = elements.GetElement(index) else { continue };
-            let control_type = item.CurrentControlType().ok();
-            if control_type == Some(UIA_EditControlTypeId) {
-                if item.CurrentAutomationId().is_ok_and(|s| s.to_string() == "chat-composer")
-                    && item.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool()) {
-                    if composer.is_some() { return Ok(None); }
-                    composer = Some(item);
-                }
-            } else if control_type == Some(UIA_ListItemControlTypeId) {
-                candidates.push(item);
-            }
-        }
-        let Some(composer) = composer else { return Ok(None); };
+        let Some(composer) = find_composer(automation,root)? else {return Ok(None);};
         let value = composer.GetCurrentPattern(UIA_ValuePatternId)?
             .cast::<IUIAutomationValuePattern>()?;
         let draft = value.CurrentValue()?.to_string();
@@ -56,7 +72,10 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
         let mut suggestions = Vec::new();
         let mut argument_lists: Vec<ArgumentList> = Vec::new();
         if draft.starts_with('/') {
-            for item in candidates {
+            let candidates=find_list_items(automation,root)?;
+            for index in 0..candidates.Length()?{
+                let item=candidates.GetElement(index)?;
+                if item.CurrentControlType()?!=UIA_ListItemControlTypeId{return Ok(None);}
                 let Ok(name) = item.CurrentName() else { continue };
                 let name = name.to_string();
                 let slash_label = is_command_label(&name);
@@ -171,18 +190,7 @@ fn guarded_composer(automation: &IUIAutomation, hwnd: windows::Win32::Foundation
     unsafe {
         if GetForegroundWindow() != hwnd { return Ok(None); }
         let root = automation.ElementFromHandle(hwnd)?;
-        let items = root.FindAll(TreeScope_Descendants, &automation.CreateTrueCondition()?)?;
-        let mut composer = None;
-        for i in 0..items.Length()? {
-            let item = items.GetElement(i)?;
-            if item.CurrentControlType().ok() == Some(UIA_EditControlTypeId)
-                && item.CurrentAutomationId().is_ok_and(|s| s.to_string() == "chat-composer")
-                && item.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool()) {
-                if composer.is_some() { return Ok(None); }
-                composer = Some(item);
-            }
-        }
-        let Some(item) = composer else { return Ok(None); };
+        let Some(item) = find_composer(automation,&root)? else {return Ok(None);};
         if item.CurrentName()?.to_string() != expected_name
             || !item.CurrentIsEnabled()?.as_bool() || GetForegroundWindow() != hwnd {
             return Ok(None);
