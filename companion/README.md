@@ -745,3 +745,15 @@ Bounded sessions keep their 120-second expiry and no input is replayed.
 A regression checks both modes at 30 seconds, 120 seconds and one hour.
 This does not change provider retry deadlines, queue limits, or recovery
 verification. A failed UIA observation may still prevent recovery.
+
+### UIA stability audit — 4.3: propagate stale menu reads consistently
+
+The three remaining list-reading paths (member metadata diagnostics,
+control-probe command menu, and highlighted target confirmation) now
+use the same optional_read classifier as snapshot. HRESULT 0x80040201
+propagates rather than being interpreted as an absent candidate or
+container. Other optional-pattern errors retain their prior handling.
+Control requests still fail closed on errors; this change adds no retry
+of control operations. The existing optional_read unit tests cover the
+shared classifier. Focus-pause provider errors and draft cleanup are
+separate audit items. No live Phoenix test is implied.

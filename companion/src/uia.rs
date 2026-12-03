@@ -202,21 +202,21 @@ fn inspect_member_metadata(automation:&IUIAutomation,root:&IUIAutomationElement,
             if e.CurrentControlType()?!=UIA_ListItemControlTypeId{
                 return Ok(false);
             }
-            if !e.CurrentIsOffscreen().is_ok_and(|v|!v.as_bool())
-                ||!e.CurrentIsEnabled().is_ok_and(|v|v.as_bool()){continue;}
-            let Ok(pattern)=e.GetCurrentPattern(UIA_SelectionItemPatternId)
-                .and_then(|p|p.cast::<IUIAutomationSelectionItemPattern>())else{continue;};
-            let Ok(container)=pattern.CurrentSelectionContainer()else{continue;};
-            if container.CurrentControlType().ok()!=Some(UIA_ListControlTypeId)
-                ||!container.CurrentIsOffscreen().is_ok_and(|v|!v.as_bool())
-                ||container.GetCurrentPattern(UIA_SelectionPatternId).is_err(){continue;}
+            if !optional_read(e.CurrentIsOffscreen())?.is_some_and(|v|!v.as_bool())
+                ||!optional_read(e.CurrentIsEnabled())?.is_some_and(|v|v.as_bool()){continue;}
+            let Some(pattern)=optional_read(e.GetCurrentPattern(UIA_SelectionItemPatternId)
+                .and_then(|p|p.cast::<IUIAutomationSelectionItemPattern>()))? else{continue;};
+            let Some(container)=optional_read(pattern.CurrentSelectionContainer())? else{continue;};
+            if optional_read(container.CurrentControlType())?!=Some(UIA_ListControlTypeId)
+                ||!optional_read(container.CurrentIsOffscreen())?.is_some_and(|v|!v.as_bool())
+                ||optional_read(container.GetCurrentPattern(UIA_SelectionPatternId))?.is_none(){continue;}
             let name=container.CurrentName()?.to_string();
             if !matches!(name.as_str(),"Members"|"Участники"){continue;}
             count+=1;
             if count>20{break;}
-            let item_type=e.CurrentItemType().map(|v|v.to_string()).unwrap_or_default();
-            let status=e.CurrentItemStatus().map(|v|v.to_string()).unwrap_or_default();
-            let help=e.CurrentHelpText().map(|v|v.to_string()).unwrap_or_default();
+            let item_type=optional_read(e.CurrentItemType())?.map(|v|v.to_string()).unwrap_or_default();
+            let status=optional_read(e.CurrentItemStatus())?.map(|v|v.to_string()).unwrap_or_default();
+            let help=optional_read(e.CurrentHelpText())?.map(|v|v.to_string()).unwrap_or_default();
             let selected=pattern.CurrentIsSelected()?.as_bool();
             println!("Member row {count}: selected={selected}, item_type_present={}, item_status_present={}, help_text_present={}",
                 !item_type.is_empty(),!status.is_empty(),!help.is_empty());
@@ -378,15 +378,15 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                 for i in 0..items.Length()? {
                     let e = items.GetElement(i)?;
                     if e.CurrentControlType()? != UIA_ListItemControlTypeId { return Ok(false); }
-                    if !e.CurrentName().is_ok_and(|s| command.matches(&s.to_string()))
-                        || !e.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool())
-                        || !e.CurrentIsEnabled().is_ok_and(|b| b.as_bool()) { continue; }
-                    let Ok(p) = e.GetCurrentPattern(UIA_SelectionItemPatternId)
-                        .and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()) else { continue };
-                    let Ok(c) = p.CurrentSelectionContainer() else { continue };
-                    if c.CurrentControlType().ok() != Some(UIA_ListControlTypeId)
-                        || !c.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool())
-                        || c.GetCurrentPattern(UIA_SelectionPatternId).is_err() { continue; }
+                    if !optional_read(e.CurrentName())?.is_some_and(|s| command.matches(&s.to_string()))
+                        || !optional_read(e.CurrentIsOffscreen())?.is_some_and(|b| !b.as_bool())
+                        || !optional_read(e.CurrentIsEnabled())?.is_some_and(|b| b.as_bool()) { continue; }
+                    let Some(p) = optional_read(e.GetCurrentPattern(UIA_SelectionItemPatternId)
+                        .and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()))? else { continue };
+                    let Some(c) = optional_read(p.CurrentSelectionContainer())? else { continue };
+                    if optional_read(c.CurrentControlType())? != Some(UIA_ListControlTypeId)
+                        || !optional_read(c.CurrentIsOffscreen())?.is_some_and(|b| !b.as_bool())
+                        || optional_read(c.GetCurrentPattern(UIA_SelectionPatternId))?.is_none() { continue; }
                     if target.is_some() { println!("skipped: ambiguous command"); return Ok(false); }
                     target = Some(p);
                 }
@@ -475,14 +475,14 @@ fn confirm_highlighted_target(automation:&IUIAutomation,hwnd:windows::Win32::Fou
             if e.CurrentControlType()?!=UIA_ListItemControlTypeId{
                 return Ok(Refused);
             }
-            if !e.CurrentIsOffscreen().is_ok_and(|b|!b.as_bool())
-                ||!e.CurrentIsEnabled().is_ok_and(|b|b.as_bool()){continue;}
-            let Ok(name)=e.CurrentName()else{continue;};
-            let Ok(pattern)=e.GetCurrentPattern(UIA_SelectionItemPatternId).and_then(|p|p.cast::<IUIAutomationSelectionItemPattern>())else{continue;};
-            let Ok(container)=pattern.CurrentSelectionContainer()else{continue;};
-            if container.CurrentControlType().ok()!=Some(UIA_ListControlTypeId)
-                ||!container.CurrentIsOffscreen().is_ok_and(|b|!b.as_bool())
-                ||container.GetCurrentPattern(UIA_SelectionPatternId).is_err(){continue;}
+            if !optional_read(e.CurrentIsOffscreen())?.is_some_and(|b|!b.as_bool())
+                ||!optional_read(e.CurrentIsEnabled())?.is_some_and(|b|b.as_bool()){continue;}
+            let Some(name)=optional_read(e.CurrentName())? else{continue;};
+            let Some(pattern)=optional_read(e.GetCurrentPattern(UIA_SelectionItemPatternId).and_then(|p|p.cast::<IUIAutomationSelectionItemPattern>()))? else{continue;};
+            let Some(container)=optional_read(pattern.CurrentSelectionContainer())? else{continue;};
+            if optional_read(container.CurrentControlType())?!=Some(UIA_ListControlTypeId)
+                ||!optional_read(container.CurrentIsOffscreen())?.is_some_and(|b|!b.as_bool())
+                ||optional_read(container.GetCurrentPattern(UIA_SelectionPatternId))?.is_none(){continue;}
             let name_of_list=container.CurrentName()?.to_string();
             if !matches!(name_of_list.as_str(),"Участники"|"Members"){continue;}
             if let Some(first)=picker.as_ref(){
