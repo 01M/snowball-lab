@@ -205,9 +205,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     {
         var parts = inventory.Split('/');
         if (parts.Length != 2 || !uint.TryParse(parts[0], out var balls) || !uint.TryParse(parts[1], out var capacity) ||
-            !uint.TryParse(batch, out var yield) || capacity == 0 || yield == 0 || balls > capacity)
+            !uint.TryParse(batch, out var yieldCount) || capacity == 0 || yieldCount == 0 || balls > capacity)
             return ("—", "Waiting for validated inventory and yield.");
-        var threshold = capacity - Math.Min(capacity, yield);
+        var threshold = capacity - Math.Min(capacity, yieldCount);
         var detail = balls > threshold ? $"Spend {balls - threshold} more for a full refill." :
             "Enough room for full refill · cooldown still applies.";
         return ($"{threshold}/{capacity}", detail);

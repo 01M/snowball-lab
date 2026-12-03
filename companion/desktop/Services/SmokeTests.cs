@@ -436,6 +436,11 @@ internal static class SmokeTests
             pauseBuilder.ObserveLine("Focus pause: input suspended; return to the same empty composer.");
             var pauseReport = pauseBuilder.Finish("Stopped", 1, new SessionOutcome(null), false, "none");
             if (pauseReport.FocusPauses != 2 || pauseReport.FocusResumes != 1 || pauseReport.FocusDraftCleanups != 1 || pauseReport.Confirmed != 0) return 104;
+            var refill = Snowball.Desktop.ViewModels.SessionViewModel.RefillDisplay("32/35", "6");
+            if (refill.Threshold != "29/35" || refill.Detail != "Spend 3 more for a full refill.") return 112;
+            if (Snowball.Desktop.ViewModels.SessionViewModel.RefillDisplay("29/35", "6").Detail != "Enough room for full refill · cooldown still applies.") return 113;
+            if (Snowball.Desktop.ViewModels.SessionViewModel.RefillDisplay("5/5", "6").Threshold != "0/5" ||
+                Snowball.Desktop.ViewModels.SessionViewModel.RefillDisplay("—", "6").Threshold != "—") return 114;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

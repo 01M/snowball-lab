@@ -277,7 +277,7 @@ mod tests{
         assert!(receiver.accept(&end)&&receiver.ended());
     }
     #[test]fn scheduled_collect_requires_full_usable_yield(){
-        for capacity in [5,20,35]{for batch in 1..=6{
+        for capacity in [5u32,20,35]{for batch in 1..=6{
             let balls=capacity.saturating_sub(batch);
             let mut before=frame(2,balls,100,WireCommand::Stats,ResultCode::Stats);
             before.snapshot.inventory=Some((balls,capacity,100));

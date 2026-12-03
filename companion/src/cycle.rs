@@ -310,8 +310,8 @@ mod tests{
     #[test]fn full_refill_threshold_all_levels_and_inventory_boundaries(){
         let t=Instant::now();
         for pockets in 0..=10{for shovel in 0..=5{for mittens in 0..=5{
-            let capacity=5+3*pockets;
-            let batch=1+shovel;
+            let capacity:u32=5+3*pockets;
+            let batch:u32=1+shovel;
             let cooldown=30-4*mittens;
             let s=Scheduler::with_seed(t,cooldown,batch,None).unwrap();
             let due=t+Duration::from_secs(u64::from(cooldown)+1);

@@ -1993,8 +1993,8 @@ fn bridge_snapshot()->bridge_protocol::Snapshot{
         let snapshot=bridge_protocol::Snapshot::new(t.stale.is_some(),
             t.state.as_ref().map(|s|(s.balls,s.capacity,s.coins)),
             [t.accepted,t.rejected,t.cooldowns,t.duplicates]);
-        // Quote must match the verified state, including all upgrade levels.
-        // Missing quote is unknown timing, never a capacity-based substitute.
+        // Matching shop evidence takes priority; otherwise the dated catalog
+        // is usable only with consistent verified levels, caps and effects.
         if let Some(s)=t.state.as_ref(){
             SHOP.with_borrow(|q|bridge::attach_timing(snapshot,s,q.as_ref()))
         }else{snapshot}

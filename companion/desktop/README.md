@@ -79,6 +79,13 @@ be checked on Windows; no claim of native 360 Hz is made.
 
 The sidebar reports Motion on/off. A failure to load optional motion styles disables custom motion rather than preventing app startup. Identical repeated metric values do not retrigger opacity feedback.
 
+## 0.11.9 — full refill
+Show collect yield, the capacity-minus-yield threshold and remaining inventory
+space needed. Cycles use a matching shop or consistent catalog-backed stats;
+the latter can avoid a setup shop query. A collection smaller than the full
+usable batch stops the cycle for fresh evidence. Cooldown refusal handling,
+channel checks and manual fixed-plan semantics are retained.
+
 ## 0.11.7 — channel selection
 The session form selects either snowball channel from a dropdown. Saved exact
 labels migrate to the corresponding selection, retaining the accessible prefix.
