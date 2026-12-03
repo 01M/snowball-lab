@@ -29,7 +29,7 @@ Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; h
 | Aim Training | VI | 70% → 74% | 262 | Purchased |
 | Aim Training | VII | 74% → 78% | 419 | Purchased |
 | Aim Training | VIII | 78% → 82% | 671 | Purchased; price observed in shop |
-| Aim Training | IX | 82% → 86% | 1074 | Shop quote |
+| Aim Training | IX | 82% → 86% | 1074 | Shop quote; level and effect confirmed by later stats |
 | Warm Mittens | I | 30s → 26s cooldown | 40 | Purchased |
 | Warm Mittens | II | 26s → 22s cooldown | 76 | Purchased |
 | Warm Mittens | III | 22s → 18s cooldown | 144 | Purchased |
@@ -41,7 +41,7 @@ The observed capacity sequence matches 5 + 3 × level through level V. The obser
 
 Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The observed table now contains 24 of 30 upgrade levels, including unpurchased quotes.
 
-Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40 − 64 − 102 = 99 coins. The observed effects through the level IX quote increase listed hit chance by four percentage points per level. Prices 25, 40, 64, 102, 164, 262, 419, 671 and 1074 are consistent with rounding 25 × 1.6^(level − 1) to the nearest integer; level X remains unverified. Level VI was purchased for 262 coins in dev.23. On 2026-12-03 shop and purchase responses confirm levels VII and VIII and the level IX quote. Level VII reconciles 1046 − 419 = 627 coins. Level VIII was quoted at 671 coins; its successful purchase left 184 coins. Gameplay may have occurred between the shop snapshot and purchase, so no intervening earnings are inferred as verified observations. The final observed shop shows Bigger Pockets V/10 (20 capacity), Snow Shovel V/5 (6 per collect, maxed), Aim Training VIII/10 (82% listed hit chance), Warm Mittens III/5 (18s collect cooldown), and 184 coins. Level IX remains an unpurchased quote. Evidence is rendered shop and purchase text supplied by the user, not imported journal entries.
+Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40 − 64 − 102 = 99 coins. The observed effects through the level IX quote increase listed hit chance by four percentage points per level. Prices 25, 40, 64, 102, 164, 262, 419, 671 and 1074 are consistent with rounding 25 × 1.6^(level − 1) to the nearest integer; level X remains unverified. Level VI was purchased for 262 coins in dev.23. On 2026-12-03 shop and purchase responses confirm levels VII and VIII and the level IX quote. Level VII reconciles 1046 − 419 = 627 coins. Level VIII was quoted at 671 coins; its successful purchase left 184 coins. Gameplay may have occurred between the shop snapshot and purchase, so no intervening earnings are inferred as verified observations. The shop after the level VIII purchase shows Bigger Pockets V/10 (20 capacity), Snow Shovel V/5 (6 per collect, maxed), Aim Training VIII/10 (82% listed hit chance), Warm Mittens III/5 (18s collect cooldown), and 184 coins. A later stats screenshot on 2026-12-03 confirms Aim Training IX/10 and 86% listed hit chance. The 1074-coin price was observed in the earlier shop; the actual level IX purchase response and immediate balance transition were not supplied. Evidence is rendered shop, purchase and stats output supplied by the user, not imported journal entries.
 
 ## Reconciled examples
 
@@ -69,3 +69,7 @@ Small samples cannot establish whether the listed hit chance is accurate; sessio
 - /upgrade Snow Shovel at level V: “Snow Shovel is already maxed out!”
 - /upgrade Aim Training with 318 coins: “Aim Training costs 419 🪙. You have 318, so you need 101 more. Go hit someone!” Deficit arithmetic verified.
 - Snow Shovel IV and V purchases reconcile 808 − 175 = 633 and 633 − 315 = 318 coins. The final shop displays level 5/5, 6 per collect, MAXED. Level III price remains the previously verified 97, not a rounded estimate.
+
+## Additional game channel (2026-12-03)
+
+The user reported a second snowball channel, `snowball-bot-2` (ID 1578079430520209449), with lower message traffic at the time of observation. The existing stable observer is restricted to the original channel ID 1575194420809048094. A supplied stats screenshot shows 18/20 snowballs, 1183 coins, 462 hits, 193 misses, 55 times hit, 670 collected, 86% listed chance, 18s cooldown and upgrades V/V/IX/III. The screenshot alone does not establish that the two channels share the same state, bot identity or leaderboard scope. Verify matching self stats without intervening gameplay and channel/bot identity before merging observations from both channels. No plugin code or storage scope changed by this record.
