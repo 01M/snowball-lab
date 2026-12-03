@@ -847,7 +847,7 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
             }
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
             let s=snapshot(automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
-            if unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label{
+            if unsafe{GetForegroundWindow()}!=hwnd||s.composer_name!=label||p.focus_pause_needed(&s){
                 let owned=if !sent{crate::cycle::InterruptedDraft::from_phase(Command::Stats,p.phase)}else{None};
                 wait_for_focus(automation,hwnd,identity,label,bridge,deadline,owned)?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
@@ -1110,7 +1110,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             }
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
             let s=snapshot(&automation,&root,true)?.ok_or("plan stopped: UI snapshot unavailable")?;
-            if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label){
+            if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||s.composer_name!=label||p.focus_pause_needed(&s)){
                 let owned=if input_accepted_at.is_none()&&submit_started.is_none(){
                     crate::cycle::InterruptedDraft::from_phase(command,p.phase)
                 }else{None};

@@ -395,3 +395,9 @@ An interrupted unsent attempt is not counted. Buffered observations are still ch
 new input. An accepted in-flight result may be settled after focus returns.
 Unexpected observations, a destroyed/replaced window and partially accepted
 input still fail closed. Setup and bounded modes retain their existing rules.
+
+The foreground pause guard is phase-aware during command preparation: a
+verified slash picker may legitimately report the edit control unfocused.
+The argument-free post-Tab draft may wait for focus to return. The foreground
+window, channel, menu validation and independent pre-Enter focus checks are
+unchanged. Regression coverage includes collect, stats and shop preparation.

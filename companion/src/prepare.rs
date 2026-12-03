@@ -88,6 +88,29 @@ impl Preparation {
         !matches!(self.phase, Phase::Finished | Phase::Stopped)
     }
 
+    // Phoenix can report the edit control unfocused while its verified
+    // slash picker owns focus. Keep that expected preparation state
+    // separate from a genuine interruption. The caller still checks
+    // the foreground HWND and exact composer independently.
+    pub fn focus_pause_needed(&self, s: &Snapshot) -> bool {
+        if s.focused { return false; }
+        if s.read_only || s.document.as_ref() != Some(&s.value) { return true; }
+        match self.phase {
+            Phase::AwaitMenu | Phase::AwaitSelection => {
+                let mut matching = s.suggestions.iter().filter(|c| self.command.matches(&c.name));
+                let verified_picker = matching.next().is_some_and(|c| c.container.is_some())
+                    && matching.next().is_none()
+                    && s.suggestions.iter().filter(|c| c.selected).count() <= 1;
+                !(s.value == self.command.text() && verified_picker)
+            }
+            // No control input is permitted by observe() here until
+            // the completed draft has regained focus.
+            Phase::AwaitDraft if self.command != Command::Throw =>
+                !(s.value == self.command.text() || self.command.draft_observed(&s.value)),
+            _ => true,
+        }
+    }
+
     pub fn stop(&mut self, reason: &'static str) -> Outcome {
         self.phase = Phase::Stopped;
         Outcome::Stop(reason)
@@ -265,6 +288,39 @@ mod tests {
         let mut s = sample("");
         s.argument_lists.push(ArgumentList { container: "members".into(), visible_items: 1, selected_items: 1 });
         assert_eq!(setup_readiness(&s, "test"), SetupReadiness::Stop);
+    }
+
+    #[test]
+    fn focus_pause_distinguishes_verified_slash_picker_from_interruption() {
+        for command in [Command::Collect, Command::Stats, Command::Shop] {
+            let mut p = Preparation::with_send_once(command, true);
+            let mut initial = sample("");
+            initial.focused = false;
+            assert!(p.focus_pause_needed(&initial));
+            assert_eq!(p.action_result(Action::Type, true), Outcome::Wait);
+            let selected = menu(command, true);
+            assert!(!p.focus_pause_needed(&selected));
+            let mut foreign = selected.clone();
+            foreign.suggestions.clear();
+            assert!(p.focus_pause_needed(&foreign));
+            let mut unverified = selected.clone();
+            unverified.suggestions[0].container = None;
+            assert!(p.focus_pause_needed(&unverified));
+            let mut changed = selected.clone();
+            changed.value.push_str(" extra");
+            changed.document = Some(changed.value.clone());
+            assert!(p.focus_pause_needed(&changed));
+            assert_eq!(p.observe(&selected, "test"), Outcome::Act(Action::Accept));
+            assert_eq!(p.action_result(Action::Accept, true), Outcome::Wait);
+            let mut draft = sample(&format!("{} ",command.text()));
+            draft.focused = false;
+            assert!(!p.focus_pause_needed(&draft));
+            assert_eq!(p.observe(&draft, "test"), Outcome::Wait);
+            draft.focused = true;
+            assert_eq!(p.observe(&draft, "test"), Outcome::SubmissionReady);
+            draft.focused = false;
+            assert!(p.focus_pause_needed(&draft));
+        }
     }
 
     #[test]
