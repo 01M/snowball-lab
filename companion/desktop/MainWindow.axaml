@@ -29,7 +29,7 @@
      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8"><Ellipse Classes="statusDot" Width="8" Height="8" Fill="{Binding StateBrush}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding State}" FontWeight="SemiBold"/></Grid>
      <TextBlock Classes="caption" Text="{Binding ConnectionDetail}" TextWrapping="Wrap"/>
      <Border Height="1" Background="#2C3749"/>
-     <TextBlock Classes="caption" Text="v0.11.6 · Bridge v3"/>
+     <TextBlock Classes="caption" Text="v0.11.7 · Bridge v3"/>
      <TextBlock Classes="caption" Text="{Binding DisplayScaling}"/>
      <TextBlock Name="MotionStatus" Classes="caption" Text="Motion off" ToolTip.Tip="Uses Windows animation preference at startup."/>
     </StackPanel>
@@ -82,14 +82,13 @@
          <TextBlock IsVisible="{Binding IsUnlimited}" Classes="caption" Text="No fixed action or time limit. Stop ends the session; focus loss, invalid observations or a failed command still stop input." TextWrapping="Wrap"/>
          <TextBlock IsVisible="{Binding IsCycle}" Classes="caption" Text="Throw interval: 3–3.2s (+0–200ms timing margin). Collect timing unchanged." TextWrapping="Wrap"/>
          <StackPanel IsVisible="{Binding IsPlan}" Spacing="5"><TextBlock Classes="muted" Text="Actions (1–8)"/><TextBox Text="{Binding Actions}" MaxLength="128"/><TextBlock Classes="muted" Text="Gap in seconds"/><TextBox Text="{Binding Gap}" MaxLength="3"/></StackPanel>
-         <TextBlock Classes="muted" Text="Exact test composer label"/><TextBox Text="{Binding Composer}" MaxLength="256" PlaceholderText="Написать #test-channel"/>
-         <TextBlock Classes="caption" Text="Use the exact accessible label of your authorized test channel. A label is not a channel ID." TextWrapping="Wrap"/>
+         <TextBlock Classes="muted" Text="Test channel"/><ComboBox ItemsSource="{Binding TestChannelNames}" SelectedIndex="{Binding TestChannelIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
+         <TextBlock Classes="caption" Text="{Binding Composer}" TextWrapping="Wrap"/>
          <TextBlock Classes="muted" Text="Your display name"/><TextBox Text="{Binding Own}" MaxLength="256"/>
          <TextBlock Classes="muted" Text="Approved participant"/><TextBox Text="{Binding Target}" MaxLength="256"/>
          <TextBlock Classes="muted" Text="Throw template"/><ComboBox ItemsSource="{Binding Templates}" SelectedItem="{Binding SelectedTemplate, Mode=TwoWay}" PlaceholderText="Choose imported template" HorizontalAlignment="Stretch"/>
          <TextBlock Classes="caption" Text="{Binding TemplateStatus}" TextWrapping="Wrap"/>
-         <CheckBox IsChecked="{Binding Consent, Mode=TwoWay}"><TextBlock Text="Authorized test; participant approved." TextWrapping="Wrap"/></CheckBox>
-         <TextBlock Classes="caption" Text="Starting a template test may replace unsupported clipboard contents without a backup. Consent is cleared when parameters change or the session ends." TextWrapping="Wrap"/>
+         <TextBlock Classes="caption" Text="Starting a template test may replace unsupported clipboard contents without a backup." TextWrapping="Wrap"/>
         </StackPanel>
         <Button Content="Save settings" Click="SaveSettings" HorizontalAlignment="Left"/>
        </StackPanel>
@@ -163,11 +162,12 @@
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
      <StackPanel Spacing="3" VerticalAlignment="Center">
       <TextBlock Text="{Binding CurrentMode}" Classes="muted" TextTrimming="CharacterEllipsis"/>
+      <TextBlock IsVisible="{Binding IsTest}" Text="Start authorized test confirms channel authorization and participant approval." Classes="caption" TextWrapping="Wrap"/>
       <TextBlock IsVisible="{Binding !ShowOverview}" Text="{Binding Activity}" Classes="caption" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Activity}"/>
      </StackPanel>
      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
       <Button Content="Stop" Click="StopSession" IsEnabled="{Binding CanStop}" MinWidth="78" HorizontalContentAlignment="Center"/>
-      <Button Classes="primary" Content="Start session" Click="StartSession" IsEnabled="{Binding CanStart}" MinWidth="132" HorizontalContentAlignment="Center"/>
+      <Button Classes="primary" Content="{Binding StartLabel}" Click="StartSession" IsEnabled="{Binding CanStart}" MinWidth="132" HorizontalContentAlignment="Center"/>
      </StackPanel>
     </Grid>
    </Border>

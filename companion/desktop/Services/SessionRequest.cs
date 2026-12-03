@@ -2,6 +2,29 @@ using System.Globalization;
 
 namespace Snowball.Desktop.Services;
 
+// Keep the exact previously working accessible prefix, including the snowman
+// variation selector, while restricting the UI choices to the two game channels.
+internal static class TestChannels
+{
+    internal const string DefaultLabel = "Написать #⛄-snowball-bot";
+    internal static (string BaseLabel, int Index) Restore(string? saved)
+    {
+        if (string.IsNullOrEmpty(saved)) return (DefaultLabel, 0);
+        var second = saved.EndsWith("-snowball-bot-2", StringComparison.Ordinal);
+        var label = second ? saved[..^2] : saved;
+        foreach (var prefix in new[] { "Написать #", "Message #", "Write to #" })
+            foreach (var emoji in new[] { "⛄", "⛄\uFE0F", "☃", "☃\uFE0F" })
+                if (label == prefix + emoji + "-snowball-bot") return (label, second ? 1 : 0);
+        return (DefaultLabel, 0);
+    }
+    internal static string Label(string baseLabel, int index) => index switch
+    {
+        0 => baseLabel,
+        1 => baseLabel + "-2",
+        _ => throw new ArgumentOutOfRangeException(nameof(index))
+    };
+}
+
 // Only explicit authorized test modes are exposed. No arbitrary shell,
 // network command, or automatic restart. Null expected steps denotes Unlimited.
 internal sealed record SessionRequest(string[] Arguments, ThrowTemplate? Template, int? ExpectedSteps = 0)

@@ -101,7 +101,7 @@ public partial class MainWindow : Window
         try { System.Windows.Forms.Clipboard.SetText(model.FullLog); model.Report("Log copied."); }
         catch (Exception ex) { model.Report("Error: clipboard " + ex.GetType().Name); }
     }
-    private async void StartSession(object? sender, RoutedEventArgs e) => await model.StartAsync();
+    private async void StartSession(object? sender, RoutedEventArgs e) => await model.StartAsync(model.IsTest);
     private void StopSession(object? sender, RoutedEventArgs e) => model.Stop();
     private void ClearLog(object? sender, RoutedEventArgs e) => model.Clear();
     private async void OnWindowClosing(object? sender, WindowClosingEventArgs e)

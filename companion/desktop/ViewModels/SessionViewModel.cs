@@ -14,10 +14,12 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private string key = PairingStore.Generate();
     private string state = "Idle", pairStatus = "", inventory = "—", coins = "—",
         cooldown = "—", counters = "No counters received", activity = "Ready to connect";
-    private bool running, finalizing, consent, settingsWritable = true;
+    private bool running, finalizing, settingsWritable = true;
     private readonly SettingsStore settingsStore = SettingsStore.Default();
     private int modeIndex;
-    private string own = "", target = "", actions = "collect,throw", steps = "8", gap = "5", composer = "";
+    private string own = "", target = "", actions = "collect,throw", steps = "8", gap = "5";
+    private string composerBase = TestChannels.DefaultLabel;
+    private int testChannelIndex;
     private ThrowTemplate? selectedTemplate;
     private string progress = "—", channel = "Not bound", batch = "—";
     private readonly ObservationHistory history = new();
@@ -151,9 +153,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         set
         {
             if (running || value is < 0 or > 3 || value == modeIndex) return;
-            Consent = false;
             Set(ref modeIndex, value);
-            Changed(nameof(IsTest)); Changed(nameof(IsCycle)); Changed(nameof(IsBoundedCycle)); Changed(nameof(IsUnlimited)); Changed(nameof(ShowFiniteProgress)); Changed(nameof(IsPlan)); Changed(nameof(CurrentMode));
+            Changed(nameof(IsTest)); Changed(nameof(IsCycle)); Changed(nameof(IsBoundedCycle)); Changed(nameof(IsUnlimited)); Changed(nameof(ShowFiniteProgress)); Changed(nameof(IsPlan)); Changed(nameof(CurrentMode)); Changed(nameof(StartLabel));
         }
     }
     public bool IsTest => ModeIndex > 0;
@@ -162,13 +163,25 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public bool IsCycle => IsBoundedCycle || IsUnlimited;
     public bool ShowFiniteProgress => !IsUnlimited;
     public bool IsPlan => ModeIndex == 1;
-    public string Composer { get => composer; set { if (running || composer == (value ?? "")) return; Consent = false; Set(ref composer, value ?? ""); } }
-    public string Own { get => own; set { if (running || own == (value ?? "")) return; Consent = false; Set(ref own, value ?? ""); } }
-    public string Target { get => target; set { if (running || target == (value ?? "")) return; Consent = false; Set(ref target, value ?? ""); } }
-    public string Actions { get => actions; set { if (running || actions == (value ?? "")) return; Consent = false; Set(ref actions, value ?? ""); } }
-    public string Steps { get => steps; set { if (running || steps == (value ?? "")) return; Consent = false; Set(ref steps, value ?? ""); } }
-    public string Gap { get => gap; set { if (running || gap == (value ?? "")) return; Consent = false; Set(ref gap, value ?? ""); } }
-    public bool Consent { get => consent; set => Set(ref consent, value); }
+    public string[] TestChannelNames { get; } = ["#⛄-snowball-bot", "#⛄-snowball-bot-2"];
+    public int TestChannelIndex
+    {
+        get => testChannelIndex;
+        set
+        {
+            if (running || value is < 0 or > 1 || value == testChannelIndex) return;
+            Set(ref testChannelIndex, value);
+            Changed(nameof(Composer));
+            SaveSettings();
+        }
+    }
+    public string Composer => TestChannels.Label(composerBase, TestChannelIndex);
+    public string StartLabel => IsTest ? "Start authorized test" : "Start session";
+    public string Own { get => own; set { if (running || own == (value ?? "")) return; Set(ref own, value ?? ""); } }
+    public string Target { get => target; set { if (running || target == (value ?? "")) return; Set(ref target, value ?? ""); } }
+    public string Actions { get => actions; set { if (running || actions == (value ?? "")) return; Set(ref actions, value ?? ""); } }
+    public string Steps { get => steps; set { if (running || steps == (value ?? "")) return; Set(ref steps, value ?? ""); } }
+    public string Gap { get => gap; set { if (running || gap == (value ?? "")) return; Set(ref gap, value ?? ""); } }
     public ThrowTemplate? SelectedTemplate
     {
         get => selectedTemplate;
@@ -176,7 +189,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             if (running || ReferenceEquals(selectedTemplate, value)) return;
             if (value is not null && !Templates.Contains(value)) return;
-            Consent = false;
             Set(ref selectedTemplate, value);
             if (value is not null) Target = value.Display;
             Changed(nameof(TemplateStatus)); Changed(nameof(HasSelectedTemplate));
@@ -231,7 +243,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             var s = settingsStore.Read();
             var loaded = SettingsStore.Validate(s);
-            ModeIndex = s.Mode; Own = s.Own; Target = s.Target; Composer = s.Composer ?? "";
+            ModeIndex = s.Mode; Own = s.Own; Target = s.Target;
+            (composerBase, testChannelIndex) = TestChannels.Restore(s.Composer);
+            Changed(nameof(TestChannelIndex)); Changed(nameof(Composer));
             Actions = s.Actions; Steps = s.Steps; Gap = s.Gap;
             foreach (var t in loaded) Templates.Add(t);
             SelectedTemplate = loaded.FirstOrDefault(t => t.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) == s.SelectedId);
@@ -294,7 +308,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         try { store.Write(next, true); key = next; PairStatus = "Key rotated. Update Sunbird before starting."; }
         catch { Report("Key rotation failed; previous key retained."); }
     }
-    internal async Task StartAsync()
+    internal async Task StartAsync(bool authorizedTestStart)
     {
         if (running) return;
         if (!worker.Available) { State = "Error"; Report("Error: " + WorkerStatus); return; }
@@ -302,7 +316,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         try
         {
             if (!PairingStore.Valid(key)) throw new InvalidDataException("Pairing key invalid.");
-            request = SessionRequest.Create(ModeIndex, Actions, Steps, Own, Target, Gap, SelectedTemplate, Consent, Composer);
+            request = SessionRequest.Create(ModeIndex, Actions, Steps, Own, Target, Gap, SelectedTemplate, authorizedTestStart, Composer);
             SessionPreflight.CheckPort();
         }
         catch (Exception ex) { State = "Error"; Report("Error: " + (ex is InvalidDataException ? ex.Message : "Preflight failed: " + ex.GetType().Name)); return; }
@@ -376,7 +390,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             finally
             {
                 reportBuilder = null;
-                Consent = false;
                 SetRunning(false);
                 finalizing = false;
             }

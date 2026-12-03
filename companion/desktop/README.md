@@ -79,6 +79,12 @@ be checked on Windows; no claim of native 360 Hz is made.
 
 The sidebar reports Motion on/off. A failure to load optional motion styles disables custom motion rather than preventing app startup. Identical repeated metric values do not retrigger opacity feedback.
 
+## 0.11.7 — channel selection
+The session form selects either snowball channel from a dropdown. Saved exact
+labels migrate to the corresponding selection, retaining the accessible prefix.
+Click Start authorized test to confirm channel authorization and participant
+approval; no separate checkbox or persisted consent. Native guards remain unchanged.
+
 ## 0.11.6 — observation integrity
 The dashboard commits a complete receiver observation only after its
 header, inventory, optional timing and counters have been received.

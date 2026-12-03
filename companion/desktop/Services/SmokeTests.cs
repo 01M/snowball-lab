@@ -213,6 +213,24 @@ internal static class SmokeTests
                 explicitTiming.Arguments.Contains("--capture-composer")) return 52;
             settings.Write(s with { Composer = "Write to #fixture" });
             if (settings.Read().Composer != "Write to #fixture") return 53;
+            var (defaultLabel, defaultIndex) = TestChannels.Restore(null);
+            if (defaultIndex != 0 || defaultLabel != "Написать #⛄-snowball-bot") return 105;
+            foreach (var label in new[] { defaultLabel, "Написать #☃\uFE0F-snowball-bot", "Message #⛄-snowball-bot" })
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    var selected = TestChannels.Label(label, i);
+                    settings.Write(s with { Composer = selected });
+                    var (restored, index) = TestChannels.Restore(settings.Read().Composer);
+                    if (restored != label || index != i) return 106;
+                    var channelRequest = SessionRequest.Create(1, "collect", "", "", "", "5", null, true, selected);
+                    var position = Array.IndexOf(channelRequest.Arguments, "--test-composer");
+                    if (position < 0 || channelRequest.Arguments[position + 1] != selected) return 107;
+                }
+            }
+            if (TestChannels.Restore("Message #other") != (defaultLabel, 0)) return 108;
+            try { SessionRequest.Create(1, "collect", "", "", "", "5", null, false, defaultLabel); return 109; }
+            catch (InvalidDataException) { }
             if (SessionPreflight.SoleMatchingTemplate(new[] { template }, "") != template ||
                 SessionPreflight.SoleMatchingTemplate(new[] { template }, "Other") is not null ||
                 SessionPreflight.SoleMatchingTemplate(new[] { template, template }, "") is not null) return 54;
