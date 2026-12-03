@@ -1,9 +1,9 @@
 # Changelog
 
-## 2.1.2 — Two Channels, One Game (release candidate)
+## 2.1.2 — Two Channels, One Game
 
 - Observe both supported snowball channels automatically via four channel-scoped subscriptions (create/update for each), one exact guest allowlist and the existing shared tracker, shop, journal, archive and leaderboard state. No channel selector, active-chat dependence, new grants, requests, or storage schema change.
-- User confirms matching personal stats across channels. User also confirms equal public leaderboards in both channels. Preserve existing global ordering, duplicate and stale recovery protections. Three synthetic regression tests added; push CI passed 176/176 and WASM packaging. User reports the candidate works in Phoenix; user explicitly confirms equal public leaderboards. Draft build and publication pending. Stable v2.1.1 remains published.
+- User confirms matching personal stats across channels. User also confirms equal public leaderboards in both channels. Preserve existing global ordering, duplicate and stale recovery protections. Three synthetic regression tests added; push CI passed 176/176 and WASM packaging. User reports the candidate works in Phoenix; user explicitly confirms equal public leaderboards. Tag build also passed 176/176; its same-size WASM had a different digest from push CI. User elected to skip repeat live testing of the exact release binary. Published as Latest on 2026-12-03 with matching release notice bundle; automatic distribution succeeded (47169191369). See release evidence for exact hashes and limitations.
 
 ## 2.1.1 — Reliability Update
 

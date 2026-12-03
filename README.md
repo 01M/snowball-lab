@@ -108,7 +108,7 @@ The historical, unmaintained [JavaScript version](https://raw.githubusercontent.
 
 ## License
 
-Original Snowball Lab source is available under the [MIT License](LICENSE). The Sunbird SDK is licensed under EUPL-1.2; third-party components retain their applicable licenses. See [Third-party notices](THIRD_PARTY_NOTICES.md) for scope and upstream source information. For v2.1.1, the [release-specific notices and dependency sources](https://github.com/01M/snowball-lab/releases/download/v2.1.1/THIRD_PARTY_LICENSES.zip) accompany the published binary.
+Original Snowball Lab source is available under the [MIT License](LICENSE). The Sunbird SDK is licensed under EUPL-1.2; third-party components retain their applicable licenses. See [Third-party notices](THIRD_PARTY_NOTICES.md) for scope and upstream source information. For v2.1.2, the [release-specific notices and dependency sources](https://github.com/01M/snowball-lab/releases/download/v2.1.2/THIRD_PARTY_LICENSES.zip) accompany the published binary.
 
 Snowball Lab is an independent community project, not an official Discord or Snowsgiving application.
 
