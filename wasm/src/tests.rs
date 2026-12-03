@@ -3,6 +3,7 @@ mod archive;
 mod board;
 mod economy;
 mod catalog;
+mod progression;
 mod history;
 mod journal;
 mod storage_codec;

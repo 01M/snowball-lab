@@ -271,5 +271,22 @@ mod tests{
         assert_eq!(changed,[first[1].clone(),first[0].clone(),first[2].clone()]);
         assert_eq!(cache.as_ref().unwrap().scenarios,timing.scenarios());
     }
+    #[test]fn multi_level_evaluator_matches_original_for_single_level_sequences(){
+        use crate::progression::{Start,Scenario as ProgressionScenario,simulate};
+        let i=input();
+        let start=Start::hypothetical([5,3,1,0],i.balls,i.coins).unwrap();
+        for seq in orders(&i.offers) {
+            let plan:Vec<_>=seq.iter().map(|o|o.index).collect();
+            for scenario in Timing::DEFAULT.scenarios() {
+                let s=ProgressionScenario::new(scenario.interval,scenario.horizon).unwrap();
+                for seed in [0,1,42,u32::MAX] {
+                    let old=trial(&i,&seq,scenario,seed);
+                    let new=simulate(start,&plan,s,seed).unwrap();
+                    assert_eq!((new.hits,new.misses,new.coins,new.purchases,new.balls,new.earned,new.spent,new.gathered),
+                        (old.hits,old.misses,old.coins,old.purchases,old.balls,old.earned,old.spent,old.gathered));
+                }
+            }
+        }
+    }
     #[test]fn empty_offers(){let mut i=input();i.offers.clear();for r in multi(&i,Timing::DEFAULT){assert!(r.sequence.is_empty());assert_eq!(r.baseline,r.result);}}
 }
