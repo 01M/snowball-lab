@@ -22,6 +22,26 @@ pub fn result_wait(elapsed:Duration,normal:Duration)->ResultWait{
     else if elapsed>=normal{ResultWait::Late}
     else{ResultWait::Normal}
 }
+// Provenance comes from a successful paste or a completed input transition,
+// never a prefix match against arbitrary user text.
+pub enum InterruptedDraft<'a>{Exact(&'a str),Command{command:Command,accepted_tab:bool}}
+impl<'a> InterruptedDraft<'a>{
+    pub fn from_phase(command:Command,phase:crate::prepare::Phase)->Option<Self>{
+        use crate::prepare::Phase;
+        if command==Command::Throw{return None;}
+        match phase{
+            Phase::AwaitMenu|Phase::AwaitSelection=>Some(Self::Command{command,accepted_tab:false}),
+            Phase::AwaitDraft|Phase::ReadyToSubmit=>Some(Self::Command{command,accepted_tab:true}),
+            _=>None,
+        }
+    }
+    pub fn matches(&self,value:&str)->bool{
+        !value.is_empty()&&match self{
+            Self::Exact(expected)=>*expected==value,
+            Self::Command{command,accepted_tab}=>value==command.text()||(*accepted_tab&&command.draft_observed(value)),
+        }
+    }
+}
 // Two consecutive matching foreground/composer observations are required.
 #[derive(Default)]
 pub struct ResumeGate{stable:bool}
@@ -90,6 +110,27 @@ impl Scheduler{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn interrupted_draft_is_exact_and_never_post_submit(){
+        use crate::prepare::Phase;
+        let t=InterruptedDraft::Exact("/throw target:@fixture");
+        assert!(t.matches("/throw target:@fixture"));
+        for value in ["","/throw","/throw target:@other","/throw target:@fixture ","ordinary text"]{
+            assert!(!t.matches(value));
+        }
+        for command in [Command::Stats,Command::Collect]{
+            let typed=InterruptedDraft::from_phase(command,Phase::AwaitMenu).unwrap();
+            let ready=InterruptedDraft::from_phase(command,Phase::ReadyToSubmit).unwrap();
+            let draft=format!("{} ",command.text());
+            assert!(typed.matches(command.text()));
+            assert!(!typed.matches(&draft));
+            assert!(ready.matches(&draft));
+            assert!(!ready.matches(&format!("{} extra",command.text())));
+            for phase in [Phase::Initial,Phase::AwaitClear,Phase::Finished,Phase::Stopped]{
+                assert!(InterruptedDraft::from_phase(command,phase).is_none());
+            }
+        }
+        assert!(InterruptedDraft::from_phase(Command::Throw,Phase::ReadyToSubmit).is_none());
+    }
     #[test]fn focus_resume_requires_two_consecutive_ready_samples(){
         let mut gate=ResumeGate::default();
         for ready in [false,true,false,true,false,false,true]{

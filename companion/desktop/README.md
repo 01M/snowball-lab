@@ -300,6 +300,9 @@ A conflicting observation or invalid composer still stops the session.
 
 Paused retains the running worker, consent and clipboard lease while the
 original window or composer is not ready. Return to the exact empty composer;
-no automatic focus capture or clearing. A preserved bridge result still needs
-normal verification. Schema 6 adds FocusPauses and FocusResumes. An interrupted
-unsent draft may require manual clearing. Stop remains available while paused.
+no automatic focus capture. A preserved bridge result still needs normal
+verification. Schema 7 adds FocusDraftCleanups to the focus pause/resume
+counters. Only exact known never-submitted drafts are eligible for a one-shot
+cleanup, after two matching samples and verified whole-text selection. Changed
+or unverified drafts require manual clearing; no Enter is sent by cleanup.
+Stop remains available while paused.

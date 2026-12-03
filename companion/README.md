@@ -386,9 +386,12 @@ and explicit plan modes retain their prior limits. No blind gameplay retry.
 Focus loss during the active cycle, post-submit wait, inter-action gap or
 service recovery suspends input without closing the existing bridge. Resume
 requires two consecutive foreground samples of the original window identity,
-exact channel and empty focused composer. No window activation or draft
-clearing is performed. An unsent interrupted draft must be cleared manually;
-its attempt is not counted. Buffered observations are still checked before
+exact channel and empty focused composer. No window activation is performed.
+For an exact known unsent draft from accepted paste/typing, two matching
+samples permit one cleanup attempt. Full selection must be confirmed by
+TextPattern before Backspace. Unknown, changed, or already-submitted drafts
+are left untouched. If selection is unavailable, manual clearing is required.
+An interrupted unsent attempt is not counted. Buffered observations are still checked before
 new input. An accepted in-flight result may be settled after focus returns.
 Unexpected observations, a destroyed/replaced window and partially accepted
 input still fail closed. Setup and bounded modes retain their existing rules.
