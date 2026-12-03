@@ -123,6 +123,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         "Focus lost" => "Input stopped; no automatic restart",
         "Awaiting late result" => "Waiting for original response; no new input",
         "Recovering" => "Waiting for service; gameplay paused",
+        "Paused" => "Return to the same empty composer",
         "Delivery unknown" => "Result unverified; check original interaction",
         "Error" => "Check session activity",
         "Ending" => "Plugin stream ending",
@@ -130,7 +131,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     };
     public Avalonia.Media.IBrush StateBrush => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(State switch
     {
-        "Receiving" => "#6FD9B0", "Error" => "#F2A5A9", "Idle stream" or "Stopping" or "Focus lost" or "Awaiting late result" or "Delivery unknown" or "Recovering" => "#EDBD79",
+        "Receiving" => "#6FD9B0", "Error" => "#F2A5A9", "Idle stream" or "Stopping" or "Focus lost" or "Awaiting late result" or "Delivery unknown" or "Recovering" or "Paused" => "#EDBD79",
         "Listening" or "Connecting" => "#82D6FA", _ => "#8491A7"
     }));
     private void HistoryChanged()
@@ -462,7 +463,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         InventoryPercent = observation.Percent; Cooldown = observation.Cooldown; Batch = observation.Batch;
         Counters = observation.Counters;
         State = observation.Counters == "Stream ended" ? "Ending" :
-            State == "Recovering" ? State : observation.Inventory == "—" ? "Idle stream" : "Receiving";
+            (State is "Recovering" or "Paused" or "Awaiting late result") ? State : observation.Inventory == "—" ? "Idle stream" : "Receiving";
         Activity = observation.Header;
     }
     private void Observe(string line)
@@ -483,6 +484,14 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             Activity = line;
         if (line.StartsWith("Rejected bridge request") || line.StartsWith("Error:")) Activity = line;
         if (line.Contains("pairing key mismatch")) PairStatus = "Key mismatch. Stop, copy the key and update Sunbird.";
+        if (line.StartsWith("Focus pause:", StringComparison.Ordinal))
+        {
+            State = "Paused"; Activity = line;
+        }
+        if (line == "Focus resumed: same window and empty composer verified.")
+        {
+            State = "Receiving"; Activity = line;
+        }
         if (line == "Recovery started: original result unverified; gameplay input paused." ||
             line.StartsWith("Recovery waiting:", StringComparison.Ordinal) ||
             line.StartsWith("Recovery probe:", StringComparison.Ordinal) ||
@@ -509,8 +518,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         if (line.Contains("No snapshot for 60s"))
         {
             InvalidateObservation();
-            State = observationReader.Faulted ? "Error" : (State is "Awaiting late result" or "Recovering") ? State : "Idle stream";
-            if (State is not ("Awaiting late result" or "Recovering")) Activity = line;
+            State = observationReader.Faulted ? "Error" : (State is "Awaiting late result" or "Recovering" or "Paused") ? State : "Idle stream";
+            if (State is not ("Awaiting late result" or "Recovering" or "Paused")) Activity = line;
         }
         if (line.Contains("Bridge ended") || line.Contains("Bridge session stopped")) { State = observationReader.Faulted ? "Error" : "Ending"; Activity = line; }
     }

@@ -287,7 +287,7 @@ internal static class SmokeTests
             var latencyReport = latencyBuilder.Finish("Stopped", 0, continuous, false, "none");
             if (latencyReport.ResponseSamples != 3 || latencyReport.ResponseMinMs != 100 ||
                 latencyReport.ResponseMaxMs != 300 || latencyReport.ResponseMeanMs != 200 ||
-                latencyReport.SessionElapsedMs < 0 || latencyReport.Version != 5) return 78;
+                latencyReport.SessionElapsedMs < 0 || latencyReport.Version != 6) return 78;
             if (continuousReport.ResponseSamples != 0 || continuousReport.ResponseMeanMs is not null) return 79;
             var cleanupLogs = new List<string>();
             bool reportWritten = false;
@@ -403,9 +403,16 @@ internal static class SmokeTests
                 "Recovery started: original result unverified; gameplay input paused.",
                 "Recovery settled: original result verified." }) recoveryBuilder.ObserveLine(line);
             var recoveryReport = recoveryBuilder.Finish("Stopped", 1, new SessionOutcome(null), false, "none");
-            if (recoveryReport.Version != 5 || recoveryReport.RecoveryStarted != 2 || recoveryReport.RecoverySettled != 1 ||
+            if (recoveryReport.Version != 6 || recoveryReport.RecoveryStarted != 2 || recoveryReport.RecoverySettled != 1 ||
                 recoveryReport.RecoveryResynchronized != 1 || recoveryReport.RecoveryProbeTimeouts != 1 ||
                 recoveryReport.Confirmed != 0) return 103;
+            var pauseBuilder = new SessionReportBuilder(DateTimeOffset.UtcNow, "Offline focus fixture", null);
+            pauseBuilder.ObserveLine("Focus pause: input suspended; return to the same empty composer.");
+            pauseBuilder.ObserveLine("Focus pause: leave any existing draft unsent; clear it manually to resume.");
+            pauseBuilder.ObserveLine("Focus resumed: same window and empty composer verified.");
+            pauseBuilder.ObserveLine("Focus pause: input suspended; return to the same empty composer.");
+            var pauseReport = pauseBuilder.Finish("Stopped", 1, new SessionOutcome(null), false, "none");
+            if (pauseReport.FocusPauses != 2 || pauseReport.FocusResumes != 1 || pauseReport.Confirmed != 0) return 104;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

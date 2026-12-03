@@ -380,3 +380,15 @@ a verified original event, permits gameplay to continue. Stats-only recovery
 never counts as a confirmed gameplay step. Cooldown clocks restart from the
 verified state. Focus/composer and integrity checks still stop input. Bounded
 and explicit plan modes retain their prior limits. No blind gameplay retry.
+
+### Unlimited focus pause
+
+Focus loss during the active cycle, post-submit wait, inter-action gap or
+service recovery suspends input without closing the existing bridge. Resume
+requires two consecutive foreground samples of the original window identity,
+exact channel and empty focused composer. No window activation or draft
+clearing is performed. An unsent interrupted draft must be cleared manually;
+its attempt is not counted. Buffered observations are still checked before
+new input. An accepted in-flight result may be settled after focus returns.
+Unexpected observations, a destroyed/replaced window and partially accepted
+input still fail closed. Setup and bounded modes retain their existing rules.

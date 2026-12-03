@@ -478,9 +478,45 @@ fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
         Ok(true)
     }
 }
+// Passive pause: keep the original worker and bridge, never activate a window
+// or modify a draft. The receiver continues buffering observations while paused.
+// Consumers must verify every buffered observation before another UI action.
+fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+    identity:(u32,u32),label:&str,bridge:&PlanBridge,deadline:Option<Instant>)
+    ->std::result::Result<(),Box<dyn std::error::Error>>{
+    println!("Focus pause: input suspended; return to the same empty composer.");
+    let mut readiness=crate::cycle::ResumeGate::default();
+    let mut draft_reported=false;
+    loop{
+        if crate::cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
+        if window_identity(hwnd)!=Some(identity){return Err("paused window closed or identity changed".into());}
+        if bridge.worker.as_ref().is_some_and(|w|w.is_finished()){
+            return Err("diagnostic receiver disconnected while paused".into());
+        }
+        let mut ready=false;
+        if WindowState::read(hwnd)==WindowState::Foreground{
+            if let Ok(root)=unsafe{automation.ElementFromHandle(hwnd)}{
+                if let Ok(Some(s))=snapshot(automation,&root,true){
+                    if window_identity(hwnd)==Some(identity)&&WindowState::read(hwnd)==WindowState::Foreground{
+                        ready=setup_readiness(&s,label)==SetupReadiness::Ready;
+                        if s.composer_name==label&&s.focused&&!s.value.is_empty()&&!draft_reported{
+                            println!("Focus pause: leave any existing draft unsent; clear it manually to resume.");
+                            draft_reported=true;
+                        }
+                    }
+                }
+            }
+        }
+        if readiness.sample(ready){
+            println!("Focus resumed: same window and empty composer verified.");
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+}
 fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
     bridge:&PlanBridge,baseline:crate::bridge_protocol::Frame,template:&crate::template::Template,
-    own:&str,target:&str,deadline:Option<Instant>,automatic:bool,recoverable:bool)->std::result::Result<(Option<crate::bridge_protocol::Frame>,Option<Instant>),Box<dyn std::error::Error>>{
+    own:&str,target:&str,deadline:Option<Instant>,automatic:bool,recoverable:bool,identity:(u32,u32))->std::result::Result<(Option<crate::bridge_protocol::Frame>,Option<Instant>),Box<dyn std::error::Error>>{
     if bridge.poll()?.is_some(){return Err("Tracker changed before paste".into());}
     let clipboard_sequence=crate::clipboard::sequence();
     if !paste_template(automation,hwnd,label,template)?{return Err("template paste refused; no submission".into());}
@@ -495,6 +531,48 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
     let mut late_reported=false;
     loop{
         if crate::cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
+        if unsafe{GetForegroundWindow()}!=hwnd{
+            if !recoverable{return Err("foreground changed during template test".into());}
+            wait_for_focus(automation,hwnd,identity,label,bridge,deadline)?;
+            if input_accepted_at.is_none(){
+                if bridge.poll()?.is_some(){return Err("unexpected Tracker update during unsent focus pause".into());}
+                return Ok((None,None));
+            }
+            cleared=true;
+            continue;
+        }
+        let root=unsafe{automation.ElementFromHandle(hwnd)?};
+        let s=snapshot(automation,&root,true)?.ok_or("template snapshot unavailable")?;
+        if unsafe{GetForegroundWindow()}!=hwnd||recoverable&&(!s.focused||s.composer_name!=label){
+            if !recoverable{return Err("foreground changed during template test".into());}
+            wait_for_focus(automation,hwnd,identity,label,bridge,deadline)?;
+            if input_accepted_at.is_none(){
+                if bridge.poll()?.is_some(){return Err("unexpected Tracker update during unsent focus pause".into());}
+                return Ok((None,None));
+            }
+            cleared=true;
+            continue;
+        }
+        if s.composer_name!=label{return Err("template composer label changed".into());}
+        if s.read_only{return Err("template composer read-only".into());}
+        if s.document.as_ref()!=Some(&s.value){return Err("template composer text inconsistent".into());}
+        if !s.focused{return Err("template composer focus lost".into());}
+        if let Some((frame,received))=bridge.poll()?{
+            let Some((_,verified_at))=verified.as_ref()else{return Err("response before draft verification".into());};
+            if received<*verified_at||result.is_some()||automatic&&submitted_at.is_none_or(|t|received<t){return Err("unexpected template response".into());}
+            crate::plan::verify(baseline,frame,Command::Throw).map_err(|e|format!("template throw rejected: {e}"))?;
+            if let Some(sent)=submitted_at{println!("Observed response latency: {} ms",received.saturating_duration_since(sent).as_millis());}
+            result=Some(frame);
+        }
+        // A returned, empty composer may settle an already queued result before
+        // applying the response timeout; no new input is involved.
+        if verified.is_some()&&input_accepted_at.is_some()&&s.value.is_empty()&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){
+            cleared=true;
+            if let Some(frame)=result{
+                if late_reported{println!("Late Tracker result verified; original action settled.");}
+                return Ok((Some(frame),input_accepted_at));
+            }
+        }
         if automatic&&cleared&&result.is_none()&&input_accepted_at.is_some(){
             let elapsed=input_accepted_at.expect("checked acceptance").elapsed();
             match crate::cycle::result_wait(elapsed,Duration::from_secs(30)){
@@ -512,21 +590,6 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             return Err(if verified.is_none(){"template readiness timed out; no retry"}
                 else if !cleared{"template draft clearance timed out; delivery may be unknown; no retry"}
                 else{"Tracker result timed out; delivery may be unknown; no retry"}.into());
-        }
-        if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during template test".into());}
-        let root=unsafe{automation.ElementFromHandle(hwnd)?};
-        let s=snapshot(automation,&root,true)?.ok_or("template snapshot unavailable")?;
-        if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during template test".into());}
-        if s.composer_name!=label{return Err("template composer label changed".into());}
-        if s.read_only{return Err("template composer read-only".into());}
-        if s.document.as_ref()!=Some(&s.value){return Err("template composer text inconsistent".into());}
-        if !s.focused{return Err("template composer focus lost".into());}
-        if let Some((frame,received))=bridge.poll()?{
-            let Some((_,verified_at))=verified.as_ref()else{return Err("response before draft verification".into());};
-            if received<*verified_at||result.is_some()||automatic&&submitted_at.is_none_or(|t|received<t){return Err("unexpected template response".into());}
-            crate::plan::verify(baseline,frame,Command::Throw).map_err(|e|format!("template throw rejected: {e}"))?;
-            if let Some(sent)=submitted_at{println!("Observed response latency: {} ms",received.saturating_duration_since(sent).as_millis());}
-            result=Some(frame);
         }
         // Log only structural counts/booleans on readiness transitions.
         // Never print participant names, raw drafts, metadata or pairing keys.
@@ -637,7 +700,7 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
 // Keep the same authenticated bridge and consent. Recovery is read-only:
 // no further gameplay input until an original result or fresh stats is verified.
 fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
-    bridge:&PlanBridge,before:crate::bridge_protocol::Frame,command:Command,deadline:Option<Instant>)
+    bridge:&PlanBridge,before:crate::bridge_protocol::Frame,command:Command,deadline:Option<Instant>,identity:(u32,u32))
     ->std::result::Result<(crate::bridge_protocol::Frame,Option<crate::bridge_protocol::Frame>),Box<dyn std::error::Error>>{
     use crate::{plan,cycle};
     use crate::bridge_protocol::Frame;
@@ -645,17 +708,24 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
     let mut original:Option<Frame>=None;
     let mut probes=0u32;
     println!("Recovery started: original result unverified; gameplay input paused.");
-    loop{
+    'recover: loop{
         let delay=cycle::recovery_backoff(probes);
         println!("Recovery waiting: {}s before a read-only stats probe.",delay.as_secs());
         let next=Instant::now()+delay;
         loop{
             if cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
-            if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
+            if unsafe{GetForegroundWindow()}!=hwnd{
+                wait_for_focus(automation,hwnd,identity,label,bridge,deadline)?;
+                println!("Recovery waiting: window ready; checking buffered observations.");
+                continue;
+            }
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
             let s=snapshot(automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
-            if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
-            if !s.focused{return Err("cycle stopped: composer focus lost".into());}
+            if unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label{
+                wait_for_focus(automation,hwnd,identity,label,bridge,deadline)?;
+                println!("Recovery waiting: window ready; checking buffered observations.");
+                continue;
+            }
             if setup_readiness(&s,label)!=SetupReadiness::Ready{return Err("recovery composer changed; no further input".into());}
             if let Some((frame,_))=bridge.poll()?{
                 if plan::fresh_stats(frame)&&probes>0{
@@ -677,12 +747,25 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
         println!("Recovery probe: /stats (read-only).");
         loop{
             if cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
-            if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
+            if unsafe{GetForegroundWindow()}!=hwnd{
+                wait_for_focus(automation,hwnd,identity,label,bridge,deadline)?;
+                println!("Recovery waiting: window ready; checking buffered observations.");
+                if !sent{continue 'recover;}
+                p.phase=Phase::Finished;
+                phase_start=Instant::now();
+                continue;
+            }
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
             let s=snapshot(automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
-            if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
-            if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){return Err("recovery composer changed; no further input".into());}
-            if !s.focused{return Err("cycle stopped: composer focus lost".into());}
+            if unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label{
+                wait_for_focus(automation,hwnd,identity,label,bridge,deadline)?;
+                println!("Recovery waiting: window ready; checking buffered observations.");
+                if !sent{continue 'recover;}
+                p.phase=Phase::Finished;
+                phase_start=Instant::now();
+                continue;
+            }
+            if s.read_only||s.document.as_ref()!=Some(&s.value){return Err("recovery composer changed; no further input".into());}
             if let Some((frame,_))=bridge.poll()?{
                 if stats.is_some(){return Err("multiple recovery observations; no further input".into());}
                 if plan::fresh_stats(frame)&&(sent||probes>0){
@@ -830,6 +913,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         sample=snapshot(&automation,&root,true)?.ok_or("composer no longer unique during readiness wait")?;
     }
     let label=bound_label.as_str();
+    let identity=window_identity(hwnd).ok_or("bound window identity unavailable")?;
     if bridge.poll()?.is_some(){return Err("Tracker changed after readiness; no input".into());}
     println!("Bound composer: {label}");
     // Only the two fixed, argument-free setup queries are possible here.
@@ -851,18 +935,27 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         Some(crate::cycle::Scheduler::new(Instant::now(),cooldown,batch).ok_or("invalid timing")?)
     }else{None};
     let mut index=0u64;
-    while total.is_none_or(|n|index<n){
+    'cycle: while total.is_none_or(|n|index<n){
         let step=index.checked_add(1).ok_or("step counter exhausted; no further input")?;
         let command=if let Some(scheduler)=scheduler.as_ref(){
             let mut waiting_reported=false;
             loop{
                 if crate::cycle::expired(deadline,Instant::now()){return Err("cycle time limit reached; no further input".into());}
-                if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
+                if unlimited&&window_identity(hwnd)!=Some(identity){return Err("bound window identity changed".into());}
+                if unsafe{GetForegroundWindow()}!=hwnd{
+                    if !unlimited{return Err("cycle stopped: foreground changed".into());}
+                    wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline)?;
+                    continue;
+                }
                 if bridge.poll()?.is_some(){return Err("cycle stopped: unexpected Tracker update while waiting".into());}
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
                 let s=snapshot(&automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
                 // Diagnostic reason only; the same readiness checks remain mandatory.
                 // Recheck the window after sampling: the user may have switched during UIA.
+                if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label){
+                    wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline)?;
+                    continue;
+                }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
                 if s.composer_name!=label{return Err("cycle stopped: composer label changed".into());}
                 if s.read_only{return Err("cycle stopped: composer read-only".into());}
@@ -885,8 +978,10 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         let mut input_accepted_at:Option<Instant>=None;
         let mut needs_recovery=false;
         if let Some(t)=template.filter(|_|command==Command::Throw){
-            let (frame,accepted_at)=run_template_throw(&automation,hwnd,label,&bridge,baseline,t,own,target,deadline,cycle_steps.is_some(),unlimited)?;
-            if let Some(frame)=frame{baseline=frame;}else{needs_recovery=true;}
+            let (frame,accepted_at)=run_template_throw(&automation,hwnd,label,&bridge,baseline,t,own,target,deadline,cycle_steps.is_some(),unlimited,identity)?;
+            if let Some(frame)=frame{baseline=frame;}
+            else if accepted_at.is_none(){continue 'cycle;}
+            else{needs_recovery=true;}
             input_accepted_at=accepted_at;
         }else{
         let mut p=Preparation::with_send_once(command,true);
@@ -901,6 +996,39 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             if crate::cycle::expired(deadline,Instant::now()){
                 return Err("test session time limit; no retry".into());
             }
+            if unlimited&&unsafe{GetForegroundWindow()}!=hwnd{
+                wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline)?;
+                if input_accepted_at.is_none(){
+                    if bridge.poll()?.is_some(){return Err("unexpected Tracker update during unsent focus pause".into());}
+                    continue 'cycle;
+                }
+                p.phase=Phase::Finished;
+                phase_start=Instant::now();
+                continue;
+            }
+            if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed".into());}
+            if let Some((f,received_at))=bridge.poll()?{
+                let Some(t)=submit_started else{return Err("plan stopped: Tracker updated before submission".into());};
+                if received_at<t||observed.is_some(){return Err("plan stopped: unexpected or multiple responses".into());}
+                plan::verify(baseline,f,command).map_err(|e|format!("plan stopped: {e}; no retry"))?;
+                println!("Observed response latency: {} ms",received_at.saturating_duration_since(t).as_millis());
+                observed=Some(f);
+            }
+            let root=unsafe{automation.ElementFromHandle(hwnd)?};
+            let s=snapshot(&automation,&root,true)?.ok_or("plan stopped: UI snapshot unavailable")?;
+            if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label){
+                wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline)?;
+                if input_accepted_at.is_none(){
+                    if bridge.poll()?.is_some(){return Err("unexpected Tracker update during unsent focus pause".into());}
+                    continue 'cycle;
+                }
+                p.phase=Phase::Finished;
+                phase_start=Instant::now();
+                continue;
+            }
+            if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during read".into());}
+            if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){return Err("plan stopped: composer changed or inconsistent".into());}
+            if !(p.phase==Phase::Finished&&observed.is_some()){
             if scheduler.is_some()&&p.phase==Phase::Finished&&observed.is_none()&&input_accepted_at.is_some(){
                 let elapsed=input_accepted_at.expect("checked acceptance").elapsed();
                 match crate::cycle::result_wait(elapsed,Duration::from_secs(8)){
@@ -917,18 +1045,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             }else if phase_start.elapsed()>Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}){
                 return Err(format!("plan stopped: timeout in {:?}; result may be unknown; no retry",p.phase).into());
             }
-            if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed".into());}
-            if let Some((f,received_at))=bridge.poll()?{
-                let Some(t)=submit_started else{return Err("plan stopped: Tracker updated before submission".into());};
-                if received_at<t||observed.is_some(){return Err("plan stopped: unexpected or multiple responses".into());}
-                plan::verify(baseline,f,command).map_err(|e|format!("plan stopped: {e}; no retry"))?;
-                println!("Observed response latency: {} ms",received_at.saturating_duration_since(t).as_millis());
-                observed=Some(f);
             }
-            let root=unsafe{automation.ElementFromHandle(hwnd)?};
-            let s=snapshot(&automation,&root,true)?.ok_or("plan stopped: UI snapshot unavailable")?;
-            if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during read".into());}
-            if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){return Err("plan stopped: composer changed or inconsistent".into());}
             if p.phase==Phase::Finished{
                 if !s.value.is_empty()||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){return Err("plan stopped: composer changed while awaiting result".into());}
                 if !s.focused{return Err("plan stopped: composer focus lost while awaiting result".into());}
@@ -987,7 +1104,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         }
         let mut confirmed_result=baseline.result;
         if needs_recovery{
-            let (fresh,original)=recover_cycle(&automation,hwnd,label,&bridge,baseline,command,deadline)?;
+            let (fresh,original)=recover_cycle(&automation,hwnd,label,&bridge,baseline,command,deadline,identity)?;
             baseline=fresh;
             let (cooldown,batch)=fresh.snapshot.timing.ok_or("recovery stats missing validated timing")?;
             scheduler=Some(crate::cycle::Scheduler::new(Instant::now(),cooldown,batch).ok_or("invalid recovery timing")?);
@@ -1016,10 +1133,18 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             let next=Instant::now()+Duration::from_secs(gap);
             while Instant::now()<next{
                 if crate::cycle::expired(deadline,Instant::now()){return Err("plan stopped: time limit during gap".into());}
+                if unlimited&&unsafe{GetForegroundWindow()}!=hwnd{
+                    wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline)?;
+                    continue 'cycle;
+                }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
                 if bridge.poll()?.is_some(){return Err("plan stopped: unexpected Tracker update during gap".into());}
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
                 let s=snapshot(&automation,&root,true)?.ok_or("plan stopped: UI snapshot unavailable")?;
+                if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label){
+                    wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline)?;
+                    continue 'cycle;
+                }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
                 if s.composer_name!=label||s.read_only||!s.value.is_empty()||s.document.as_ref()!=Some(&s.value)||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
                     return Err("plan stopped: composer no longer ready during gap".into());

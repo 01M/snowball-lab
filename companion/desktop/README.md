@@ -295,3 +295,11 @@ restart is necessary for a successful recovery. The worker does not infer a
 hit/miss from fresh stats. Report schema 5 records recovery starts, verified
 late settlements, stats-only resynchronizations and probe timeouts separately.
 A conflicting observation or invalid composer still stops the session.
+
+### Focus pause (Unlimited)
+
+Paused retains the running worker, consent and clipboard lease while the
+original window or composer is not ready. Return to the exact empty composer;
+no automatic focus capture or clearing. A preserved bridge result still needs
+normal verification. Schema 6 adds FocusPauses and FocusResumes. An interrupted
+unsent draft may require manual clearing. Stop remains available while paused.

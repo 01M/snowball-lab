@@ -22,6 +22,16 @@ pub fn result_wait(elapsed:Duration,normal:Duration)->ResultWait{
     else if elapsed>=normal{ResultWait::Late}
     else{ResultWait::Normal}
 }
+// Two consecutive matching foreground/composer observations are required.
+#[derive(Default)]
+pub struct ResumeGate{stable:bool}
+impl ResumeGate{
+    pub fn sample(&mut self,ready:bool)->bool{
+        let resume=self.stable&&ready;
+        self.stable=ready;
+        resume
+    }
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Limit{Bounded(usize),Unlimited}
 impl Limit{
@@ -80,6 +90,16 @@ impl Scheduler{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn focus_resume_requires_two_consecutive_ready_samples(){
+        let mut gate=ResumeGate::default();
+        for ready in [false,true,false,true,false,false,true]{
+            assert!(!gate.sample(ready));
+        }
+        assert!(gate.sample(true));
+        assert!(!gate.sample(false));
+        assert!(!gate.sample(true));
+        assert!(gate.sample(true));
+    }
     #[test]fn recovery_backoff_is_capped(){
         assert_eq!((0..6).map(|n|recovery_backoff(n).as_secs()).collect::<Vec<_>>(),vec![15,30,60,120,120,120]);
         assert_eq!(recovery_backoff(u32::MAX),Duration::from_secs(120));
