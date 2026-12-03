@@ -287,7 +287,7 @@ internal static class SmokeTests
             var latencyReport = latencyBuilder.Finish("Stopped", 0, continuous, false, "none");
             if (latencyReport.ResponseSamples != 3 || latencyReport.ResponseMinMs != 100 ||
                 latencyReport.ResponseMaxMs != 300 || latencyReport.ResponseMeanMs != 200 ||
-                latencyReport.SessionElapsedMs < 0 || latencyReport.Version != 4) return 78;
+                latencyReport.SessionElapsedMs < 0 || latencyReport.Version != 5) return 78;
             if (continuousReport.ResponseSamples != 0 || continuousReport.ResponseMeanMs is not null) return 79;
             var cleanupLogs = new List<string>();
             bool reportWritten = false;
@@ -395,6 +395,17 @@ internal static class SmokeTests
             var unverified = new SessionOutcome(null);
             unverified.Observe("Error: Companion: Tracker result timed out; delivery may be unknown; no retry");
             if (unverified.Finish(2, false).State != "Error") return 102;
+            var recoveryBuilder = new SessionReportBuilder(DateTimeOffset.UtcNow, "Offline fixture", null);
+            foreach (var line in new[] {
+                "Recovery started: original result unverified; gameplay input paused.",
+                "Recovery probe timed out: no gameplay input.",
+                "Recovery resynchronized: fresh stats verified; original result remains unverified.",
+                "Recovery started: original result unverified; gameplay input paused.",
+                "Recovery settled: original result verified." }) recoveryBuilder.ObserveLine(line);
+            var recoveryReport = recoveryBuilder.Finish("Stopped", 1, new SessionOutcome(null), false, "none");
+            if (recoveryReport.Version != 5 || recoveryReport.RecoveryStarted != 2 || recoveryReport.RecoverySettled != 1 ||
+                recoveryReport.RecoveryResynchronized != 1 || recoveryReport.RecoveryProbeTimeouts != 1 ||
+                recoveryReport.Confirmed != 0) return 103;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

@@ -11,6 +11,10 @@ pub const THROW_JITTER_MAX_MS:u64=200;
 // Once input has been accepted and its draft has cleared, a delayed
 // observation can still settle that same action. No new input in this wait.
 pub const LATE_RESULT_LIMIT:Duration=Duration::from_secs(120);
+// Read-only recovery probes are intentionally infrequent during an outage.
+pub fn recovery_backoff(attempt:u32)->Duration{
+    Duration::from_secs(15u64<<attempt.min(3))
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum ResultWait{Normal,Late,Expired}
 pub fn result_wait(elapsed:Duration,normal:Duration)->ResultWait{
@@ -76,6 +80,10 @@ impl Scheduler{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn recovery_backoff_is_capped(){
+        assert_eq!((0..6).map(|n|recovery_backoff(n).as_secs()).collect::<Vec<_>>(),vec![15,30,60,120,120,120]);
+        assert_eq!(recovery_backoff(u32::MAX),Duration::from_secs(120));
+    }
     #[test]fn late_result_wait_has_hard_boundary(){
         for normal in [Duration::from_secs(8),Duration::from_secs(30)]{
             assert_eq!(result_wait(normal-Duration::from_millis(1),normal),ResultWait::Normal);

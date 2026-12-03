@@ -55,6 +55,23 @@ pub fn verify(before:Frame,after:Frame,command:Command)->Result<(),&'static str>
     };
     if valid{Ok(())}else{Err("result is refused, unknown, or inventory delta disagrees")}
 }
+// Recovery accepts an authoritative fresh stats frame only in sequence.
+ // Do not attribute a stats-only difference to the original action.
+pub fn verify_recovery_stats(before:Frame,after:Frame,unresolved:Option<Command>)->Result<(),&'static str>{
+    verify_setup(before,after,Command::Stats)?;
+    let Some((b,c,m))=before.snapshot.inventory else{return Err("recovery missing baseline");};
+    let Some((nb,nc,nm))=after.snapshot.inventory else{return Err("recovery missing inventory");};
+    if c!=nc||before.snapshot.timing.is_none()||before.snapshot.timing!=after.snapshot.timing{
+        return Err("recovery timing or capacity changed");
+    }
+    let unchanged=b==nb&&m==nm;
+    let plausible=match unresolved{
+        Some(Command::Throw)=>b.checked_sub(1)==Some(nb)&&(m.checked_add(3)==Some(nm)||m.checked_add(10)==Some(nm)),
+        Some(Command::Collect)=>nb>b&&nb<=c&&nm==m&&before.snapshot.timing.is_some_and(|(_,batch)|nb-b<=batch),
+        _=>false,
+    };
+    if unchanged||plausible{Ok(())}else{Err("recovery stats differ beyond the unresolved action")}
+}
 pub fn clean_label(s:&str)->String{
     s.trim().trim_start_matches('@').replace(['\u{fe0e}','\u{fe0f}'],"").to_lowercase()
 }
@@ -122,6 +139,20 @@ mod tests{
         let d=frame(5,18,801,WireCommand::Throw,ResultCode::Miss);
         assert!(fresh_stats(a));assert!(ready(a,Command::Collect));assert!(!ready(b,Command::Collect));
         assert!(verify(a,b,Command::Collect).is_ok());assert!(verify(b,c,Command::Throw).is_ok());assert!(verify(c,d,Command::Throw).is_ok());
+    }
+    #[test]fn recovery_stats_do_not_invent_confirmation(){
+        let mut before=frame(2,19,100,WireCommand::Stats,ResultCode::Stats);
+        before.snapshot=before.snapshot.with_timing(18,6);
+        for (balls,coins,command,valid) in [
+            (19,100,Some(Command::Throw),true),(18,110,Some(Command::Throw),true),
+            (18,103,Some(Command::Throw),true),(18,100,Some(Command::Throw),false),
+            (20,100,Some(Command::Collect),true),(18,110,None,false),(19,100,None,true)]{
+            let mut stats=frame(3,balls,coins,WireCommand::Stats,ResultCode::Stats);
+            stats.snapshot=stats.snapshot.with_timing(18,6);
+            assert_eq!(verify_recovery_stats(before,stats,command).is_ok(),valid);
+            stats.seq=4;
+            assert!(verify_recovery_stats(before,stats,command).is_err());
+        }
     }
     #[test]fn delayed_observation_requires_same_verified_delta(){
         use std::time::Duration;

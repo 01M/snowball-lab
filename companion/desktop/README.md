@@ -286,3 +286,12 @@ The report preserves the last verified prefix and records the explicit timeout
 kind. `last-uncertain.json` is written separately from `last-error.json`.
 No blind resubmission or assumed server outcome. The 120-second limit is a
 local diagnostic budget, not evidence that the remote action failed.
+
+### In-session service recovery (Unlimited)
+
+Recovering indicates gameplay is paused while the worker waits or sends an
+argument-free stats probe. No consent reset, clipboard restaging or plugin
+restart is necessary for a successful recovery. The worker does not infer a
+hit/miss from fresh stats. Report schema 5 records recovery starts, verified
+late settlements, stats-only resynchronizations and probe timeouts separately.
+A conflicting observation or invalid composer still stops the session.

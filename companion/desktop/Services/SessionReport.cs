@@ -14,7 +14,8 @@ internal sealed record SessionReport(
     string? FirstInventory, string? FirstCoins, string? LastInventory,
     string? LastCoins, string? LastCooldown, string? LastBatch, string FailureKind,
     long SessionElapsedMs, ulong ResponseSamples, ulong? ResponseMinMs, double? ResponseMeanMs, ulong? ResponseMaxMs,
-    ulong TrackerHits, ulong TrackerMisses, ulong TrackerCollects);
+    ulong TrackerHits, ulong TrackerMisses, ulong TrackerCollects,
+    ulong RecoveryStarted, ulong RecoverySettled, ulong RecoveryResynchronized, ulong RecoveryProbeTimeouts);
 
 internal sealed class SessionReportStore(string directory)
 {
@@ -48,8 +49,16 @@ internal sealed class SessionReportBuilder(DateTimeOffset started, string mode, 
     private readonly Stopwatch elapsed = Stopwatch.StartNew();
     private ulong samples, minimum = ulong.MaxValue, maximum;
     private double mean;
+    private ulong recoveryStarted, recoverySettled, recoveryResynchronized, recoveryProbeTimeouts;
     internal void ObserveLine(string line)
     {
+        switch (line)
+        {
+            case "Recovery started: original result unverified; gameplay input paused.": recoveryStarted++; break;
+            case "Recovery settled: original result verified.": recoverySettled++; break;
+            case "Recovery resynchronized: fresh stats verified; original result remains unverified.": recoveryResynchronized++; break;
+            case "Recovery probe timed out: no gameplay input.": recoveryProbeTimeouts++; break;
+        }
         const string prefix = "Observed response latency: ";
         const string suffix = " ms";
         if (!line.StartsWith(prefix, StringComparison.Ordinal) || !line.EndsWith(suffix, StringComparison.Ordinal) ||
@@ -76,10 +85,11 @@ internal sealed class SessionReportBuilder(DateTimeOffset started, string mode, 
     }
 
     internal SessionReport Finish(string state, int? exitCode, SessionOutcome outcome, bool observationFault, string failureKind)
-        => new(4, started, DateTimeOffset.UtcNow, mode, state, exitCode, expected,
+        => new(5, started, DateTimeOffset.UtcNow, mode, state, exitCode, expected,
             outcome.Confirmed, outcome.Hits, outcome.Misses, outcome.Collects,
             observationFault, outcome.Faulted, outcome.UserStopped, sawStats, sawShop,
             first?.Inventory, first?.Coins, last?.Inventory, last?.Coins, last?.Cooldown, last?.Batch, failureKind,
             elapsed.ElapsedMilliseconds, samples, samples == 0 ? null : minimum, samples == 0 ? null : mean, samples == 0 ? null : maximum,
-            TrackerHits, TrackerMisses, TrackerCollects);
+            TrackerHits, TrackerMisses, TrackerCollects,
+            recoveryStarted, recoverySettled, recoveryResynchronized, recoveryProbeTimeouts);
 }

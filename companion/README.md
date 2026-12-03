@@ -368,3 +368,15 @@ from local input acceptance. A separate late-wait status begins after 30s
 in that state. Only the original matching sequence and validated delta can
 settle the action; focus, composer and overall session deadlines still apply.
 A missing result remains unknown, not proof of a server-side refusal.
+
+### Unlimited cycle service recovery
+
+For an accepted and cleared gameplay action with no result after 30 seconds,
+Unlimited enters read-only recovery within the same bridge session. It waits
+15, 30, 60 and then 120 seconds between stats probes (each probe waits up to
+30 seconds after draft clearance). Only a fresh sequence-checked stats
+snapshot with unchanged timing/capacity and a plausible state difference, or
+a verified original event, permits gameplay to continue. Stats-only recovery
+never counts as a confirmed gameplay step. Cooldown clocks restart from the
+verified state. Focus/composer and integrity checks still stop input. Bounded
+and explicit plan modes retain their prior limits. No blind gameplay retry.

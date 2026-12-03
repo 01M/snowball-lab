@@ -122,6 +122,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         "Completed" or "Stopped" => "Local receiver stopped",
         "Focus lost" => "Input stopped; no automatic restart",
         "Awaiting late result" => "Waiting for original response; no new input",
+        "Recovering" => "Waiting for service; gameplay paused",
         "Delivery unknown" => "Result unverified; check original interaction",
         "Error" => "Check session activity",
         "Ending" => "Plugin stream ending",
@@ -129,7 +130,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     };
     public Avalonia.Media.IBrush StateBrush => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(State switch
     {
-        "Receiving" => "#6FD9B0", "Error" => "#F2A5A9", "Idle stream" or "Stopping" or "Focus lost" or "Awaiting late result" or "Delivery unknown" => "#EDBD79",
+        "Receiving" => "#6FD9B0", "Error" => "#F2A5A9", "Idle stream" or "Stopping" or "Focus lost" or "Awaiting late result" or "Delivery unknown" or "Recovering" => "#EDBD79",
         "Listening" or "Connecting" => "#82D6FA", _ => "#8491A7"
     }));
     private void HistoryChanged()
@@ -461,7 +462,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         InventoryPercent = observation.Percent; Cooldown = observation.Cooldown; Batch = observation.Batch;
         Counters = observation.Counters;
         State = observation.Counters == "Stream ended" ? "Ending" :
-            observation.Inventory == "—" ? "Idle stream" : "Receiving";
+            State == "Recovering" ? State : observation.Inventory == "—" ? "Idle stream" : "Receiving";
         Activity = observation.Header;
     }
     private void Observe(string line)
@@ -482,6 +483,20 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             Activity = line;
         if (line.StartsWith("Rejected bridge request") || line.StartsWith("Error:")) Activity = line;
         if (line.Contains("pairing key mismatch")) PairStatus = "Key mismatch. Stop, copy the key and update Sunbird.";
+        if (line == "Recovery started: original result unverified; gameplay input paused." ||
+            line.StartsWith("Recovery waiting:", StringComparison.Ordinal) ||
+            line.StartsWith("Recovery probe:", StringComparison.Ordinal) ||
+            line == "Recovery probe timed out: no gameplay input.")
+        {
+            State = "Recovering"; Activity = line;
+            InvalidateObservation();
+        }
+        if (line.StartsWith("Recovery settled:", StringComparison.Ordinal) ||
+            line.StartsWith("Recovery resynchronized:", StringComparison.Ordinal))
+        {
+            State = "Receiving"; Activity = line;
+            if (lastObserved is { } fresh) ApplyObservation(fresh);
+        }
         if (line == "Awaiting late Tracker result: no further input; delivery unknown.")
         {
             InvalidateObservation();
@@ -494,8 +509,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         if (line.Contains("No snapshot for 60s"))
         {
             InvalidateObservation();
-            State = observationReader.Faulted ? "Error" : State == "Awaiting late result" ? State : "Idle stream";
-            if (State != "Awaiting late result") Activity = line;
+            State = observationReader.Faulted ? "Error" : (State is "Awaiting late result" or "Recovering") ? State : "Idle stream";
+            if (State is not ("Awaiting late result" or "Recovering")) Activity = line;
         }
         if (line.Contains("Bridge ended") || line.Contains("Bridge session stopped")) { State = observationReader.Faulted ? "Error" : "Ending"; Activity = line; }
     }

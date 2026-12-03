@@ -480,7 +480,7 @@ fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
 }
 fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
     bridge:&PlanBridge,baseline:crate::bridge_protocol::Frame,template:&crate::template::Template,
-    own:&str,target:&str,deadline:Option<Instant>,automatic:bool)->std::result::Result<(crate::bridge_protocol::Frame,Option<Instant>),Box<dyn std::error::Error>>{
+    own:&str,target:&str,deadline:Option<Instant>,automatic:bool,recoverable:bool)->std::result::Result<(Option<crate::bridge_protocol::Frame>,Option<Instant>),Box<dyn std::error::Error>>{
     if bridge.poll()?.is_some(){return Err("Tracker changed before paste".into());}
     let clipboard_sequence=crate::clipboard::sequence();
     if !paste_template(automation,hwnd,label,template)?{return Err("template paste refused; no submission".into());}
@@ -500,6 +500,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             match crate::cycle::result_wait(elapsed,Duration::from_secs(30)){
                 crate::cycle::ResultWait::Normal=>{},
                 crate::cycle::ResultWait::Late=>{
+                    if recoverable{return Ok((None,input_accepted_at));}
                     if !late_reported{
                         println!("Awaiting late Tracker result: no further input; delivery unknown.");
                         late_reported=true;
@@ -552,7 +553,7 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             if cleared&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){
                 if let Some(frame)=result{
                     if late_reported{println!("Late Tracker result verified; original action settled.");}
-                    return Ok((frame,input_accepted_at));
+                    return Ok((Some(frame),input_accepted_at));
                 }
             }
         }else if verified.is_none(){
@@ -631,6 +632,97 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
             if let Outcome::Stop(reason)=outcome{return Err(format!("setup query stopped: {reason}").into());}
         }
         thread::sleep(Duration::from_millis(500));
+    }
+}
+// Keep the same authenticated bridge and consent. Recovery is read-only:
+// no further gameplay input until an original result or fresh stats is verified.
+fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
+    bridge:&PlanBridge,before:crate::bridge_protocol::Frame,command:Command,deadline:Option<Instant>)
+    ->std::result::Result<(crate::bridge_protocol::Frame,Option<crate::bridge_protocol::Frame>),Box<dyn std::error::Error>>{
+    use crate::{plan,cycle};
+    use crate::bridge_protocol::Frame;
+    let mut baseline=before;
+    let mut original:Option<Frame>=None;
+    let mut probes=0u32;
+    println!("Recovery started: original result unverified; gameplay input paused.");
+    loop{
+        let delay=cycle::recovery_backoff(probes);
+        println!("Recovery waiting: {}s before a read-only stats probe.",delay.as_secs());
+        let next=Instant::now()+delay;
+        loop{
+            if cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
+            if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
+            let root=unsafe{automation.ElementFromHandle(hwnd)?};
+            let s=snapshot(automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
+            if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
+            if !s.focused{return Err("cycle stopped: composer focus lost".into());}
+            if setup_readiness(&s,label)!=SetupReadiness::Ready{return Err("recovery composer changed; no further input".into());}
+            if let Some((frame,_))=bridge.poll()?{
+                if plan::fresh_stats(frame)&&probes>0{
+                    plan::verify_recovery_stats(baseline,frame,if original.is_some(){None}else{Some(command)})?;
+                    return Ok((frame,original));
+                }
+                if original.is_some(){return Err("unexpected recovery observation; no further input".into());}
+                plan::verify(baseline,frame,command)?;
+                baseline=frame;original=Some(frame);
+                if probes==0{return Ok((frame,original));}
+            }
+            if Instant::now()>=next{break;}
+            thread::sleep(Duration::from_millis(500));
+        }
+        let mut p=Preparation::with_send_once(Command::Stats,true);
+        let mut phase_start=Instant::now();
+        let mut sent=false;
+        let mut stats:Option<Frame>=None;
+        println!("Recovery probe: /stats (read-only).");
+        loop{
+            if cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
+            if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
+            let root=unsafe{automation.ElementFromHandle(hwnd)?};
+            let s=snapshot(automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
+            if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
+            if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){return Err("recovery composer changed; no further input".into());}
+            if !s.focused{return Err("cycle stopped: composer focus lost".into());}
+            if let Some((frame,_))=bridge.poll()?{
+                if stats.is_some(){return Err("multiple recovery observations; no further input".into());}
+                if plan::fresh_stats(frame)&&(sent||probes>0){
+                    plan::verify_recovery_stats(baseline,frame,if original.is_some(){None}else{Some(command)})?;
+                    stats=Some(frame);
+                }else if original.is_none(){
+                    plan::verify(baseline,frame,command)?;
+                    baseline=frame;original=Some(frame);
+                    if !sent&&probes==0&&p.phase==Phase::Initial&&setup_readiness(&s,label)==SetupReadiness::Ready{
+                        return Ok((frame,original));
+                    }
+                }else{return Err("unexpected recovery observation; no further input".into());}
+            }
+            if p.phase==Phase::Finished||p.phase==Phase::Initial&&stats.is_some(){
+                if setup_readiness(&s,label)!=SetupReadiness::Ready{return Err("recovery composer changed; no further input".into());}
+                if let Some(frame)=stats{return Ok((frame,original));}
+                if phase_start.elapsed()>=Duration::from_secs(30){
+                    probes=probes.saturating_add(1);
+                    println!("Recovery probe timed out: no gameplay input.");
+                    break;
+                }
+            }else{
+                // A late prior stats result during a new draft is ambiguous.
+                // Do not submit another query or alter a possibly user-edited draft.
+                if stats.is_some()&&!sent{return Err("late stats during recovery draft; no further input".into());}
+                if phase_start.elapsed()>=Duration::from_secs(8){return Err("recovery stats preparation timed out; no further input".into());}
+                let old=p.phase;
+                let mut outcome=p.observe(&s,label);
+                if let Outcome::Act(action)=outcome{
+                    if bridge.poll()?.is_some(){return Err("Tracker changed before recovery probe input; no further input".into());}
+                    let probe=match action{Action::Type=>Probe::Type(Command::Stats),Action::Select=>Probe::Select(Command::Stats),Action::Accept=>Probe::Accept(Command::Stats),Action::Submit=>Probe::Submit(Command::Stats)};
+                    let accepted=control_probe(automation,hwnd,label,probe,&s.value)?;
+                    if action==Action::Submit&&accepted{sent=true;}
+                    outcome=p.action_result(action,accepted);
+                }
+                if old!=p.phase{phase_start=Instant::now();}
+                if let Outcome::Stop(reason)=outcome{return Err(format!("recovery stats stopped: {reason}").into());}
+            }
+            thread::sleep(Duration::from_millis(500));
+        }
     }
 }
 fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>,cycle_steps:Option<crate::cycle::Limit>,auto_setup:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
@@ -791,9 +883,10 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         if !plan::ready(baseline,command){return Err("plan stopped: inventory precondition failed; no input".into());}
         println!("Plan step {step}/{total_label}: {}",command.text());
         let mut input_accepted_at:Option<Instant>=None;
+        let mut needs_recovery=false;
         if let Some(t)=template.filter(|_|command==Command::Throw){
-            let (frame,accepted_at)=run_template_throw(&automation,hwnd,label,&bridge,baseline,t,own,target,deadline,cycle_steps.is_some())?;
-            baseline=frame;
+            let (frame,accepted_at)=run_template_throw(&automation,hwnd,label,&bridge,baseline,t,own,target,deadline,cycle_steps.is_some(),unlimited)?;
+            if let Some(frame)=frame{baseline=frame;}else{needs_recovery=true;}
             input_accepted_at=accepted_at;
         }else{
         let mut p=Preparation::with_send_once(command,true);
@@ -813,6 +906,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 match crate::cycle::result_wait(elapsed,Duration::from_secs(8)){
                     crate::cycle::ResultWait::Normal=>{},
                     crate::cycle::ResultWait::Late=>{
+                        if unlimited&&elapsed>=Duration::from_secs(30){needs_recovery=true;break;}
                         if !late_reported{
                             println!("Awaiting late Tracker result: no further input; delivery unknown.");
                             late_reported=true;
@@ -891,7 +985,21 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             thread::sleep(Duration::from_millis(500));
         }
         }
-        if let Some(s)=scheduler.as_mut(){
+        let mut confirmed_result=baseline.result;
+        if needs_recovery{
+            let (fresh,original)=recover_cycle(&automation,hwnd,label,&bridge,baseline,command,deadline)?;
+            baseline=fresh;
+            let (cooldown,batch)=fresh.snapshot.timing.ok_or("recovery stats missing validated timing")?;
+            scheduler=Some(crate::cycle::Scheduler::new(Instant::now(),cooldown,batch).ok_or("invalid recovery timing")?);
+            if let Some(frame)=original{
+                confirmed_result=frame.result;
+                println!("Recovery settled: original result verified.");
+            }else{
+                println!("Recovery resynchronized: fresh stats verified; original result remains unverified.");
+                continue;
+            }
+        }
+        if let Some(s)=scheduler.as_mut().filter(|_|!needs_recovery){
             // Reaching here requires the existing matching Tracker result and
             // cleared composer. Local input acceptance is not server receipt.
             let accepted_at=input_accepted_at.ok_or("confirmed cycle action missing local acceptance time")?;
@@ -900,7 +1008,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 println!("Next throw interval: {} ms (from local input acceptance).",s.next_throw_at().saturating_duration_since(accepted_at).as_millis());
             }
         }
-        println!("Step {step}/{total_label}: matching Tracker event observed ({})",baseline.result.wire());
+        println!("Step {step}/{total_label}: matching Tracker event observed ({})",confirmed_result.wire());
         index=step;
         if total.is_none_or(|n|index<n){
             let gap=if cycle_steps.is_some(){1}else{gap};
