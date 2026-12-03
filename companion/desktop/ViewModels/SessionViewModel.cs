@@ -198,7 +198,20 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         "Selected: @" + SelectedTemplate.Display;
     public string Progress { get => progress; private set => Set(ref progress, value); }
     public string Channel { get => channel; private set => Set(ref channel, value); }
-    public string Batch { get => batch; private set => Set(ref batch, value); }
+    public string Batch { get => batch; private set { Set(ref batch, value); Changed(nameof(RefillThreshold)); Changed(nameof(RefillDetail)); } }
+    public string RefillThreshold => RefillDisplay(Inventory, Batch).Threshold;
+    public string RefillDetail => RefillDisplay(Inventory, Batch).Detail;
+    internal static (string Threshold, string Detail) RefillDisplay(string inventory, string batch)
+    {
+        var parts = inventory.Split('/');
+        if (parts.Length != 2 || !uint.TryParse(parts[0], out var balls) || !uint.TryParse(parts[1], out var capacity) ||
+            !uint.TryParse(batch, out var yield) || capacity == 0 || yield == 0 || balls > capacity)
+            return ("—", "Waiting for validated inventory and yield.");
+        var threshold = capacity - Math.Min(capacity, yield);
+        var detail = balls > threshold ? $"Spend {balls - threshold} more for a full refill." :
+            "Enough room for full refill · cooldown still applies.";
+        return ($"{threshold}/{capacity}", detail);
+    }
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
     {
@@ -213,7 +226,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         private set { if (state == value) return; Set(ref state, value); Changed(nameof(ConnectionDetail)); Changed(nameof(StateBrush)); }
     }
     public string PairStatus { get => pairStatus; private set => Set(ref pairStatus, value); }
-    public string Inventory { get => inventory; private set => Set(ref inventory, value); }
+    public string Inventory { get => inventory; private set { Set(ref inventory, value); Changed(nameof(RefillThreshold)); Changed(nameof(RefillDetail)); } }
     public string Coins { get => coins; private set => Set(ref coins, value); }
     public string Cooldown { get => cooldown; private set => Set(ref cooldown, value); }
     public string Counters { get => counters; private set => Set(ref counters, value); }

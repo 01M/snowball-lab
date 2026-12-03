@@ -109,6 +109,11 @@ impl Limit{
     pub fn deadline(self,now:Instant)->Option<Instant>{match self{Self::Bounded(_)=>Some(now+MAX_DURATION),Self::Unlimited=>None}}
 }
 pub fn expired(deadline:Option<Instant>,now:Instant)->bool{deadline.is_some_and(|d|now>=d)}
+// The maximum usable batch is bounded by the entire inventory capacity.
+pub fn full_refill_threshold(capacity:u32,batch:u32)->Option<u32>{
+    if capacity==0||batch==0{return None;}
+    Some(capacity.saturating_sub(batch))
+}
 pub struct Scheduler{
     cooldown:Duration, batch:u32, next_collect:Instant,next_throw:Instant,
     jitter_seed:Option<u64>,
@@ -137,8 +142,7 @@ impl Scheduler{
     pub fn next_throw_at(&self)->Instant{self.next_throw}
     pub fn next(&self,now:Instant,balls:u32,capacity:u32)->Option<Command>{
         if capacity==0||balls>capacity{return None;}
-        let room=capacity-balls;
-        if room>=self.batch.min(capacity)&&now>=self.next_collect{
+        if full_refill_threshold(capacity,self.batch).is_some_and(|threshold|balls<=threshold)&&now>=self.next_collect{
             Some(Command::Collect)
         }else if balls>0&&now>=self.next_throw{
             Some(Command::Throw)
@@ -302,6 +306,25 @@ mod tests{
         let continuous=Limit::Unlimited;
         assert_eq!(continuous.total(),None);
         assert!(!expired(continuous.deadline(t),t+Duration::from_secs(86400)));
+    }
+    #[test]fn full_refill_threshold_all_levels_and_inventory_boundaries(){
+        let t=Instant::now();
+        for pockets in 0..=10{for shovel in 0..=5{for mittens in 0..=5{
+            let capacity=5+3*pockets;
+            let batch=1+shovel;
+            let cooldown=30-4*mittens;
+            let s=Scheduler::with_seed(t,cooldown,batch,None).unwrap();
+            let due=t+Duration::from_secs(u64::from(cooldown)+1);
+            let threshold=capacity.saturating_sub(batch);
+            assert_eq!(full_refill_threshold(capacity,batch),Some(threshold));
+            for balls in 0..=capacity{
+                assert_ne!(s.next(due-Duration::from_millis(1),balls,capacity),Some(Command::Collect));
+                assert_eq!(s.next(due,balls,capacity)==Some(Command::Collect),balls<=threshold);
+            }
+        }}}
+        assert_eq!(full_refill_threshold(0,6),None);
+        assert_eq!(full_refill_threshold(35,0),None);
+        assert_eq!(full_refill_threshold(5,6),Some(0));
     }
     #[test]fn independent_timers_and_no_tiny_refill(){
         let t=Instant::now();

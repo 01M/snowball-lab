@@ -58,7 +58,18 @@ pub fn verify(before:Frame,after:Frame,command:Command)->Result<(),&'static str>
 // A confirmed refusal is not a successful gameplay step. Accept it only
 // when sequence, command, inventory, timing and every other counter agree.
 pub fn verify_cycle_result(before:Frame,after:Frame,command:Command,scheduled:bool)->Result<(),&'static str>{
-    if after.result!=ResultCode::Cooldown{return verify(before,after,command);}
+    if after.result!=ResultCode::Cooldown{
+        verify(before,after,command)?;
+        if scheduled&&command==Command::Collect{
+            let (_,batch)=before.snapshot.timing.ok_or("missing validated refill yield")?;
+            let (balls,capacity,coins)=before.snapshot.inventory.ok_or("missing baseline")?;
+            let threshold=crate::cycle::full_refill_threshold(capacity,batch).ok_or("invalid refill yield")?;
+            if balls>threshold||after.snapshot.inventory!=Some((balls+batch.min(capacity),capacity,coins)){
+                return Err("collect yield differs from full refill; refresh stats/shop before continuing");
+            }
+        }
+        return Ok(());
+    }
     let wire=match command{
         Command::Throw=>WireCommand::Throw,Command::Collect=>WireCommand::Collect,
         _=>return Err("unexpected cooldown command"),
@@ -85,7 +96,7 @@ pub fn verify_recovery_stats(before:Frame,after:Frame,unresolved:Option<Command>
     let unchanged=b==nb&&m==nm;
     let plausible=match unresolved{
         Some(Command::Throw)=>b.checked_sub(1)==Some(nb)&&(m.checked_add(3)==Some(nm)||m.checked_add(10)==Some(nm)),
-        Some(Command::Collect)=>nb>b&&nb<=c&&nm==m&&before.snapshot.timing.is_some_and(|(_,batch)|nb-b<=batch),
+        Some(Command::Collect)=>nb>b&&nb<=c&&nm==m&&before.snapshot.timing.is_some_and(|(_,batch)|nb-b==batch.min(c-b)),
         _=>false,
     };
     if unchanged||plausible{Ok(())}else{Err("recovery stats differ beyond the unresolved action")}
@@ -264,6 +275,25 @@ mod tests{
         assert!(throws>0&&collects>0);
         let end=Frame{seq:before.seq+1,kind:Kind::End,snapshot:Snapshot::EMPTY,command:WireCommand::None,result:ResultCode::None};
         assert!(receiver.accept(&end)&&receiver.ended());
+    }
+    #[test]fn scheduled_collect_requires_full_usable_yield(){
+        for capacity in [5,20,35]{for batch in 1..=6{
+            let balls=capacity.saturating_sub(batch);
+            let mut before=frame(2,balls,100,WireCommand::Stats,ResultCode::Stats);
+            before.snapshot.inventory=Some((balls,capacity,100));
+            before.snapshot=before.snapshot.with_timing(10,batch);
+            let mut after=frame(3,capacity,100,WireCommand::Collect,ResultCode::Collected);
+            after.snapshot.inventory=Some((capacity,capacity,100));
+            after.snapshot=after.snapshot.with_timing(10,batch);
+            assert!(verify_cycle_result(before,after,Command::Collect,true).is_ok());
+            let mut short=after;short.snapshot.inventory=Some((capacity-1,capacity,100));
+            assert!(verify_cycle_result(before,short,Command::Collect,true).is_err());
+            if batch.min(capacity)>1{
+                let mut early=before;early.snapshot.inventory=Some((balls+1,capacity,100));
+                assert!(verify_cycle_result(early,after,Command::Collect,true).is_err());
+                assert!(verify_cycle_result(early,after,Command::Collect,false).is_ok());
+            }
+        }}
     }
     #[test]fn cooldown_is_verified_but_not_success(){
         let mut before=frame(19,15,1434,WireCommand::Throw,ResultCode::Hit);

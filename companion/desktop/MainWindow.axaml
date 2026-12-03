@@ -29,7 +29,7 @@
      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8"><Ellipse Classes="statusDot" Width="8" Height="8" Fill="{Binding StateBrush}" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding State}" FontWeight="SemiBold"/></Grid>
      <TextBlock Classes="caption" Text="{Binding ConnectionDetail}" TextWrapping="Wrap"/>
      <Border Height="1" Background="#2C3749"/>
-     <TextBlock Classes="caption" Text="v0.11.8 · Bridge v3"/>
+     <TextBlock Classes="caption" Text="v0.11.9 · Bridge v3"/>
      <TextBlock Classes="caption" Text="{Binding DisplayScaling}"/>
      <TextBlock Name="MotionStatus" Classes="caption" Text="Motion off" ToolTip.Tip="Uses Windows animation preference at startup."/>
     </StackPanel>
@@ -43,13 +43,13 @@
       <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
        <Border Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Snowballs"/><TextBlock Name="InventoryMetric" Classes="metric" Text="{Binding Inventory}"/><ProgressBar Classes="meter" Value="{Binding InventoryPercent, Mode=OneWay}" Maximum="100" Height="5"/></StackPanel></Border>
        <Border Grid.Column="1" Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Coins"/><TextBlock Name="CoinsMetric" Classes="metric" Foreground="#EDBD79" Text="{Binding Coins}"/><TextBlock Classes="caption" Text="Observed balance"/></StackPanel></Border>
-       <Border Grid.Column="2" Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Collect cooldown"/><TextBlock Name="CooldownMetric" Classes="metric" Text="{Binding Cooldown}"/><TextBlock Classes="caption" Text="Validated shop / stats"/></StackPanel></Border>
+       <Border Grid.Column="2" Classes="panel" Padding="14"><StackPanel Spacing="6"><TextBlock Classes="muted" Text="Collect cooldown"/><TextBlock Name="CooldownMetric" Classes="metric" Text="{Binding Cooldown}"/><TextBlock Classes="caption" Text="Validated stats / shop"/></StackPanel></Border>
       </Grid>
       <Border Classes="panel" Padding="16">
        <Grid ColumnDefinitions="*,*,2*" ColumnSpacing="12">
-        <StackPanel Spacing="5"><TextBlock Classes="muted" Text="Refill batch"/><TextBlock Text="{Binding Batch}" FontSize="20" FontWeight="SemiBold"/></StackPanel>
+        <StackPanel Spacing="5"><TextBlock Classes="muted" Text="Collect yield"/><TextBlock Text="{Binding Batch}" FontSize="20" FontWeight="SemiBold"/><TextBlock Classes="caption" Text="Refill at or below"/><TextBlock Text="{Binding RefillThreshold}"/></StackPanel>
         <StackPanel Grid.Column="1" Spacing="5"><TextBlock Classes="muted" Text="Test progress"/><TextBlock Text="{Binding Progress}" FontSize="20" FontWeight="SemiBold"/><ProgressBar IsVisible="{Binding ShowFiniteProgress}" Classes="meter" Value="{Binding ProgressPercent, Mode=OneWay}" Maximum="100" Height="4"/></StackPanel>
-        <StackPanel Grid.Column="2" Spacing="5"><TextBlock Classes="muted" Text="Bound channel"/><TextBlock Text="{Binding Channel}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Channel}"/></StackPanel>
+        <StackPanel Grid.Column="2" Spacing="5"><TextBlock Classes="muted" Text="Bound channel"/><TextBlock Text="{Binding Channel}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Channel}"/><TextBlock Classes="caption" Text="{Binding RefillDetail}" TextWrapping="Wrap"/></StackPanel>
        </Grid>
       </Border>
       <Border Classes="panel">

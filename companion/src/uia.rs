@@ -1337,8 +1337,8 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     let started=Instant::now();
     let deadline=cycle_steps.map_or(Some(started+Duration::from_secs(180)),|mode|mode.deadline(started));
     let mut scheduler=if cycle_steps.is_some(){
-        let (cooldown,batch)=baseline.snapshot.timing.ok_or("cycle requires timing from the v3 plugin and fresh /stats")?;
-        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, full-batch threshold {batch}; throw interval {}ms + 0–{}ms from verified result, confirmation still required.",crate::cycle::THROW_INTERVAL.as_millis(),crate::cycle::THROW_JITTER_MAX_MS);
+        let (cooldown,batch)=baseline.snapshot.timing.ok_or("cycle requires validated yield and cooldown from the v3 plugin")?;
+        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, collect yield {batch}; full refill only; throw interval {}ms + 0–{}ms from verified result, confirmation still required.",crate::cycle::THROW_INTERVAL.as_millis(),crate::cycle::THROW_JITTER_MAX_MS);
         Some(crate::cycle::Scheduler::new(Instant::now(),cooldown,batch).ok_or("invalid timing")?)
     }else{None};
     let mut index=0u64;

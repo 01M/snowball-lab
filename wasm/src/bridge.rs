@@ -61,12 +61,28 @@ impl Session{
         else if self.phase!=Phase::Ending{self.phase=Phase::Active;self.status="Bridge acknowledged";}
     }
 }
-/// A validated shop quote provides the observed shovel effect, not a level formula.
+/// A matching observed shop takes precedence. Without one, the dated catalog
+/// supplies the shovel yield only when every reported level/cap and visible
+/// effect agrees with the reference. Never infer a yield from inventory alone.
 pub fn attach_timing(snapshot:Snapshot,stats:&crate::core::Stats,shop:Option<&crate::economy::Shop>)->Snapshot{
-    match shop.and_then(|q|q.input(stats)){
-        Some(input)=>snapshot.with_timing(stats.cooldown,input.current[1]),
-        None=>snapshot,
+    if snapshot.status!=crate::bridge_protocol::Status::Observed
+        ||snapshot.inventory!=Some((stats.balls,stats.capacity,stats.coins)){return snapshot;}
+    if let Some(q)=shop{
+        if let Some(input)=q.input(stats){
+            return snapshot.with_timing(stats.cooldown,input.current[1]);
+        }
+        // Same-level but inconsistent live evidence must not be hidden by a reference fallback.
+        if q.levels==stats.upgrades{return snapshot;}
     }
+    use crate::catalog::{CAPS,reference_effect};
+    let mut effects=[0;4];
+    for (i,(level,cap)) in stats.upgrades.iter().copied().enumerate(){
+        if cap!=CAPS[i]{return snapshot;}
+        let Some(value)=reference_effect(i,level)else{return snapshot;};
+        effects[i]=value;
+    }
+    if [effects[0],effects[2],effects[3]]!=[stats.capacity,stats.chance,stats.cooldown]{return snapshot;}
+    snapshot.with_timing(stats.cooldown,effects[1])
 }
 /// Classification is based on the verified Tracker outcome, not raw text alone.
 /// A recognized refusal may still leave Tracker stale.
@@ -92,17 +108,37 @@ pub fn classify(command:Command,parsed:ResultCode,outcome:&str)->Option<(Command
 mod tests{
     use super::*;
     fn started()->Session{let mut s=Session::default();s.start(1,"key".into(),Snapshot::EMPTY);s}
-    #[test]fn timing_requires_matching_quote(){
+    #[test]fn timing_uses_matching_shop_then_consistent_catalog(){
         use crate::{core::Stats,economy::Shop};
         let s=Stats{balls:12,capacity:20,coins:424,hits:7,misses:1,times_hit:0,collected:20,chance:74,cooldown:18,upgrades:[(5,10),(5,5),(6,10),(3,5)]};
         let snapshot=Snapshot::new(false,Some((12,20,424)),[1,0,0,0]);
         let mut q=Shop{coins:351,levels:s.upgrades,current:[20,6,74,18],offers:vec![]};
-        assert_eq!(attach_timing(snapshot,&s,None).timing,None);
+        assert_eq!(attach_timing(snapshot,&s,None).timing,Some((18,6)));
         assert_eq!(attach_timing(snapshot,&s,Some(&q)).timing,Some((18,6)));
         q.levels[1]=(4,5);
-        assert_eq!(attach_timing(snapshot,&s,Some(&q)).timing,None);
+        assert_eq!(attach_timing(snapshot,&s,Some(&q)).timing,Some((18,6)));
         q.levels=s.upgrades;
+        q.current[1]=7;
+        assert_eq!(attach_timing(snapshot,&s,Some(&q)).timing,Some((18,7)));
+        q.current[0]=21;
+        assert_eq!(attach_timing(snapshot,&s,Some(&q)).timing,None);
+        q.current=[20,6,74,18];
         assert_eq!(attach_timing(Snapshot::EMPTY,&s,Some(&q)).timing,None);
+    }
+    #[test]fn reference_timing_covers_all_upgrade_combinations(){
+        use crate::{core::Stats,catalog::{CAPS,reference_effect}};
+        for pockets in 0..=10{for shovel in 0..=5{for mittens in 0..=5{
+            let capacity=reference_effect(0,pockets).unwrap();
+            let cooldown=reference_effect(3,mittens).unwrap();
+            let mut s=Stats{balls:0,capacity,coins:424,hits:7,misses:1,times_hit:0,collected:20,chance:90,cooldown,
+                upgrades:[(pockets,CAPS[0]),(shovel,CAPS[1]),(10,CAPS[2]),(mittens,CAPS[3])]};
+            let snapshot=Snapshot::new(false,Some((0,capacity,424)),[1,0,0,0]);
+            assert_eq!(attach_timing(snapshot,&s,None).timing,Some((cooldown,shovel+1)));
+            s.chance=89;
+            assert_eq!(attach_timing(snapshot,&s,None).timing,None);
+            s.chance=90;s.upgrades[1].1=6;
+            assert_eq!(attach_timing(snapshot,&s,None).timing,None);
+        }}}
     }
     #[test]fn ordered_start_event_stop(){
         let mut s=started();let f=s.pop().unwrap();assert_eq!(f.kind,Kind::Start);
