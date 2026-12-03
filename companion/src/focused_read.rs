@@ -1,4 +1,4 @@
-//! Standalone native read diagnostic. No input, bridge or tree enumeration.
+//! Standalone native read diagnostic. No input or bridge. Tree enumeration is explicit opt-in.
 use std::{io::{self,Write}, thread, time::{Duration,Instant,SystemTime,UNIX_EPOCH}};
 use windows::{
     core::{Interface,Result as WinResult},
@@ -16,11 +16,12 @@ pub fn run_menu(args:impl IntoIterator<Item=String>)->Result<()>{menu_read::run(
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Level { Identity,Value,Text }
 #[derive(Debug,PartialEq,Eq)]
-struct Options { label:String, seconds:u64, level:Level, manual_draft:bool }
+struct Options { label:String, seconds:u64, level:Level, manual_draft:bool, compare_tree:bool }
 fn parse(args:impl IntoIterator<Item=String>)->Result<Options>{
     let mut args=args.into_iter();
     let(mut label,mut seconds,mut level)=(None,None,None);
     let mut manual_draft=false;
+    let mut compare_tree=false;
     while let Some(arg)=args.next(){
         match arg.as_str(){
             "--test-composer" if label.is_none()=>{
@@ -40,12 +41,14 @@ fn parse(args:impl IntoIterator<Item=String>)->Result<Options>{
                 });
             }
             "--manual-draft" if !manual_draft=>manual_draft=true,
+            "--compare-tree" if !compare_tree=>compare_tree=true,
             _=>return Err("unknown or repeated diagnostic option".into()),
         }
     }
     let level=level.unwrap_or(Level::Identity);
     if manual_draft && level!=Level::Text{return Err("manual draft requires --level text".into());}
-    Ok(Options{label:label.ok_or("exact --test-composer required")?,seconds:seconds.unwrap_or(60),level,manual_draft})
+    if compare_tree && level!=Level::Text{return Err("tree comparison requires --level text".into());}
+    Ok(Options{label:label.ok_or("exact --test-composer required")?,seconds:seconds.unwrap_or(60),level,manual_draft,compare_tree})
 }
 fn identity(hwnd:HWND)->Option<(u32,u32)>{
     unsafe{
@@ -124,6 +127,19 @@ fn draft_status(first:&str,document:&str,last:&str)->&'static str{
     else if first.is_empty(){"stable_empty"}
     else{"stable_nonempty"}
 }
+// Reproduce only the old snapshot's enumeration call, not its item loop.
+// Never read descendant labels, retain the array, or mutate the provider.
+fn compare_tree(automation:&IUIAutomation,g:&WindowGuard,trace:&mut Trace)->Result<()>{
+    let root=trace.read(g,"tree.ElementFromHandle",||unsafe{automation.ElementFromHandle(g.hwnd)})?;
+    let pid=trace.read(g,"tree.Root.ProcessId",||unsafe{root.CurrentProcessId()})?;
+    if u32::try_from(pid).ok()!=Some(g.identity.1){return Err("tree root process mismatch".into());}
+    let condition=trace.read(g,"tree.CreateTrueCondition",||unsafe{automation.CreateTrueCondition()})?;
+    let elements=trace.read(g,"tree.FindAll.Descendants",||unsafe{root.FindAll(TreeScope_Descendants,&condition)})?;
+    let length=trace.read(g,"tree.Array.Length",||unsafe{elements.Length()})?;
+    if length<=0{return Err("tree enumeration returned no descendants".into());}
+    drop(elements);
+    trace.event("tree.sample","ok",None)
+}
 struct ComposerReader<'a>{automation:&'a IUIAutomation,guard:&'a WindowGuard,label:&'a str}
 impl ComposerReader<'_>{
     fn sample(&self,trace:&mut Trace,level:Level,manual_draft:bool)->Result<()>{
@@ -172,8 +188,11 @@ pub fn run(args:impl IntoIterator<Item=String>)->Result<()>{
     }else{
         eprintln!("READ ONLY native STA diagnostic. Stop other Companion sessions and probes. Focus the configured empty composer in Discord in 5 seconds.");
     }
+    if options.compare_tree{eprintln!("Explicit tree comparison: may reproduce the Phoenix accessibility crash. Save work; no automatic input or retry.");}
     run_diagnostic(options.seconds,|automation,guard,trace|{
-        ComposerReader{automation,guard,label:&options.label}.sample(trace,options.level,options.manual_draft)
+        ComposerReader{automation,guard,label:&options.label}.sample(trace,options.level,options.manual_draft)?;
+        if options.compare_tree{compare_tree(automation,guard,trace)?;}
+        Ok(())
     })
 }
 fn run_diagnostic(seconds:u64,mut sample:impl FnMut(&IUIAutomation,&WindowGuard,&mut Trace)->Result<()>)->Result<()>{
@@ -200,7 +219,7 @@ mod tests{
     use super::*;
     fn options(args:&[&str])->Result<Options>{parse(args.iter().map(|s|s.to_string()))}
     #[test]fn diagnostic_options_are_strict(){
-        assert_eq!(options(&["--test-composer","local"]).unwrap(),Options{label:"local".into(),seconds:60,level:Level::Identity,manual_draft:false});
+        assert_eq!(options(&["--test-composer","local"]).unwrap(),Options{label:"local".into(),seconds:60,level:Level::Identity,manual_draft:false,compare_tree:false});
         assert_eq!(options(&["--test-composer","local","--seconds","10","--level","text"]).unwrap().level,Level::Text);
         for args in [vec![],vec!["--test-composer",""],vec!["--test-composer","local","--send-once"],vec!["--test-composer","local","--seconds","121"],vec!["--test-composer","local","--level","text","--level","value"]]{
             assert!(options(&args).is_err());
@@ -211,6 +230,14 @@ mod tests{
         assert!(options(&["--test-composer","local","--manual-draft"]).is_err());
         assert!(options(&["--test-composer","local","--level","value","--manual-draft"]).is_err());
         assert!(options(&["--test-composer","local","--level","text","--manual-draft","--manual-draft"]).is_err());
+    }
+    #[test]fn tree_comparison_is_explicit_and_text_only(){
+        let base=options(&["--test-composer","local","--level","text"]).unwrap();
+        assert!(!base.compare_tree);
+        assert!(options(&["--test-composer","local","--level","text","--compare-tree"]).unwrap().compare_tree);
+        assert!(options(&["--test-composer","local","--level","text","--manual-draft","--compare-tree"]).unwrap().compare_tree);
+        assert!(options(&["--test-composer","local","--compare-tree"]).is_err());
+        assert!(options(&["--test-composer","local","--level","text","--compare-tree","--compare-tree"]).is_err());
     }
     #[test]fn manual_draft_classification(){
         assert_eq!(draft_status("","",""),"stable_empty");

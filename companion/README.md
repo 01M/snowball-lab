@@ -500,3 +500,20 @@ intermediate changes. The test stops on provider errors or guard failure.
 No input, clipboard, text logging, enumeration or automatic focus recovery
 is added. The original empty-only mode is unchanged. This experiment
 covers editing, not command pickers, message submission or all tree updates.
+
+### Explicit full-tree enumeration comparison (crash reproduction)
+
+With other probes and the executor stopped, save work and use the exact
+test composer label. Add `--compare-tree` to `--read-focused --level text
+--seconds 120`. This adds one instrumented ElementFromHandle,
+CreateTrueCondition, FindAll(TreeScope_Descendants) and array length read
+after each successful focused sample. The original one-second sleep remains.
+No descendant iteration, names, contents, input or clipboard operations are
+added. The array is released each sample. Stop on provider or window errors;
+do not retry a crash. This is a read-only comparison of enumeration itself,
+not the full legacy snapshot, and may reproduce an application panic.
+First leave the composer empty; only if that completes without errors,
+repeat separately with `--manual-draft` using ordinary unsent text.
+A clean run does not exclude other enumeration-related faults or higher
+sampling rates. Preserve the trace and Phoenix logs before restarting
+if the crash occurs. No changes to the live executor.
