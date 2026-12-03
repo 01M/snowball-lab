@@ -401,3 +401,31 @@ verified slash picker may legitimately report the edit control unfocused.
 The argument-free post-Tab draft may wait for focus to return. The foreground
 window, channel, menu validation and independent pre-Enter focus checks are
 unchanged. Regression coverage includes collect, stats and shop preparation.
+
+### Phoenix accessibility crash isolation (read-only)
+
+Stop the active Companion and other external UIA probes. Keep the same
+Phoenix/Sunbird configuration for comparison. Start with WindowOnly (Win32
+control, no UIA), then Focused/Identity, then Focused/Value and Focused/Text
+only if the preceding run did not reproduce a crash. Targeted is an optional
+separate comparison using an AutomationId condition; the provider can still
+traverse descendants internally. No unfiltered tree enumeration is included.
+Use the same duration, sampling delay and apartment for comparisons.
+
+```powershell
+pwsh -NoProfile -STA -File .\companion\tests\phoenix-read-trace.ps1 -Mode WindowOnly
+pwsh -NoProfile -STA -File .\companion\tests\phoenix-read-trace.ps1 -Mode Focused -ReadLevel Identity -ComposerLabel "EXACT TEST COMPOSER LABEL"
+```
+
+The standalone script writes per-call begin/end/error records with UTC and
+elapsed time under `%LOCALAPPDATA%\SnowballLab\Companion\diagnostics`.
+No raw values, labels, IDs, exception messages or pairing data are written.
+No input, activation, plugin connection or clipboard operations are present.
+A lost foreground, changed element or provider error stops sampling, with
+no retry. If Phoenix shows its crash screen, stop the diagnostic and retain
+both Phoenix logs and the JSONL file. A provider call can block beyond the
+nominal duration; the script cannot guarantee an in-flight call deadline.
+An unmatched begin record is a correlation clue, not proof of causation.
+Identity mode does not read draft contents; Value/Text require an empty
+composer. Use `-SelfTest` to validate trace ordering and redaction without UIA.
+CI runs this offline self-test and parses the script; it does not run Phoenix.

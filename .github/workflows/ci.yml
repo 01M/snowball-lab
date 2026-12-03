@@ -117,6 +117,16 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './companion/tests/phoenix-draft-probe.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -ne 0) { throw ($errors | Out-String) }
 
+      - name: Validate read-only Phoenix trace offline
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './companion/tests/phoenix-read-trace.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+          pwsh -NoProfile -File ./companion/tests/phoenix-read-trace.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { throw 'Phoenix trace self-test failed' }
+
       - name: Run Companion regression and loopback tests
         shell: pwsh
         run: |
