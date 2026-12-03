@@ -58,20 +58,27 @@ fn find_list_items(automation:&IUIAutomation,root:&IUIAutomationElement)->Result
     }
 }
 
+// A stale element is an invalid observation, not evidence that an optional
+// property, selection or container is absent. Preserve the previous handling
+// of other optional-pattern failures.
+fn optional_read<T>(read:Result<T>)->Result<Option<T>>{
+    match read{
+        Ok(value)=>Ok(Some(value)),
+        Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>Err(e),
+        Err(_)=>Ok(None),
+    }
+}
+
 fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arguments: bool) -> Result<Option<Snapshot>> {
     unsafe {
         let Some(composer) = find_composer(automation,root)? else {return Ok(None);};
         let value = composer.GetCurrentPattern(UIA_ValuePatternId)?
             .cast::<IUIAutomationValuePattern>()?;
         let draft = value.CurrentValue()?.to_string();
-        let document = match composer.GetCurrentPattern(UIA_TextPatternId)
+        let document = optional_read(composer.GetCurrentPattern(UIA_TextPatternId)
             .and_then(|p| p.cast::<IUIAutomationTextPattern>())
             .and_then(|p| p.DocumentRange())
-            .and_then(|r| r.GetText(-1)){
-                Ok(text)=>Some(text.to_string()),
-                Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>return Err(e),
-                Err(_)=>None,
-            };
+            .and_then(|r| r.GetText(-1)))?.map(|text|text.to_string());
         let mut suggestions = Vec::new();
         let mut argument_lists: Vec<ArgumentList> = Vec::new();
         if draft.starts_with('/') {
@@ -79,23 +86,25 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
             for index in 0..candidates.Length()?{
                 let item=candidates.GetElement(index)?;
                 if item.CurrentControlType()?!=UIA_ListItemControlTypeId{return Ok(None);}
-                let Ok(name) = item.CurrentName() else { continue };
+                let Some(name) = optional_read(item.CurrentName())? else { continue };
                 let name = name.to_string();
                 let slash_label = is_command_label(&name);
                 if (!slash_label && !(inspect_arguments && argument_like(&draft)))
-                    || !item.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool())
-                    || !item.CurrentIsEnabled().is_ok_and(|b| b.as_bool()) {
+                    || !optional_read(item.CurrentIsOffscreen())?.is_some_and(|b| !b.as_bool())
+                    || !optional_read(item.CurrentIsEnabled())?.is_some_and(|b| b.as_bool()) {
                     continue;
                 }
-                let Ok(pattern) = item.GetCurrentPattern(UIA_SelectionItemPatternId)
-                    .and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()) else { continue };
-                let Ok(selected) = pattern.CurrentIsSelected() else { continue };
+                let Some(pattern) = optional_read(item.GetCurrentPattern(UIA_SelectionItemPatternId)
+                    .and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()))? else { continue };
+                let Some(selected) = optional_read(pattern.CurrentIsSelected())? else { continue };
                 // Structural evidence only: do not require a translated menu title.
-                let container = pattern.CurrentSelectionContainer().ok()
-                    .filter(|c| c.CurrentControlType().ok() == Some(UIA_ListControlTypeId)
-                        && c.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool())
-                        && c.GetCurrentPattern(UIA_SelectionPatternId).is_ok())
-                    .map(|c| c.CurrentName().map(|n| n.to_string()).unwrap_or_default());
+                let container = match optional_read(pattern.CurrentSelectionContainer())? {
+                    Some(c) if optional_read(c.CurrentControlType())? == Some(UIA_ListControlTypeId)
+                        && optional_read(c.CurrentIsOffscreen())?.is_some_and(|b| !b.as_bool())
+                        && optional_read(c.GetCurrentPattern(UIA_SelectionPatternId))?.is_some() =>
+                        Some(optional_read(c.CurrentName())?.map(|n| n.to_string()).unwrap_or_default()),
+                    _=>None,
+                };
                 if slash_label {
                     suggestions.push(Suggestion { name, selected: selected.as_bool(), container });
                 } else if let Some(container) = container {
@@ -1773,4 +1782,23 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if preparation.as_ref().is_some_and(|p| p.active()) { println!("prepare interrupted before draft verification"); }
     println!("Probe finished.");
     Ok(())
+}
+
+#[cfg(test)]
+mod optional_read_tests{
+    use super::*;
+    use windows::core::{Error,HRESULT};
+
+    #[test]
+    fn unavailable_property_invalidates_observation(){
+        let code=crate::cycle::ELEMENT_NOT_AVAILABLE;
+        let failure:Result<u32>=Err(Error::from_hresult(HRESULT(code as i32)));
+        assert_eq!(optional_read(failure).unwrap_err().code().0 as u32,code);
+    }
+    #[test]
+    fn other_optional_failure_and_success_keep_existing_meaning(){
+        let failure:Result<u32>=Err(Error::from_hresult(HRESULT(0x80040204u32 as i32)));
+        assert_eq!(optional_read(failure).unwrap(),None);
+        assert_eq!(optional_read(Ok(7u32)).unwrap(),Some(7));
+    }
 }

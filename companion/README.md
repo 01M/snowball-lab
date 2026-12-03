@@ -672,3 +672,15 @@ Main and tag/reusable WASM build behavior is unchanged. The release
 workflow is unchanged. Run desktop mode before distributing a new desktop
 preview, especially after changing the launcher, UI or worker protocol.
 A green push is not a packaged desktop integration test.
+
+### UIA stability overhaul — stage 4c: reject incomplete stale snapshots
+
+Optional TextPattern and slash-menu property reads inside snapshot now
+preserve HRESULT 0x80040201 rather than treating it as absent text, a
+missing list item, or a missing selection container. The entire observation
+is invalidated, even if earlier items were read successfully. Existing
+handling for other optional-pattern errors is retained. The existing
+passive read reacquisition policy can handle the propagated HRESULT at
+its authorized call sites; active preparation still fails closed.
+No control operation, target-selection logic, input request, timeout or
+retry policy is changed. Unit tests cover the optional read classifier.
