@@ -52,6 +52,18 @@ impl ResumeGate{
         resume
     }
 }
+// Throttle UIA only during passive cooldown observation. Native window and
+// bridge checks remain outside this gate. A boundary always needs a fresh read.
+const IDLE_UIA_INTERVAL:Duration=Duration::from_secs(1);
+#[derive(Default)]
+pub struct IdleReadGate{last_verified:Option<Instant>}
+impl IdleReadGate{
+    pub fn due(&self,now:Instant,boundary:bool)->bool{
+        boundary||self.last_verified.is_none_or(|last|now.saturating_duration_since(last)>=IDLE_UIA_INTERVAL)
+    }
+    pub fn verified(&mut self,now:Instant){self.last_verified=Some(now);}
+    pub fn reset(&mut self){self.last_verified=None;}
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Limit{Bounded(usize),Unlimited}
 impl Limit{
@@ -140,6 +152,22 @@ mod tests{
         assert!(!gate.sample(false));
         assert!(!gate.sample(true));
         assert!(gate.sample(true));
+    }
+    #[test]fn idle_read_gate_requires_fresh_boundary_and_resumed_reads(){
+        let t=Instant::now();
+        let mut gate=IdleReadGate::default();
+        assert!(gate.due(t,false));
+        gate.verified(t);
+        for ms in [0,250,500,750,999]{
+            let now=t+Duration::from_millis(ms);
+            assert!(!gate.due(now,false));
+            assert!(gate.due(now,true));
+        }
+        assert!(gate.due(t+Duration::from_secs(1),false));
+        gate.verified(t+Duration::from_secs(1));
+        assert!(!gate.due(t+Duration::from_millis(1250),false));
+        gate.reset();
+        assert!(gate.due(t+Duration::from_millis(1250),false));
     }
     #[test]fn recovery_backoff_is_capped(){
         assert_eq!((0..6).map(|n|recovery_backoff(n).as_secs()).collect::<Vec<_>>(),vec![15,30,60,120,120,120]);

@@ -1042,21 +1042,32 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         let step=index.checked_add(1).ok_or("step counter exhausted; no further input")?;
         let command=if let Some(scheduler)=scheduler.as_ref(){
             let mut waiting_reported=false;
+            let mut idle_read=crate::cycle::IdleReadGate::default();
             loop{
                 if crate::cycle::expired(deadline,Instant::now()){return Err("cycle time limit reached; no further input".into());}
                 if unlimited&&window_identity(hwnd)!=Some(identity){return Err("bound window identity changed".into());}
                 if unsafe{GetForegroundWindow()}!=hwnd{
                     if !unlimited{return Err("cycle stopped: foreground changed".into());}
                     wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline,None)?;
+                    idle_read.reset();
                     continue;
                 }
                 if bridge.poll()?.is_some(){return Err("cycle stopped: unexpected Tracker update while waiting".into());}
+                let (balls,capacity,_)=baseline.snapshot.inventory.ok_or("missing inventory")?;
+                let now=Instant::now();
+                // Only throttle passive observation; never reuse an old
+                // readiness sample at the scheduler boundary.
+                if !idle_read.due(now,scheduler.next(now,balls,capacity).is_some()){
+                    thread::sleep(Duration::from_millis(250));
+                    continue;
+                }
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
                 let s=snapshot(&automation,&root,true)?.ok_or("cycle snapshot unavailable")?;
                 // Diagnostic reason only; the same readiness checks remain mandatory.
                 // Recheck the window after sampling: the user may have switched during UIA.
                 if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label){
                     wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline,None)?;
+                    idle_read.reset();
                     continue;
                 }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("cycle stopped: foreground changed".into());}
@@ -1067,7 +1078,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 if !s.suggestions.is_empty(){return Err("cycle stopped: slash suggestions visible".into());}
                 if !s.argument_lists.is_empty(){return Err("cycle stopped: argument list visible".into());}
                 if !s.focused{return Err("cycle stopped: composer focus lost".into());}
-                let (balls,capacity,_)=baseline.snapshot.inventory.ok_or("missing inventory")?;
+                idle_read.verified(Instant::now());
                 if let Some(command)=scheduler.next(Instant::now(),balls,capacity){break command;}
                 if !waiting_reported{
                     println!("Cycle waiting: inventory {balls}/{capacity}; no eligible action before its cooldown.");

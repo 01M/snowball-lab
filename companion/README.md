@@ -586,3 +586,17 @@ lookup helpers. Explicit standalone comparison diagnostics deliberately
 retain their original broad search for reproduction only. UIA can still
 traverse the tree internally, and other optional menu property failures
 retain their previous behavior. No input, timing or recovery changes.
+
+### UIA stability overhaul — stage 3a: passive cooldown observation
+
+The scheduler's idle loop keeps its existing 250 ms native foreground and
+bridge checks, but UIA readiness sampling while no action is eligible has
+a minimum one-second interval after a verified sample. The first iteration,
+the iteration after a focus pause, and every eligible scheduler boundary
+require a fresh snapshot. The scheduler is checked again after that snapshot,
+and existing draft, focus, menu and submission guards remain in place.
+No cooldown, submission, recovery or in-flight observation timing changes.
+Persistent composer-only changes may be detected later during passive
+waiting, and transient changes between samples may not be observed.
+This is a reduction in provider traffic, not a proof of crash resolution.
+The pure gate regression covers initial, periodic, boundary and reset reads.
