@@ -175,8 +175,9 @@ fn focus_aware_sample(observation:std::result::Result<Option<Snapshot>,Box<dyn s
     }
 }
 
-// At the idle boundary no input is in flight. A missing composer or stale
-// read can enter the existing passive pause; all other errors stay fatal.
+// Only at passive boundaries (before input or after verified clearance),
+// a missing composer or stale read may enter the existing focus pause.
+// Active draft and uncertain submission paths keep strict read handling.
 fn idle_sample(observation:std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>,
     unlimited:bool)->std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>{
     if unlimited{
@@ -851,7 +852,11 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
             strict_snapshot(snapshot(automation,&root,true)?)
         };
-        let sample=focus_aware_sample(observation,recoverable,"template snapshot unavailable")?;
+        let sample=if automatic&&cleared&&input_accepted_at.is_some(){
+            idle_sample(observation,recoverable)?
+        }else{
+            focus_aware_sample(observation,recoverable,"template snapshot unavailable")?
+        };
         if sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||recoverable&&sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label){
             if !recoverable{return Err("foreground changed during template test".into());}
             let owned=if input_accepted_at.is_none()&&submitted_at.is_none(){
@@ -1069,7 +1074,8 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                 thread::sleep(Duration::from_millis(500));
                 continue;
             }
-            let sample=focus_aware_sample(snapshot_with_reacquisition(automation,hwnd,identity,deadline),true,"cycle snapshot unavailable")?;
+            // No new probe is in flight; keep pending observations across the pause.
+            let sample=idle_sample(snapshot_with_reacquisition(automation,hwnd,identity,deadline),true)?;
             if sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label){
                 wait_for_focus(automation,hwnd,identity,label,bridge,deadline,None)?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
@@ -1129,7 +1135,11 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
                 strict_snapshot(snapshot(automation,&root,true)?)
             };
-            let sample=focus_aware_sample(observation,true,"cycle snapshot unavailable")?;
+            let sample=if p.phase==Phase::Finished&&sent{
+                idle_sample(observation,true)?
+            }else{
+                focus_aware_sample(observation,true,"cycle snapshot unavailable")?
+            };
             if sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|s.composer_name!=label||p.focus_pause_needed(s)){
                 let owned=if !sent{crate::cycle::InterruptedDraft::from_phase(Command::Stats,p.phase)}else{None};
                 wait_for_focus(automation,hwnd,identity,label,bridge,deadline,owned)?;
@@ -1436,7 +1446,11 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
                 strict_snapshot(snapshot(&automation,&root,true)?)
             };
-            let sample=focus_aware_sample(observation,unlimited,"plan stopped: UI snapshot unavailable")?;
+            let sample=if p.phase==Phase::Finished&&input_accepted_at.is_some(){
+                idle_sample(observation,unlimited)?
+            }else{
+                focus_aware_sample(observation,unlimited,"plan stopped: UI snapshot unavailable")?
+            };
             if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|s.composer_name!=label||p.focus_pause_needed(s))){
                 let owned=if input_accepted_at.is_none()&&submit_started.is_none(){
                     crate::cycle::InterruptedDraft::from_phase(command,p.phase)
@@ -2023,7 +2037,7 @@ mod optional_read_tests{
     }
 
     #[test]
-    fn idle_pause_is_limited_to_no_input_boundary(){
+    fn passive_pause_keeps_strict_errors_outside_missing_or_stale_reads(){
         assert!(idle_sample(Ok(None),true).unwrap().is_none());
         assert!(idle_sample(Ok(None),false).is_err());
         let stale=||Error::from_hresult(HRESULT(crate::cycle::ELEMENT_NOT_AVAILABLE as i32));
