@@ -651,3 +651,24 @@ A second provider error or a window change during reacquisition remains
 fail-closed. The new deadline-composition regression includes the
 insufficient-budget boundary. These changes do not repair a Phoenix
 process panic or interrupt a blocked COM call.
+
+### Experimental CI modes
+
+Every relevant push to experiment/automation still compiles and runs the
+Windows Rust regression/loopback tests and PowerShell fixture checks. It no
+longer produces a release executable, runs the WPF or Avalonia packaging
+smoke tests, installs the .NET SDK, or uploads Companion packages.
+In GitHub Actions, open CI, choose Run workflow and select the
+experiment/automation branch. Choose companion_package:
+
+- tests: the same regression checks as a push.
+- native: regression checks plus release executable, WPF launcher smoke test
+  and snowball-companion artifact.
+- desktop (default for manual dispatch): native checks and artifact plus
+  Avalonia self-contained publish, self-test and snowball-desktop-preview.
+
+Manual runs of the experimental branch no longer build unrelated WASM.
+Main and tag/reusable WASM build behavior is unchanged. The release
+workflow is unchanged. Run desktop mode before distributing a new desktop
+preview, especially after changing the launcher, UI or worker protocol.
+A green push is not a packaged desktop integration test.
