@@ -25,6 +25,10 @@ The 2.1.1 release observed the original channel only. The 2.1.2 release uses one
 
 The development catalog module keeps the dated 30-level table separate from account-local Quote records. Its display-only merge prefers a shop matching non-stale stats, then the latest retained quote, then the reference. Source and differences are visible; out-of-reference observed levels remain visible. Reference values never enter Tracker, Shop offers, stored history or the existing simulation. No schema change. CI and host UI verification pending.
 
+## 2.2.0-dev.2: remaining upgrade cost
+
+A read-only remaining-cost estimate checks all four caps, stats effects and inventory bounds. A matching shop additionally verifies shovel yield and complete next-level offers. Stats-only estimates label the unchecked shovel effect. Remaining rows must match the dated reference after source precedence; deviations block the estimate instead of extrapolating a changed price schedule. Completed-level price changes do not affect remaining totals. A matching shop can supersede an older conflicting quote. Unknown history is disclosed; no reference values become live purchase evidence. Shop and Catalog show progress, per-upgrade remaining costs, balance, deficit and source counts. Dev.1 CI passed 180/180; dev.2 native and host checks pending.
+
 ## Current Rust modules
 
 | Module | Responsibility |
