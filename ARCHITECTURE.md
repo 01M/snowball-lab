@@ -41,7 +41,11 @@ See [optimizer methodology](wasm/OPTIMIZER.md). A separate pure module searches 
 
 ## 2.2.0-dev.5: MAX and payback forecasts
 
-See [forecast methodology](wasm/FORECAST.md). A separate pure module evaluates a supplied fixed plan on 64 forecast seeds disjoint from dev.4 search and holdout sets. Nearest-rank quantiles keep noncompletion in the denominator; partial plans are distinguished from full plans censored by the horizon. A single next-level purchase (save until affordable) is compared with no buying on matched seeds and the same starting state. Both paths use the shared evaluator scheduler; a streaming merge compares post-action balances at each union timestamp. Payback requires an actual purchase and nonnegative net balance difference, with separate first crossing and final nonnegative interval through horizon. Report elapsed distributions, conditional post-purchase duration sums, ending coin/hit differences and positive/tied/negative counts. No attribution of payback within multi-upgrade sequences, no guarantees after horizon, no new host calls, storage or UI. Eight new tests; CI pending.
+See [forecast methodology](wasm/FORECAST.md). A separate pure module evaluates a supplied fixed plan on 64 forecast seeds disjoint from dev.4 search and holdout sets. Nearest-rank quantiles keep noncompletion in the denominator; partial plans are distinguished from full plans censored by the horizon. A single next-level purchase (save until affordable) is compared with no buying on matched seeds and the same starting state. Both paths use the shared evaluator scheduler; a streaming merge compares post-action balances at each union timestamp. Payback requires an actual purchase and nonnegative net balance difference, with separate first crossing and final nonnegative interval through horizon. Report elapsed distributions, conditional post-purchase duration sums, ending coin/hit differences and positive/tied/negative counts. No attribution of payback within multi-upgrade sequences, no guarantees after horizon, no new host calls, storage or UI. Eight new tests; CI #85 passed 209/209 and WASM.
+
+## 2.2.0-dev.6: endgame analytics
+
+See [endgame methodology](wasm/ENDGAME.md). A pure independent reference MAX projection uses one shared-scheduler simulation: throws and collects do not depend on RNG at fixed effects without purchases, so expected hits/coins are computed directly. Optional personal comparison requires a live reference-compatible MAX tracker and account-matching retained journal, using only the latest same-segment monotonic suffix after the last purchase within one hour of the latest receipt. The first row is a post-event anchor; validate transitions and tail, check segment counter bounds, require a minimum span/sample, and count elapsed time including gaps. Compare to the same initial inventory and approximate span with the selected model interval; ratios are not hard limits. No reconstruction of old upgrade levels or storage migration; no history is needed for the reference projection. Eight new native tests; CI pending.
 
 ## Current Rust modules
 
@@ -56,6 +60,7 @@ See [forecast methodology](wasm/FORECAST.md). A separate pure module evaluates a
 | src/progression.rs | Bounded fixed-plan evaluator |
 | src/optimizer.rs | Bounded ordered-prefix search and independent sample evaluation |
 | src/forecast.rs | Censor-aware fixed-plan timing and paired next-level payback |
+| src/endgame.rs | Reference MAX projections and optional observed receipt-span comparison |
 | src/history.rs | Observed upgrade catalog (40 quotes), personal rank history (128 per category) |
 | src/journal.rs | 1024 retained accepted events, cumulative counters, retained graphs and JSON/CSV export |
 | src/storage_codec.rs | Shared numeric encoding and checksum |

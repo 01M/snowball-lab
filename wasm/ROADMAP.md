@@ -22,8 +22,8 @@ The complete [reference economy](../GAME_MECHANICS.md) now supports multi-level 
 | 2 | Remaining levels, cost and affordability; validate current effects/caps; explicitly block or qualify estimates on conflicts | dev.2 CI passed 185/185 and WASM; host validation pending |
 | 3 | Bounded multi-level model and configurable horizon; explicit timing and conservation checks | dev.3 CI #82 passed 195/195 and WASM; horizon controls deferred to UI integration |
 | 4 | Search policies for hits, ending balance and time to MAX; stop-investing option, independent validation against exhaustive small cases and held-out seeds | dev.4 CI #84 passed 201/201 and WASM; native/host latency and wider search-quality assessment pending |
-| 5 | Time-to-MAX distributions and upgrade payback; no false precision or guaranteed rank forecast | dev.5 forecast and paired next-level payback source complete; CI pending; UI deferred |
-| 6 | Endgame estimates and actual observed rate comparison | Planned |
+| 5 | Time-to-MAX distributions and upgrade payback; no false precision or guaranteed rank forecast | dev.5 CI #85 passed 209/209 and WASM; UI deferred |
+| 6 | Endgame estimates and actual observed rate comparison | dev.6 reference MAX projection and optional current-segment receipt-span comparison source complete; CI pending |
 | 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | Planned |
 
 There are only 4,356 level combinations but many distinct paths, balances, inventories and cooldown states. A level tuple alone is not a sufficient simulation state. Do not enumerate all purchase permutations or label a bounded heuristic globally optimal. Keep the existing 2.1.2 one-step simulator as a regression baseline. Select deterministic limits and compare search quality before choosing UI defaults. Reference prices never become valid purchase evidence; observed changes must not silently extrapolate into future levels. Update in place; stable release/distribution stay untouched during development.
