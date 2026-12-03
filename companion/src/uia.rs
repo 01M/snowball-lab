@@ -175,6 +175,21 @@ fn focus_aware_sample(observation:std::result::Result<Option<Snapshot>,Box<dyn s
     }
 }
 
+// At the idle boundary no input is in flight. A missing composer or stale
+// read can enter the existing passive pause; all other errors stay fatal.
+fn idle_sample(observation:std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>,
+    unlimited:bool)->std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>{
+    if unlimited{
+        match &observation{
+            Ok(None)=>return Ok(None),
+            Err(e) if e.downcast_ref::<windows::core::Error>().is_some_and(|e|
+                e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE)=>return Ok(None),
+            _=>{}
+        }
+    }
+    focus_aware_sample(observation,unlimited,"cycle snapshot unavailable")
+}
+
 // Retry only a read-only observation, never a control request. During
 // preparation the caller retains its phase and all input history. After
 // submission, use only once local acceptance and clearance are observed.
@@ -552,28 +567,51 @@ fn confirm_highlighted_target(automation:&IUIAutomation,hwnd:windows::Win32::Fou
 fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
     template:&crate::template::Template)->Result<bool>{
     unsafe{
-        let Some(item)=guarded_composer(automation,hwnd,label)? else{return Ok(false);};
-        let root=automation.ElementFromHandle(hwnd)?;
-        let Some(s)=snapshot(automation,&root,true)?.into_option() else{return Ok(false);};
+        let Some(item)=control_read("paste.composer_guard",guarded_composer(automation,hwnd,label))? else{
+            println!("Paste refused: composer or foreground guard.");return Ok(false);
+        };
+        let root=control_read("paste.ElementFromHandle",automation.ElementFromHandle(hwnd))?;
+        let s=match control_read("paste.snapshot",snapshot(automation,&root,true))?{
+            ReadObservation::Observed(s)=>s,
+            ReadObservation::Unavailable(reason)=>{
+                println!("Paste refused: {}.",reason.reason());return Ok(false);
+            }
+        };
         if s.composer_name!=label||!s.focused||s.read_only||!s.value.is_empty()
-            ||s.document.as_ref()!=Some(&s.value)||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){return Ok(false);}
+            ||s.document.as_ref()!=Some(&s.value)||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
+            println!("Paste refused: label match {}; focused {}; read-only {}; empty {}; consistent {}; slash items {}; argument lists {}.",
+                s.composer_name==label,s.focused,s.read_only,s.value.is_empty(),s.document.as_ref()==Some(&s.value),
+                s.suggestions.len(),s.argument_lists.len());
+            return Ok(false);
+        }
         let seq=crate::clipboard::sequence();
         if seq==0||!crate::clipboard::verify(template)||crate::clipboard::sequence()!=seq{
             println!("Staged clipboard does not match the imported template; no input.");
             return Ok(false);
         }
         for key in [VK_CONTROL,VK_MENU,VK_SHIFT,VK_LWIN,VK_RWIN,VK_TAB,VK_RETURN,VK_V]{
-            if GetAsyncKeyState(i32::from(key.0))<0{return Ok(false);}
+            if GetAsyncKeyState(i32::from(key.0))<0{
+                println!("Paste refused: keyboard key held (VK=0x{:02X}).",key.0);return Ok(false);
+            }
         }
-        let value=item.GetCurrentPattern(UIA_ValuePatternId)?.cast::<IUIAutomationValuePattern>()?;
-        let document=item.GetCurrentPattern(UIA_TextPatternId)?.cast::<IUIAutomationTextPattern>()?;
-        if GetForegroundWindow()!=hwnd||!item.CurrentHasKeyboardFocus()?.as_bool()
-            ||!value.CurrentValue()?.to_string().is_empty()||!document.DocumentRange()?.GetText(-1)?.to_string().is_empty()
-            ||crate::clipboard::sequence()!=seq{return Ok(false);}
+        let value=control_read("paste.ValuePattern",item.GetCurrentPattern(UIA_ValuePatternId).and_then(|p|p.cast::<IUIAutomationValuePattern>()))?;
+        let document=control_read("paste.TextPattern",item.GetCurrentPattern(UIA_TextPatternId).and_then(|p|p.cast::<IUIAutomationTextPattern>()))?;
+        if GetForegroundWindow()!=hwnd{println!("Paste refused: foreground changed.");return Ok(false);}
+        if !control_read("paste.final.focus",item.CurrentHasKeyboardFocus())?.as_bool(){
+            println!("Paste refused: composer focus changed.");return Ok(false);
+        }
+        if !control_read("paste.final.value",value.CurrentValue())?.to_string().is_empty(){
+            println!("Paste refused: composer value no longer empty.");return Ok(false);
+        }
+        if !control_read("paste.final.document",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string().is_empty(){
+            println!("Paste refused: document no longer empty.");return Ok(false);
+        }
+        if crate::clipboard::sequence()!=seq{println!("Paste refused: clipboard sequence changed.");return Ok(false);}
         let events=[(VK_CONTROL,KEYBD_EVENT_FLAGS(0)),(VK_V,KEYBD_EVENT_FLAGS(0)),(VK_V,KEYEVENTF_KEYUP),(VK_CONTROL,KEYEVENTF_KEYUP)]
             .map(|(key,flags)|INPUT{r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{wVk:key,wScan:0,dwFlags:flags,time:0,dwExtraInfo:0}}});
         let inserted=SendInput(&events,std::mem::size_of::<INPUT>() as i32);
         if inserted!=4{
+            println!("Paste refused: input batch accepted {inserted}/4; no retry.");
             // Ctrl+V is nested rather than adjacent down/up pairs.
             // Release only keys whose down event was accepted without its up.
             let release=&events[if inserted==2{2}else{3}..4];
@@ -1273,7 +1311,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     thread::sleep(Duration::from_millis(250));
                     continue;
                 }
-                let sample=focus_aware_sample(snapshot_with_reacquisition(&automation,hwnd,identity,deadline),unlimited,"cycle snapshot unavailable")?;
+                let sample=idle_sample(snapshot_with_reacquisition(&automation,hwnd,identity,deadline),unlimited)?;
                 // Diagnostic reason only; the same readiness checks remain mandatory.
                 // Recheck the window after sampling: the user may have switched during UIA.
                 if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label||!s.value.is_empty())){
@@ -1918,6 +1956,18 @@ mod optional_read_tests{
         let result=control_read::<()>("fixture",Err(Error::from_hresult(HRESULT(stale))));
         assert_eq!(result.unwrap_err().code().0,stale);
         assert_eq!(control_read("fixture",Ok(42)).unwrap(),42);
+    }
+
+    #[test]
+    fn idle_pause_is_limited_to_no_input_boundary(){
+        assert!(idle_sample(Ok(None),true).unwrap().is_none());
+        assert!(idle_sample(Ok(None),false).is_err());
+        let stale=||Error::from_hresult(HRESULT(crate::cycle::ELEMENT_NOT_AVAILABLE as i32));
+        assert!(idle_sample(Err(stale().into()),true).unwrap().is_none());
+        assert!(idle_sample(Err(stale().into()),false).is_err());
+        assert!(idle_sample(Err(Error::from_hresult(HRESULT(0x80040204u32 as i32)).into()),true).is_err());
+        assert!(idle_sample(strict_snapshot(ReadObservation::Unavailable(ReadAbsence::AmbiguousComposer)),true).is_err());
+        assert!(idle_sample(Err(check_snapshot_window(false,true).unwrap_err()),true).is_err());
     }
 
     #[test]

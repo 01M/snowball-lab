@@ -858,3 +858,13 @@ LabelledBy::next explicit lookup of a referenced node followed by unwrap.
 A missing labelled_by node is a plausible cause, not a confirmed Phoenix
 source-level diagnosis. The linked upstream egui issue is a precedent,
 not proof of the same defect: https://github.com/emilk/egui/issues/3647 .
+
+At the idle scheduler boundary only, an unavailable composer or an exact
+UIA_E_ELEMENTNOTAVAILABLE read failure now enters the existing passive
+pause rather than immediately terminating an unlimited test session.
+The pause retains its existing persistent-error limit, window identity,
+empty-composer gate and bridge checks. Other structural/provider errors
+remain fatal. In-flight and submission paths are unchanged. Paste refusals
+now identify the failed guard, preserving the original short-circuit
+order, COM HRESULT, and no-retry behavior. No extra UIA calls or raw draft
+contents are introduced.
