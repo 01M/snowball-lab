@@ -13,6 +13,16 @@ pub enum Phase {
     Stopped,
 }
 
+impl Phase {
+    // This authorizes only reacquiring a read-only snapshot, not replaying
+    // any previously requested input. Keep the existing Preparation state.
+    pub fn can_reacquire_before_submit(self, submission_started: bool) -> bool {
+        !submission_started && matches!(self,
+            Self::Initial | Self::AwaitMenu | Self::AwaitSelection |
+            Self::AwaitDraft | Self::AwaitManualTarget | Self::ReadyToSubmit)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Type,
@@ -262,6 +272,19 @@ mod tests {
         assert_eq!(p.observe(&menu(command, true), "test"), Outcome::Act(Action::Accept));
         p.action_result(Action::Accept, true);
         p
+    }
+
+    #[test]
+    fn pre_submit_reacquisition_excludes_uncertain_delivery() {
+        for phase in [Phase::Initial, Phase::AwaitMenu, Phase::AwaitSelection,
+            Phase::AwaitDraft, Phase::AwaitManualTarget, Phase::ReadyToSubmit] {
+            assert!(phase.can_reacquire_before_submit(false));
+            assert!(!phase.can_reacquire_before_submit(true));
+        }
+        for phase in [Phase::AwaitClear, Phase::Finished, Phase::Stopped] {
+            assert!(!phase.can_reacquire_before_submit(false));
+            assert!(!phase.can_reacquire_before_submit(true));
+        }
     }
 
     #[test]

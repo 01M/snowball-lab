@@ -684,3 +684,18 @@ passive read reacquisition policy can handle the propagated HRESULT at
 its authorized call sites; active preparation still fails closed.
 No control operation, target-selection logic, input request, timeout or
 retry policy is changed. Unit tests cover the optional read classifier.
+
+### UIA stability overhaul — stage 4d: bounded pre-submit observation
+
+The existing single 500 ms reacquisition for HRESULT 0x80040201 is now
+available to read-only snapshots during pre-submit preparation in the
+automatic template, plan, setup and recovery paths. The current phase,
+verified draft and input history are retained. The retry must fit the
+existing session and phase budgets (template 5/30s, regular preparation
+8/30s, setup/recovery 8s). Existing independent snapshot, bridge and
+control guards still apply. The snapshot helper never performs input.
+No new retry is allowed for manual template submissions, AwaitClear,
+ambiguous local acceptance, or a failing control request. A second
+provider failure or change of foreground during reacquisition still
+fails closed. The new phase-policy test covers every phase and the
+submission-started flag. No change to cooldown or retry of input.

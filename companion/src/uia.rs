@@ -133,28 +133,28 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
     }
 }
 
-// Only a read-only observation is repeatable. Never invoke this from a
-// control request or draft preparation. After submission, use only once
-// local input acceptance and draft clearance have already been observed.
-fn passive_snapshot(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+// Retry only a read-only observation, never a control request. During
+// preparation the caller retains its phase and all input history. After
+// submission, use only once local acceptance and clearance are observed.
+fn snapshot_with_reacquisition(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
     identity:(u32,u32),deadline:Option<Instant>)->std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>{
     let same_window=||window_identity(hwnd)==Some(identity)&&WindowState::read(hwnd)==WindowState::Foreground;
-    if !same_window(){return Err("passive UIA window changed; no further input".into());}
+    if !same_window(){return Err("UIA snapshot window changed; no further input".into());}
     let read=||unsafe{automation.ElementFromHandle(hwnd)}.and_then(|root|snapshot(automation,&root,true));
     let failure=match read(){Ok(s)=>return Ok(s),Err(e)=>e};
     let now=Instant::now();
     let remaining=deadline.map(|d|d.saturating_duration_since(now));
     let Some(delay)=crate::cycle::stale_read_delay(failure.code().0 as u32,remaining)else{return Err(failure.into());};
     if !same_window(){return Err(failure.into());}
-    println!("UIA passive read interrupted: HRESULT=0x80040201; reacquiring once after {} ms; no input.",delay.as_millis());
+    println!("UIA snapshot read interrupted: HRESULT=0x80040201; reacquiring once after {} ms; no input.",delay.as_millis());
     thread::sleep(delay);
     if !same_window()||crate::cycle::expired(deadline,Instant::now()){return Err(failure.into());}
     // read() obtains a new root, array and element references.
     let fresh=read()?;
     if !same_window()||crate::cycle::expired(deadline,Instant::now()){
-        return Err("passive UIA retry lost its window or deadline; no further input".into());
+        return Err("UIA snapshot retry lost its window or deadline; no further input".into());
     }
-    if fresh.is_some(){println!("UIA passive read reacquired; readiness checks still required.");}
+    if fresh.is_some(){println!("UIA snapshot read reacquired; readiness checks still required.");}
     Ok(fresh)
 }
 
@@ -694,7 +694,10 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             let boundary=if pending.is_some()||result.is_some(){None}else{
                 Some(accepted+if recoverable{Duration::from_secs(30)}else{crate::cycle::LATE_RESULT_LIMIT})
             };
-            passive_snapshot(automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))?
+            snapshot_with_reacquisition(automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))?
+        }else if automatic&&submitted_at.is_none()&&input_accepted_at.is_none(){
+            let limit=started+Duration::from_secs(if verified.is_none(){5}else{30});
+            snapshot_with_reacquisition(automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,Some(limit)))?
         }else{
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
             snapshot(automation,&root,true)?
@@ -835,9 +838,10 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
             thread::sleep(Duration::from_millis(500));
             continue;
         }
-        let observation=if p.phase==Phase::Finished&&submitted_at.is_some(){
+        let observation=if (p.phase==Phase::Finished&&submitted_at.is_some())
+            ||p.phase.can_reacquire_before_submit(submitted_at.is_some()){
             let limit=deadline.min(phase_start+Duration::from_secs(8));
-            passive_snapshot(automation,hwnd,identity,Some(limit))?
+            snapshot_with_reacquisition(automation,hwnd,identity,Some(limit))?
         }else{
             let root=unsafe{automation.ElementFromHandle(hwnd)?};
             snapshot(automation,&root,true)?
@@ -903,7 +907,7 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                 thread::sleep(Duration::from_millis(500));
                 continue;
             }
-            let s=passive_snapshot(automation,hwnd,identity,deadline)?.ok_or("cycle snapshot unavailable")?;
+            let s=snapshot_with_reacquisition(automation,hwnd,identity,deadline)?.ok_or("cycle snapshot unavailable")?;
             if unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label{
                 wait_for_focus(automation,hwnd,identity,label,bridge,deadline,None)?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
@@ -954,7 +958,10 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
             }
             let observation=if p.phase==Phase::Finished&&sent{
                 let boundary=Some(phase_start+Duration::from_secs(30));
-                passive_snapshot(automation,hwnd,identity,cycle::read_retry_deadline(deadline,boundary))?
+                snapshot_with_reacquisition(automation,hwnd,identity,cycle::read_retry_deadline(deadline,boundary))?
+            }else if p.phase.can_reacquire_before_submit(sent){
+                let boundary=Some(phase_start+Duration::from_secs(8));
+                snapshot_with_reacquisition(automation,hwnd,identity,cycle::read_retry_deadline(deadline,boundary))?
             }else{
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
                 snapshot(automation,&root,true)?
@@ -1165,7 +1172,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     thread::sleep(Duration::from_millis(250));
                     continue;
                 }
-                let s=passive_snapshot(&automation,hwnd,identity,deadline)?.ok_or("cycle snapshot unavailable")?;
+                let s=snapshot_with_reacquisition(&automation,hwnd,identity,deadline)?.ok_or("cycle snapshot unavailable")?;
                 // Diagnostic reason only; the same readiness checks remain mandatory.
                 // Recheck the window after sampling: the user may have switched during UIA.
                 if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label){
@@ -1251,7 +1258,10 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     else if scheduler.is_some(){
                         Some(accepted+if unlimited{Duration::from_secs(30)}else{crate::cycle::LATE_RESULT_LIMIT})
                     }else{Some(phase_start+Duration::from_secs(8))};
-                passive_snapshot(&automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))?
+                snapshot_with_reacquisition(&automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))?
+            }else if p.phase.can_reacquire_before_submit(submit_started.is_some()||input_accepted_at.is_some()){
+                let boundary=Some(phase_start+Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}));
+                snapshot_with_reacquisition(&automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))?
             }else{
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
                 snapshot(&automation,&root,true)?
@@ -1385,7 +1395,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
                 if bridge.poll()?.is_some(){return Err("plan stopped: unexpected Tracker update during gap".into());}
-                let s=passive_snapshot(&automation,hwnd,identity,deadline)?.ok_or("plan stopped: UI snapshot unavailable")?;
+                let s=snapshot_with_reacquisition(&automation,hwnd,identity,deadline)?.ok_or("plan stopped: UI snapshot unavailable")?;
                 if unlimited&&(unsafe{GetForegroundWindow()}!=hwnd||!s.focused||s.composer_name!=label){
                     wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline,None)?;
                     continue 'cycle;
