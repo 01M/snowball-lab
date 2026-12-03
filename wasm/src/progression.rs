@@ -22,6 +22,7 @@ impl Scenario {
             || !(1..=MAX_HORIZON).contains(&horizon) { return None; }
         Some(Self { interval, horizon })
     }
+    pub fn horizon(self) -> u32 { self.horizon }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +60,7 @@ pub enum PlanError {
 
 /// The full path is validated, even if the horizon or balance will stop it
 /// early. A plan consists of upgrade indices; each advances exactly one level.
-fn validate_plan(start: Start, plan: &[usize]) -> Result<(), PlanError> {
+fn validate_plan(start: Start, plan: &[usize]) -> Result<[u32;4], PlanError> {
     if plan.len() > MAX_PURCHASES { return Err(PlanError::TooLong); }
     let mut levels = start.levels;
     for (step,&index) in plan.iter().enumerate() {
@@ -67,7 +68,13 @@ fn validate_plan(start: Start, plan: &[usize]) -> Result<(), PlanError> {
         if *level >= CAPS[index] { return Err(PlanError::AboveCap { step }); }
         *level += 1;
     }
-    Ok(())
+    Ok(levels)
+}
+
+/// Cost of every unpurchased reference level. Only validated states call this.
+pub(crate) fn remaining_cost(levels: [u32;4]) -> u64 {
+    (0..4).flat_map(|i| (levels[i]+1..=CAPS[i]).map(move |l|
+        u64::from(catalog::reference(i,l).expect("validated level").cost))) .sum()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,15 +172,32 @@ impl State {
 pub fn simulate(start: Start, plan: &[usize], scenario: Scenario, seed: u32)
     -> Result<Outcome, PlanError>
 {
-    validate_plan(start,plan)?;
+    evaluate(start,plan,scenario,seed).map(|(out,_)| out)
+}
+
+/// Same evaluator, plus a search-only funding proxy. Once the entire prefix
+/// has been purchased, record the first action-ready instant at which the
+/// remaining catalog is affordable as a lump sum. This is NOT a completion
+/// time or a guarantee about an extended fixed sequence. Full MAX uses the
+/// actual final-purchase timestamp, including the exclusive horizon edge.
+pub(crate) fn evaluate(start: Start, plan: &[usize], scenario: Scenario, seed: u32)
+    -> Result<(Outcome, Option<u32>), PlanError>
+{
+    let planned = validate_plan(start,plan)?;
+    let needed = remaining_cost(planned);
+    let mut funded_at = None;
     let mut state = State::new(start,seed);
     while state.time < scenario.horizon {
+        if funded_at.is_none() && state.out.purchases == plan.len()
+            && state.out.coins >= needed {
+            funded_at = Some(state.time);
+        }
         if let Some(&index)=plan.get(state.out.purchases) {
             if state.buy(index,scenario) { continue; }
         }
         if !state.gameplay(scenario) { break; }
     }
-    Ok(state.out)
+    Ok((state.out,state.out.max_at.or(funded_at)))
 }
 
 #[cfg(test)]
@@ -291,6 +315,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn funding_proxy_is_separate_from_completion_and_requires_entire_prefix() {
+        let a=start([9,5,10,5],0,769);
+        let (r,f)=evaluate(a,&[],scenario(3,1),42).unwrap();
+        assert_eq!((r.max_at,f),(None,Some(0)));
+        let (r,f)=evaluate(a,&[0],scenario(3,1),42).unwrap();
+        assert_eq!((r.max_at,f),(Some(0),Some(0)));
+        let (r,f)=evaluate(start([9,5,10,5],0,768),&[0],scenario(3,1),42).unwrap();
+        assert_eq!((r.max_at,f),(None,None));
+        let (r,f)=evaluate(start(CAPS,0,0),&[],scenario(3,1),42).unwrap();
+        assert_eq!((r.max_at,f),(Some(0),Some(0)));
     }
 
     #[test]

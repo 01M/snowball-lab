@@ -33,7 +33,11 @@ A read-only remaining-cost estimate checks all four caps, stats effects and inve
 
 `progression.rs` introduces a pure, offline model for fixed hypothetical upgrade sequences. A validated start may be hypothetical or built from fresh stats via the dev.2 remaining-cost compatibility gate (including its source metadata). Scenario construction bounds throw intervals to 3–60 seconds and the exclusive horizon to 1–43,200 seconds; action gap remains the existing assumed two seconds. Both initial cooldowns are assumed ready. State retains four upgrade levels and effects, coins (u64), inventory, separate next-throw/collect deadlines, seeded RNG and result counters. Each purchase advances exactly one level at the corresponding reference price, never exceeds caps, never borrows coins and preserves existing cooldown deadlines. Entire plans (at most 30 purchases) are checked before evaluation. The evaluator saves for the next planned purchase without skipping, buys when affordable, otherwise follows the legacy throw-first tie-break scheduler, and stops purchasing when the sequence ends. MAX completion is the timestamp of the last purchase (zero if already maxed); non-completion is None, not the horizon. An individual simulation executes at most ceil(horizon/2) actions. No host calls, real timers, journal changes or live purchase reconciliation.
 
-The old 2.1 model remains the UI implementation and regression baseline; the new engine is compiled as a separate module but has no UI call sites. Nine focused native tests and one differential test compare conservation, boundaries, source conflicts, repeated levels, full-price completion, endgame and 65 legacy sequences under three scenarios/four seeds. CI pending. Next stage: bounded strategy search and independent small-case checks. Do not equate fixed-plan simulation with global optimization.
+The old 2.1 model remains the UI implementation and regression baseline; the new engine is compiled as a separate module but has no UI call sites. Nine focused native tests and one differential test compare conservation, boundaries, source conflicts, repeated levels, full-price completion, endgame and 65 legacy sequences under three scenarios/four seeds. CI #82 passed 195/195 and WASM packaging. Do not equate fixed-plan simulation with global optimization.
+
+## 2.2.0-dev.4: bounded fixed-plan search
+
+See [optimizer methodology](wasm/OPTIMIZER.md). A separate pure module searches valid ordered prefixes for hits, ending coins or MAX. Every visited prefix, including the empty plan, may stop investment. At most four remaining purchases are exhaustively enumerated on the fixed training seeds; larger cases use an adaptive-width beam (1–8), with a conservative 24 million simulated-action training bound per objective. A search-only funding proxy helps rank incomplete MAX prefixes without redefining completion. Final MAX ranking uses actual completion count and censored times. Four training seeds select the plan; sixteen disjoint held-out seeds evaluate it and the baseline without reselection. The same scheduler and RNG as dev.3 are retained; no adaptive live actions, global-optimality claim, UI integration or persistence changes. Six new native tests, CI pending. Wall-clock cost in Phoenix remains unmeasured.
 
 ## Current Rust modules
 
@@ -44,6 +48,9 @@ The old 2.1 model remains the UI implementation and regression baseline; the new
 | src/archive.rs | Account-scoped historical snapshots, 256 segments |
 | src/board.rs | Three public top-ten categories, up to 2,048 snapshots per category, parsing and elapsed-time graphs |
 | src/economy.rs | Shop validation and offline projections |
+| src/catalog.rs | Dated reference economy and compatibility gate |
+| src/progression.rs | Bounded fixed-plan evaluator |
+| src/optimizer.rs | Bounded ordered-prefix search and independent sample evaluation |
 | src/history.rs | Observed upgrade catalog (40 quotes), personal rank history (128 per category) |
 | src/journal.rs | 1024 retained accepted events, cumulative counters, retained graphs and JSON/CSV export |
 | src/storage_codec.rs | Shared numeric encoding and checksum |
