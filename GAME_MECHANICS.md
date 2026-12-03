@@ -1,75 +1,178 @@
-# Game mechanics
+# Snowball Bot — game mechanics
 
-Observations from Snowball Bot responses and shop snapshots, as of 2026-12-03. Values may change with the event or bot configuration.
+**Reference snapshot: 2026-12-03 · 30/30 upgrade levels documented.**
 
-## Confirmed baseline
+Observed rules and economy of the 2026 Snowsgiving snowball game. This is a reference for Snowball Lab, not an official server specification. Prices, effects and timing can change; fresh bot responses take precedence over this snapshot.
 
-Initial capacity 5, collection 1, collect cooldown 30 seconds, hit chance 50%; hit earns 10 coins, miss 3. Leaderboard counts hits. Collection is capped by available inventory. An accepted throw consumes one snowball; a cooldown rejection does not. Repeated throws at the same target were accepted. On 2026-12-02 the user manually observed a three-second throw cooldown and reported that collect and throw did not block each other. These are manual observations, not an official server specification or a precisely timed server trace.
+- [Core mechanics](#core-mechanics)
+- [Upgrade catalog](#upgrade-catalog)
+- [Commands and refusals](#commands-and-refusals)
+- [Channels and leaderboards](#channels-and-leaderboards)
+- [Model boundaries](#model-boundaries)
+- [Observation log](#observation-log)
 
-## Observed upgrade levels and quotes
+## Core mechanics
 
-| Upgrade | Level reached / quoted | Effect | Cost (coins) | Evidence |
-| --- | --- | --- | ---: | --- |
-| Bigger Pockets | I | 5 → 8 capacity | 20 | Purchased |
-| Bigger Pockets | II | 8 → 11 | 30 | Purchased |
-| Bigger Pockets | III | 11 → 14 | 45 | Purchased |
-| Bigger Pockets | IV | 14 → 17 | 68 | Purchased |
-| Bigger Pockets | V | 17 → 20 | 101 | Purchased |
-| Bigger Pockets | VI | 20 → 23 | 152 | Shop quote (Beta 4 Economy) |
-| Snow Shovel | I | 1 → 2 per collect | 30 | Purchased |
-| Snow Shovel | II | 2 → 3 | 54 | Purchased |
-| Snow Shovel | III | 3 → 4 | 97 | Purchased |
-| Snow Shovel | IV | 4 → 5 | 175 | Purchased |
-| Snow Shovel | V | 5 → 6 | 315 | Purchased; maxed |
-| Aim Training | I | 50% → 54% hit chance | 25 | Purchased |
-| Aim Training | II | 54% → 58% | 40 | Purchased |
-| Aim Training | III | 58% → 62% | 64 | Purchased |
-| Aim Training | IV | 62% → 66% | 102 | Purchased |
-| Aim Training | V | 66% → 70% | 164 | Purchased |
-| Aim Training | VI | 70% → 74% | 262 | Purchased |
-| Aim Training | VII | 74% → 78% | 419 | Purchased |
-| Aim Training | VIII | 78% → 82% | 671 | Purchased; price observed in shop |
-| Aim Training | IX | 82% → 86% | 1074 | Shop quote; level and effect confirmed by later stats |
-| Warm Mittens | I | 30s → 26s cooldown | 40 | Purchased |
-| Warm Mittens | II | 26s → 22s cooldown | 76 | Purchased |
-| Warm Mittens | III | 22s → 18s cooldown | 144 | Purchased |
-| Warm Mittens | IV | 18s → 14s cooldown | 274 | Shop quote |
+| Statistic | Starting value | Fully upgraded |
+| --- | ---: | ---: |
+| Inventory capacity | 5 | 35 |
+| Snowballs per collect | 1 | 6 |
+| Listed hit chance | 50% | 90% |
+| Collect cooldown | 30s | 10s |
 
-Observed maximum levels: Bigger Pockets 10, Snow Shovel 5, Aim Training 10, Warm Mittens 5.
+| Action or result | Observed rule |
+| --- | --- |
+| Collect | Adds up to the shovel's yield, limited by remaining capacity. |
+| Accepted throw | Consumes one snowball, whether it hits or misses. |
+| Hit | Earns 10 coins and increments the hit count. |
+| Miss | Earns 3 coins and increments the miss count. |
+| Cooldown rejection | Does not consume a snowball. |
+| Repeat target | Multiple throws at the same target were accepted. |
 
-The observed capacity sequence matches 5 + 3 × level through level V. The observed Pockets prices match rounded 20 × 1.5^(level − 1) through level V; the 152-coin level VI extrapolation was subsequently confirmed by the Beta 4 shop screen. Observed Snow Shovel prices for levels I–V are 30, 54, 97, 175 and 315 coins, all purchased. They are consistent with rounded 30 × 1.8^(level − 1), but this is an observed fit, not a general server pricing specification. Snow Shovel V is the observed maximum. Other unobserved upgrade levels still require actual shop evidence.
+A three-second throw cooldown and independent collect/throw cooldowns were manually observed on 2026-12-02. Neither was established by a precisely timed server trace.
 
-Warm Mittens purchases on 2026-12-02 reconciled the observed balance: 506 − 40 − 76 − 144 = 246 coins. The observed effects through the level IV quote decrease the listed cooldown by four seconds per level. Prices 40, 76, 144 and 274 are consistent with rounding 40 × 1.9^(level − 1) to the nearest integer; later levels are unverified. The observed table now contains 24 of 30 upgrade levels, including unpurchased quotes.
+For listed hit probability `p` expressed as a fraction, expected coins per accepted throw are `10p + 3(1 − p) = 3 + 7p`. This is 6.5 coins at the starting listed chance and 9.3 at maximum, assuming the listed chance represents the actual probability. It is an expectation, not a measured income rate.
 
-Aim Training purchases on 2026-12-02 reconciled the observed balance: 305 − 40 − 64 − 102 = 99 coins. The observed effects through the level IX quote increase listed hit chance by four percentage points per level. Prices 25, 40, 64, 102, 164, 262, 419, 671 and 1074 are consistent with rounding 25 × 1.6^(level − 1) to the nearest integer; level X remains unverified. Level VI was purchased for 262 coins in dev.23. On 2026-12-03 shop and purchase responses confirm levels VII and VIII and the level IX quote. Level VII reconciles 1046 − 419 = 627 coins. Level VIII was quoted at 671 coins; its successful purchase left 184 coins. Gameplay may have occurred between the shop snapshot and purchase, so no intervening earnings are inferred as verified observations. The shop after the level VIII purchase shows Bigger Pockets V/10 (20 capacity), Snow Shovel V/5 (6 per collect, maxed), Aim Training VIII/10 (82% listed hit chance), Warm Mittens III/5 (18s collect cooldown), and 184 coins. A later stats screenshot on 2026-12-03 confirms Aim Training IX/10 and 86% listed hit chance. The 1074-coin price was observed in the earlier shop; the actual level IX purchase response and immediate balance transition were not supplied. Evidence is rendered shop, purchase and stats output supplied by the user, not imported journal entries.
+## Upgrade catalog
 
-## Reconciled examples
+Every cell below is **price of that level (coins) / effect after purchase**. Prices are incremental, not cumulative. A dash means no such level exists.
 
-- Beta 1.1: 216 → 245 coins, 8 → 7 snowballs, 53 → 55 hits, 52 → 55 misses, 110 → 114 collected. One collection of four, two hits and three misses; matched.
-- Beta 2: 245 → 271 coins, 15 → 15 snowballs, 55 → 57 hits, 55 → 57 misses, 122 → 126 collected. Four throws and four collected snowballs; matched.
+| Level | Bigger Pockets (capacity) | Snow Shovel (yield) | Aim Training (chance) | Warm Mittens (cooldown) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 20 / 8 | 30 / 2 | 25 / 54% | 40 / 26s |
+| 2 | 30 / 11 | 54 / 3 | 40 / 58% | 76 / 22s |
+| 3 | 45 / 14 | 97 / 4 | 64 / 62% | 144 / 18s |
+| 4 | 68 / 17 | 175 / 5 | 102 / 66% | 274 / 14s |
+| 5 | 101 / 20 | 315 / 6 | 164 / 70% | 521 / 10s |
+| 6 | 152 / 23 | — | 262 / 74% | — |
+| 7 | 228 / 26 | — | 419 / 78% | — |
+| 8 | 342 / 29 | — | 671 / 82% | — |
+| 9 | 513 / 32 | — | 1074 / 86% | — |
+| 10 | 769 / 35 | — | 1718 / 90% | — |
+| **Total cost** | **2268** | **671** | **4539** | **1055** |
 
-- Aim Training series: 246 → 99 coins, 20 → 12 snowballs, 76 → 81 hits, 72 → 75 misses, collected unchanged at 165. Five hits and three misses imply 59 coins earned; three documented purchases cost 206. Final stats confirm Aim Training IV (66% listed chance), Warm Mittens III (18s cooldown). Aggregate arithmetic matches; exact timing and individual throw outcomes were not supplied.
+**Full upgrade cost: 8,533 coins from level zero (30 purchases).**
 
-- Dev.23 integration: 10 accepted throws (4 hits, 6 misses), one capacity-limited collect (+1), and Aim Training VI purchase. Gross 58 coins, spent 262; fresh stats matched. Five throws at 70% and five at 74% produce a throw-weighted listed mean of 72%; observed accuracy 40% is descriptive, not evidence that the stated chance is incorrect.
+All 30 levels have observed effects and price evidence; the final shop explicitly marks every upgrade MAXED. Evidence is rendered shop, purchase and stats output, not raw server traces:
 
-## Model assumptions and unknowns
+- Bigger Pockets I–VI: purchases observed, VI price also confirmed by a shop quote. VII–X prices come from consecutive balance differences (assuming no intervening coin changes).
+- Snow Shovel I–V: all purchased; IV–V balances reconcile. III cost 97 is observed.
+- Aim Training I–X: purchased levels observed or confirmed by stats; VIII cost comes from the preceding shop quote, IX from a shop quote plus later stats (no immediate purchase response). X price and balance reconcile.
+- Warm Mittens I–V: purchases observed; the initial three and final two costs reconcile.
 
-Throw intervals of 5/10/15 seconds in v2.0.0 are hypothetical scenarios, not measured cooldowns. The released 2.1 series retains these defaults but allows each hypothetical interval to be adjusted from 3 to 60 seconds. Both offline tables share the same timing settings. The observed three-second throw cooldown and observed separation of collect/throw cooldowns are distinct from the assumed two-second interaction gap. Channel slow mode interaction and network delay remain unknown. The simulation assumes independent hit outcomes, uses a one-hour horizon, and evaluates each currently observed offer at most once. It does not establish future prices or guaranteed outcomes.
+### Economy formulas
 
-Small samples cannot establish whether the listed hit chance is accurate; session review uses a Wilson interval to show uncertainty.
+Let `n` be the level being purchased, starting at 1. These rounded exponential prices and linear effects fit the complete observed catalog.
 
-### Additional leaderboard categories (observed rendered output, 2026-12-02)
+| Upgrade | Price fit | Resulting effect | Level cap |
+| --- | --- | --- | ---: |
+| Bigger Pockets | round(20 × 1.5^(n − 1)) | 5 + 3n capacity | 10 |
+| Snow Shovel | round(30 × 1.8^(n − 1)) | 1 + n per collect | 5 |
+| Aim Training | round(25 × 1.6^(n − 1)) | (50 + 4n)% listed hit chance | 10 |
+| Warm Mittens | round(40 × 1.9^(n − 1)) | (30 − 4n)s collect cooldown | 5 |
 
-`/leaderboard by:Most hits` → Top Snipers (hits); `by:Most coins` → Richest Snowballers (coins); `by:Most pelted` → Most Pelted (times hit). Observed personal outputs: #44 (102 hits), #29 (351 coins), #1316 (2 times hit). Raw JSON for the latter two categories has not been supplied; the parser assumes the existing mention-shaped embed rows with the observed title and unit. No timestamp inferred for these pasted snapshots; they are not imported as archived observations.
+Rounding is to the nearest integer, with positive half-values rounded up. These are descriptive fits, not proof of the server's implementation. Do not extrapolate beyond the listed level caps. The documented price table is the reference; formulas are a cross-check.
 
-## Normal command refusals (observed 2026-12-02)
+## Commands and refusals
 
-- /throw at self: “You could throw a snowball at yourself, but that’s just sad.” /throw at a bot: “Bots are immune to snowballs.” Both were reported by the user to consume no snowball, count no hit/throw and trigger no throw cooldown. Rendered screenshots, not raw gateway traces; no independently captured before/after stats pair.
-- /collect at capacity: “Your pockets are full (20/20). Go /throw some, or upgrade Bigger Pockets.”
-- /upgrade Snow Shovel at level V: “Snow Shovel is already maxed out!”
-- /upgrade Aim Training with 318 coins: “Aim Training costs 419 🪙. You have 318, so you need 101 more. Go hit someone!” Deficit arithmetic verified.
-- Snow Shovel IV and V purchases reconcile 808 − 175 = 633 and 633 − 315 = 318 coins. The final shop displays level 5/5, 6 per collect, MAXED. Level III price remains the previously verified 97, not a rounded estimate.
+The observer recognizes bot responses to `/stats`, `/collect`, `/throw`, `/upgrade` and `/leaderboard`. A shop snapshot is informational; it is not evidence that an upgrade was bought.
 
-## Additional game channel (2026-12-03)
+Normal refusal examples observed on 2026-12-02:
 
-The user reported a second snowball channel, `snowball-bot-2` (ID 1578079430520209449), with lower message traffic at the time of observation. The v2.1.1 observer was restricted to the original channel ID 1575194420809048094. A supplied stats screenshot shows 18/20 snowballs, 1183 coins, 462 hits, 193 misses, 55 times hit, 670 collected, 86% listed chance, 18s cooldown and upgrades V/V/IX/III. The user subsequently confirmed matching personal stats in both channels. The 2.1.2 release adds exact subscriptions and routing for both IDs with the existing bot/owner checks and shared account state. The user subsequently reported successful candidate operation in Phoenix and explicitly confirmed equal public leaderboards across both channels. This supports shared observation state; raw gateway traces were not independently inspected.
+| Situation | Rendered bot response |
+| --- | --- |
+| Throw at self | “You could throw a snowball at yourself, but that’s just sad.” |
+| Throw at bot | “Bots are immune to snowballs.” |
+| Inventory full | “Your pockets are full (20/20). Go `/throw` some, or upgrade Bigger Pockets.” |
+| Maxed upgrade | “Snow Shovel is already maxed out!” |
+| Insufficient coins | “Aim Training costs 419 🪙. You have 318, so you need 101 more. Go hit someone!” |
+
+Self-target and bot-target refusals were reported to consume no snowball, count no hit/throw and trigger no throw cooldown. No independently captured before/after stats pair was supplied for those two refusals. The insufficient-coins example reconciles: 419 − 318 = 101.
+
+Snowball Lab 2.1.1 and later treat these five consistent refusals as no-ops; contradictory evidence still requires fresh stats. See [architecture](ARCHITECTURE.md) for tracker validation rather than treating plugin policy as a server rule.
+
+## Channels and leaderboards
+
+Two game channels were observed by 2026-12-03:
+
+| Channel | ID |
+| --- | --- |
+| snowball-bot | `1575194420809048094` |
+| snowball-bot-2 | `1578079430520209449` |
+
+The user confirmed that personal stats and public leaderboards match across both. The second channel had lower message traffic when introduced; this is not a permanent throughput guarantee. Snowball Lab 2.1.2 observes both channels using the same account state, existing bot/owner checks and storage keys. The earlier candidate worked in Phoenix; raw gateway traces were not independently inspected.
+
+| Leaderboard option | Observed title | Metric |
+| --- | --- | --- |
+| Most hits | Top Snipers | Hits |
+| Most coins | Richest Snowballers | Coins |
+| Most pelted | Most Pelted | Times hit |
+
+Raw JSON for the latter two categories was not supplied in the initial observation; their parser assumes the existing mention-shaped embed rows with the observed title and unit.
+
+## Model boundaries
+
+The following settings describe the **released 2.1.2 implementation**, not game rules. See [economy.rs](wasm/src/economy.rs) for the actual model.
+
+| Parameter | Current model |
+| --- | --- |
+| Throw intervals | 5 / 10 / 15s by default; independently adjustable from 3 to 60s |
+| Action gap | 2s, assumed |
+| Horizon | 1 hour |
+| Upgrade scope | Each currently validated next-level offer at most once |
+| Hit outcomes | Independent trials using listed probability |
+| Simulation objective | Most simulated hits, then ending coins |
+
+The three-second observed throw cooldown is not the same as the two-second assumed action gap. Slow mode, network delay and actual play cadence are not modeled. The complete reference catalog above has not been embedded into 2.1.2: its in-app catalog still stores account-local validated shop quotes, and the simulator does not plan future levels. No historical observations are imported as journal entries. The development 2.2.0-dev.1 catalog embeds this dated reference for display only, separately from matching shop and saved quote evidence; it does not yet change the 2.1.2 model.
+
+Small samples cannot establish whether actual hit probability equals the listed chance. Session review uses Wilson intervals to express uncertainty. Simulation output is conditional on assumptions, not a guaranteed result.
+
+## Observation log
+
+Historical evidence for the catalog and tracker. Account snapshots are examples, not current live state.
+
+### Full upgrade completion · 2026-12-03
+
+Eight consecutive purchase responses, intermediate shops and a final all-MAXED shop were supplied.
+
+| Purchase | Before (coins) | After (coins) | Cost |
+| --- | ---: | ---: | ---: |
+| Aim Training X | 6,301 | 4,583 | 1,718 |
+| Warm Mittens IV | 4,583 | 4,309 | 274 |
+| Warm Mittens V | 4,309 | 3,788 | 521 |
+| Bigger Pockets VI | 3,788 | 3,636 | 152 |
+| Bigger Pockets VII | 3,636 | 3,408 | 228 |
+| Bigger Pockets VIII | 3,408 | 3,066 | 342 |
+| Bigger Pockets IX | 3,066 | 2,553 | 513 |
+| Bigger Pockets X | 2,553 | 1,784 | 769 |
+
+The series reconciles to 4,517 coins spent (6,301 − 1,784), assuming no intervening balance changes. The final shop confirms levels 10/5/10/5, capacity 35, yield 6, listed chance 90%, collect cooldown 10s and 1,784 coins remaining. Final hit/miss totals, raw gateway traces and precise event timestamps were not supplied. The total catalog cost of 8,533 is a sum of documented prices, not an independently reconciled lifetime spending ledger.
+
+### Earlier upgrade evidence · 2026-12-02–03
+
+| Observation | Evidence |
+| --- | --- |
+| Warm Mittens I–III | 506 − 40 − 76 − 144 = 246 coins. |
+| Aim Training II–IV | 305 − 40 − 64 − 102 = 99 coins. |
+| Aim Training VI | Purchased for 262 coins in dev.23. |
+| Snow Shovel IV–V | 808 − 175 = 633; 633 − 315 = 318 coins. |
+| Aim Training VII | 1,046 − 419 = 627 coins. |
+| Aim Training VIII | Quoted at 671; purchase left 184 coins. Intervening gameplay may have changed balance; immediate pre-purchase balance was not supplied. |
+| Aim Training IX | Quoted at 1,074; subsequent stats confirm level IX and 86% listed chance. Immediate purchase response not supplied. |
+
+After Aim Training VIII, the shop showed upgrade levels 5/5/8/3, capacity 20, yield 6, listed chance 82%, collect cooldown 18s and 184 coins. A later stats screenshot showed levels 5/5/9/3, 18/20 snowballs, 1,183 coins, 462 hits, 193 misses, 55 times hit, 670 collected, listed chance 86% and collect cooldown 18s.
+
+### Reconciliation examples
+
+| Observation | Balance | Inventory | Hits | Misses | Total collected |
+| --- | --- | --- | --- | --- | --- |
+| Beta 1.1 | 216 → 245 | 8 → 7 | 53 → 55 | 52 → 55 | 110 → 114 |
+| Beta 2 | 245 → 271 | 15 → 15 | 55 → 57 | 55 → 57 | 122 → 126 |
+| Aim Training series | 246 → 99 | 20 → 12 | 76 → 81 | 72 → 75 | 165 → 165 |
+
+- Beta 1.1: one collection of four, two hits and three misses; matched.
+- Beta 2: four throws and four collected snowballs; matched.
+- Aim Training series: five hits and three misses imply 59 coins earned; three documented purchases cost 206. Final stats confirm Aim Training IV (66% listed chance) and Warm Mittens III (18s cooldown). Aggregate arithmetic matches; exact timing and individual outcomes were not supplied.
+- Dev.23: ten accepted throws (four hits, six misses), one capacity-limited collect (+1), Aim Training VI purchase. Gross 58 coins, spent 262; fresh stats matched. Five throws at 70% and five at 74% produce a throw-weighted listed mean of 72%; observed accuracy 40% is descriptive, not evidence that the stated chance is incorrect.
+
+Initial leaderboard samples on 2026-12-02: #44 (102 hits), #29 (351 coins), #1316 (2 times hit). No precise timestamps are inferred for these pasted snapshots.

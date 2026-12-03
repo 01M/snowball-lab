@@ -1,6 +1,6 @@
 # Snowball Lab — roadmap and deferred work
 
-**Status (2026-12-03): v2.1.2 stable; no active release-development milestone.** The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
+**Status (2026-12-03): v2.1.2 stable; v2.2.0 Economy Update in development.** The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
 
 ## Delivered in the 2.1 series
 
@@ -12,7 +12,23 @@
 
 Native CI passed 173/173 for 2.1.1. The preceding 2.1.0 had sampled Phoenix upgrade/restart and UI validation. Repeated host smoke checks for the narrow 2.1.1 patch were deliberately omitted, not passed.
 
-## Deferred / optional (not an approved next release)
+## Active 2.2.0 milestone — Economy Update
+
+The complete [reference economy](../GAME_MECHANICS.md) now supports multi-level planning. Keep reference data, account observations and hypothetical simulations distinct. No new grants, outgoing actions, storage schema changes or automatic purchases.
+
+| Stage | Scope | Status |
+| --- | --- | --- |
+| 1 | Dated 30-level reference, source-aware catalog, conflict indication | dev.1 source complete; CI and host validation pending |
+| 2 | Remaining levels, cost and affordability; validate current effects/caps; explicitly block or qualify estimates on conflicts | Planned |
+| 3 | Bounded multi-level model and configurable horizon; explicit timing and conservation checks | Planned |
+| 4 | Search policies for hits, ending balance and time to MAX; stop-investing option, independent validation against exhaustive small cases and held-out seeds | Planned |
+| 5 | Time-to-MAX distributions and upgrade payback; no false precision or guaranteed rank forecast | Planned |
+| 6 | Endgame estimates and actual observed rate comparison | Planned |
+| 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | Planned |
+
+There are only 4,356 level combinations but many distinct paths, balances, inventories and cooldown states. A level tuple alone is not a sufficient simulation state. Do not enumerate all purchase permutations or label a bounded heuristic globally optimal. Keep the existing 2.1.2 one-step simulator as a regression baseline. Select deterministic limits and compare search quality before choosing UI defaults. Reference prices never become valid purchase evidence; observed changes must not silently extrapolate into future levels. Update in place; stable release/distribution stay untouched during development.
+
+## Deferred / optional (not part of the active milestone)
 
 | Area | Remaining work if justified |
 | --- | --- |
@@ -23,7 +39,7 @@ Native CI passed 173/173 for 2.1.1. The preceding 2.1.0 had sampled Phoenix upgr
 | Performance | Controlled Phoenix memory/redraw/soak measurements; defer broad refactors until evidence supports them. |
 | Release tooling | Verify title/body separation on the next real draft; repeat dependency review for each release, generate matching notices and preserve exact artifact identity. |
 
-No additional features are scheduled by this document. Prioritize observed problems and user-approved work. Maintain storage compatibility and observer-only scope; do not delete existing data, fabricate evidence, treat queued writes as durable or publish without explicit approval.
+Only the active milestone above is approved; other features remain deferred. Prioritize observed problems and user-approved work. Maintain storage compatibility and observer-only scope; do not delete existing data, fabricate evidence, treat queued writes as durable or publish without explicit approval.
 
 ## Historical 2.1.0 planning record (dev.43)
 

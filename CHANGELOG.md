@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.0 — Economy Update (in development)
+
+- dev.1: complete dated reference catalog, source-aware read-only merge (matching shop, saved quote, reference), visible deviations and observed extra levels. Existing tracker, storage and simulation unchanged. Four new native regression tests; CI and live UI validation pending.
+
 ## 2.1.2 — Two Channels, One Game
 
 - Observe both supported snowball channels automatically via four channel-scoped subscriptions (create/update for each), one exact guest allowlist and the existing shared tracker, shop, journal, archive and leaderboard state. No channel selector, active-chat dependence, new grants, requests, or storage schema change.
