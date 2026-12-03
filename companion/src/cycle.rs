@@ -8,6 +8,16 @@ pub const MAX_STEPS:usize=64;
 pub const MAX_DURATION:Duration=Duration::from_secs(600);
 pub const THROW_INTERVAL:Duration=Duration::from_secs(3);
 pub const THROW_JITTER_MAX_MS:u64=200;
+// Once input has been accepted and its draft has cleared, a delayed
+// observation can still settle that same action. No new input in this wait.
+pub const LATE_RESULT_LIMIT:Duration=Duration::from_secs(120);
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ResultWait{Normal,Late,Expired}
+pub fn result_wait(elapsed:Duration,normal:Duration)->ResultWait{
+    if elapsed>=LATE_RESULT_LIMIT{ResultWait::Expired}
+    else if elapsed>=normal{ResultWait::Late}
+    else{ResultWait::Normal}
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Limit{Bounded(usize),Unlimited}
 impl Limit{
@@ -66,6 +76,14 @@ impl Scheduler{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn late_result_wait_has_hard_boundary(){
+        for normal in [Duration::from_secs(8),Duration::from_secs(30)]{
+            assert_eq!(result_wait(normal-Duration::from_millis(1),normal),ResultWait::Normal);
+            assert_eq!(result_wait(normal,normal),ResultWait::Late);
+            assert_eq!(result_wait(LATE_RESULT_LIMIT-Duration::from_millis(1),normal),ResultWait::Late);
+            assert_eq!(result_wait(LATE_RESULT_LIMIT,normal),ResultWait::Expired);
+        }
+    }
     #[test]fn unlimited_has_no_fixed_step_or_time_budget(){
         let t=Instant::now();
         let finite=Limit::Bounded(MAX_STEPS);

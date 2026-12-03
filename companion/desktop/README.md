@@ -275,3 +275,14 @@ The Session configuration and worker Activity log show the range, and the log
 records the actual selected interval after each confirmed throw. Collect timing,
 confirmation, foreground and composer checks, and stop behavior are unchanged.
 The margin is not a guarantee of server receipt or an anti-detection feature.
+
+### Uncertain delivery and late observations
+
+An action awaiting its original delayed observation exposes an amber
+Awaiting late result status. During that wait, no further input is issued.
+A verified late result settles the original action; a missing result at the
+hard deadline is classified as Delivery unknown rather than a generic error.
+The report preserves the last verified prefix and records the explicit timeout
+kind. `last-uncertain.json` is written separately from `last-error.json`.
+No blind resubmission or assumed server outcome. The 120-second limit is a
+local diagnostic budget, not evidence that the remote action failed.

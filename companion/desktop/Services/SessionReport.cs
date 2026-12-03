@@ -27,6 +27,7 @@ internal sealed class SessionReportStore(string directory)
         var bytes = JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true });
         WriteFile("last-session.json", bytes);
         if (report.State == "Error") WriteFile("last-error.json", bytes);
+        if (report.State == "Delivery unknown") WriteFile("last-uncertain.json", bytes);
     }
     private void WriteFile(string name, byte[] bytes)
     {

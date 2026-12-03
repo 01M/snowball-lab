@@ -489,12 +489,25 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
     let mut previous_readiness=None;
     let mut verified=None;
     let mut submitted_at=None;
-    let mut input_accepted_at=None;
+    let mut input_accepted_at:Option<Instant>=None;
     let mut cleared=false;
     let mut result=None;
+    let mut late_reported=false;
     loop{
         if crate::cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
-        if started.elapsed()>Duration::from_secs(30){
+        if automatic&&cleared&&result.is_none()&&input_accepted_at.is_some(){
+            let elapsed=input_accepted_at.expect("checked acceptance").elapsed();
+            match crate::cycle::result_wait(elapsed,Duration::from_secs(30)){
+                crate::cycle::ResultWait::Normal=>{},
+                crate::cycle::ResultWait::Late=>{
+                    if !late_reported{
+                        println!("Awaiting late Tracker result: no further input; delivery unknown.");
+                        late_reported=true;
+                    }
+                },
+                crate::cycle::ResultWait::Expired=>return Err("Tracker result timed out; delivery may be unknown; no retry".into()),
+            }
+        }else if started.elapsed()>Duration::from_secs(30){
             return Err(if verified.is_none(){"template readiness timed out; no retry"}
                 else if !cleared{"template draft clearance timed out; delivery may be unknown; no retry"}
                 else{"Tracker result timed out; delivery may be unknown; no retry"}.into());
@@ -537,7 +550,10 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
                 cleared=true;
             }
             if cleared&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){
-                if let Some(frame)=result{return Ok((frame,input_accepted_at));}
+                if let Some(frame)=result{
+                    if late_reported{println!("Late Tracker result verified; original action settled.");}
+                    return Ok((frame,input_accepted_at));
+                }
             }
         }else if verified.is_none(){
             if draft_readiness(template,&s,own,target)==DraftReadiness::Ready{
@@ -774,7 +790,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         }else{commands[index as usize]};
         if !plan::ready(baseline,command){return Err("plan stopped: inventory precondition failed; no input".into());}
         println!("Plan step {step}/{total_label}: {}",command.text());
-        let mut input_accepted_at=None;
+        let mut input_accepted_at:Option<Instant>=None;
         if let Some(t)=template.filter(|_|command==Command::Throw){
             let (frame,accepted_at)=run_template_throw(&automation,hwnd,label,&bridge,baseline,t,own,target,deadline,cycle_steps.is_some())?;
             baseline=frame;
@@ -787,8 +803,24 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         let mut target_tab_sent=false;
         let mut chosen_target:Option<String>=None;
         let mut no_target_reported=false;
+        let mut late_reported=false;
         loop{
-            if crate::cycle::expired(deadline,Instant::now())||phase_start.elapsed()>Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}){
+            if crate::cycle::expired(deadline,Instant::now()){
+                return Err("test session time limit; no retry".into());
+            }
+            if scheduler.is_some()&&p.phase==Phase::Finished&&observed.is_none()&&input_accepted_at.is_some(){
+                let elapsed=input_accepted_at.expect("checked acceptance").elapsed();
+                match crate::cycle::result_wait(elapsed,Duration::from_secs(8)){
+                    crate::cycle::ResultWait::Normal=>{},
+                    crate::cycle::ResultWait::Late=>{
+                        if !late_reported{
+                            println!("Awaiting late Tracker result: no further input; delivery unknown.");
+                            late_reported=true;
+                        }
+                    },
+                    crate::cycle::ResultWait::Expired=>return Err("Tracker result timed out; delivery may be unknown; no retry".into()),
+                }
+            }else if phase_start.elapsed()>Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}){
                 return Err(format!("plan stopped: timeout in {:?}; result may be unknown; no retry",p.phase).into());
             }
             if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed".into());}
@@ -806,7 +838,10 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             if p.phase==Phase::Finished{
                 if !s.value.is_empty()||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){return Err("plan stopped: composer changed while awaiting result".into());}
                 if !s.focused{return Err("plan stopped: composer focus lost while awaiting result".into());}
-                if let Some(f)=observed{baseline=f;break;}
+                if let Some(f)=observed{
+                    if late_reported{println!("Late Tracker result verified; original action settled.");}
+                    baseline=f;break;
+                }
             }else{
                 if confirm_target&&p.phase==Phase::AwaitManualTarget&&!target_tab_sent
                     &&s.value=="/throw target:"&&s.suggestions.is_empty(){

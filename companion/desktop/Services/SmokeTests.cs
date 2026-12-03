@@ -375,6 +375,26 @@ internal static class SmokeTests
             var evidenceReport = evidenceBuilder.Finish("Focus lost", 1, evidenceOutcome, false, "composer_focus_lost");
             if (evidenceReport.Confirmed != 1 || evidenceReport.TrackerHits != 1 || evidenceReport.TrackerMisses != 1 ||
                 evidenceReport.TrackerCollects != 1 || evidenceBuilder.TrackerEvents != 3) return 98;
+            foreach (var (message, kind) in new[] {
+                ("Tracker result timed out; delivery may be unknown; no retry", "tracker_result_timeout"),
+                ("plan stopped: timeout in Finished; result may be unknown; no retry", "tracker_result_timeout"),
+                ("template draft clearance timed out; delivery may be unknown; no retry", "draft_clearance_timeout"),
+                ("plan stopped: timeout in AwaitClear; result may be unknown; no retry", "draft_clearance_timeout") })
+            {
+                var uncertain = new SessionOutcome(null);
+                uncertain.Observe("Step 1/unlimited: matching Tracker event observed (hit)");
+                uncertain.Observe("Error: Companion: " + message);
+                if (uncertain.ReadinessFailureKind != kind || uncertain.Finish(1, false).State != "Delivery unknown" ||
+                    uncertain.Finish(1, true).State != "Error" || uncertain.Confirmed != 1) return 99;
+                var uncertainReport = evidenceBuilder.Finish("Delivery unknown", 1, uncertain, false, kind);
+                reports.Write(uncertainReport);
+                if (!File.ReadAllText(Path.Combine(dir, "reports", "last-uncertain.json")).Contains(kind)) return 100;
+                uncertain.RequestStop();
+                if (uncertain.Finish(1, false).State != "Stopped") return 101;
+            }
+            var unverified = new SessionOutcome(null);
+            unverified.Observe("Error: Companion: Tracker result timed out; delivery may be unknown; no retry");
+            if (unverified.Finish(2, false).State != "Error") return 102;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

@@ -358,3 +358,13 @@ result, exact readback and sampled foreground state. It never submits a
 message, uses SendInput, changes the clipboard, or invokes other controls.
 Clear the test draft manually if present. Foreground and minimized states can
 be tested separately. The existing active executor remains unchanged.
+
+### Late observation handling
+
+Once a cycle action has been submitted and its draft has cleared, the worker
+may wait for the same original Tracker observation for up to 120 seconds
+from local input acceptance. A separate late-wait status begins after 30s
+(template throw) or 8s (other cycle action). No new input or retry is issued
+in that state. Only the original matching sequence and validated delta can
+settle the action; focus, composer and overall session deadlines still apply.
+A missing result remains unknown, not proof of a server-side refusal.

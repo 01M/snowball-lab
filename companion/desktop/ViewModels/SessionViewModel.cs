@@ -121,13 +121,15 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         "Stopping" => "Stopping local process",
         "Completed" or "Stopped" => "Local receiver stopped",
         "Focus lost" => "Input stopped; no automatic restart",
+        "Awaiting late result" => "Waiting for original response; no new input",
+        "Delivery unknown" => "Result unverified; check original interaction",
         "Error" => "Check session activity",
         "Ending" => "Plugin stream ending",
         _ => "Local receiver offline"
     };
     public Avalonia.Media.IBrush StateBrush => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(State switch
     {
-        "Receiving" => "#6FD9B0", "Error" => "#F2A5A9", "Idle stream" or "Stopping" or "Focus lost" => "#EDBD79",
+        "Receiving" => "#6FD9B0", "Error" => "#F2A5A9", "Idle stream" or "Stopping" or "Focus lost" or "Awaiting late result" or "Delivery unknown" => "#EDBD79",
         "Listening" or "Connecting" => "#82D6FA", _ => "#8491A7"
     }));
     private void HistoryChanged()
@@ -333,7 +335,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             failureKind = "none";
             while (Drain()) { }
             var result = outcome.Finish(exitCode.Value, observationReader.Faulted || observationReader.HasIncompleteFrame);
-            if (result.State == "Focus lost") failureKind = outcome.ReadinessFailureKind ?? "worker_exit";
+            if (result.State is "Focus lost" or "Delivery unknown") failureKind = outcome.ReadinessFailureKind ?? "worker_exit";
             if (result.State == "Error") failureKind = observationReader.Faulted || observationReader.HasIncompleteFrame ? "observation_integrity" : outcome.Faulted ? "completion_integrity" : exitCode != 0 ? outcome.ReadinessFailureKind ?? "worker_exit" : "missing_completion";
             State = result.State;
             var evidence = reportBuilder is { } builder && request.ExpectedSteps != 0 && builder.TrackerEvents != outcome.Confirmed
@@ -480,7 +482,21 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             Activity = line;
         if (line.StartsWith("Rejected bridge request") || line.StartsWith("Error:")) Activity = line;
         if (line.Contains("pairing key mismatch")) PairStatus = "Key mismatch. Stop, copy the key and update Sunbird.";
-        if (line.Contains("No snapshot for 60s")) { InvalidateObservation(); State = observationReader.Faulted ? "Error" : "Idle stream"; Activity = line; }
+        if (line == "Awaiting late Tracker result: no further input; delivery unknown.")
+        {
+            InvalidateObservation();
+            State = "Awaiting late result"; Activity = line;
+        }
+        if (line == "Late Tracker result verified; original action settled.")
+        {
+            State = "Receiving"; Activity = line;
+        }
+        if (line.Contains("No snapshot for 60s"))
+        {
+            InvalidateObservation();
+            State = observationReader.Faulted ? "Error" : State == "Awaiting late result" ? State : "Idle stream";
+            if (State != "Awaiting late result") Activity = line;
+        }
         if (line.Contains("Bridge ended") || line.Contains("Bridge session stopped")) { State = observationReader.Faulted ? "Error" : "Ending"; Activity = line; }
     }
 }

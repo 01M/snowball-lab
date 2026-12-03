@@ -123,6 +123,20 @@ mod tests{
         assert!(fresh_stats(a));assert!(ready(a,Command::Collect));assert!(!ready(b,Command::Collect));
         assert!(verify(a,b,Command::Collect).is_ok());assert!(verify(b,c,Command::Throw).is_ok());assert!(verify(c,d,Command::Throw).is_ok());
     }
+    #[test]fn delayed_observation_requires_same_verified_delta(){
+        use std::time::Duration;
+        use crate::cycle::{result_wait,ResultWait,LATE_RESULT_LIMIT};
+        let before=frame(2,19,100,WireCommand::Stats,ResultCode::Stats);
+        let hit=frame(3,18,110,WireCommand::Throw,ResultCode::Hit);
+        let late=Duration::from_secs(45);
+        assert_eq!(result_wait(late,Duration::from_secs(30)),ResultWait::Late);
+        assert!(verify(before,hit,Command::Throw).is_ok());
+        let mut wrong=hit;wrong.seq+=1;
+        assert!(verify(before,wrong,Command::Throw).is_err());
+        wrong=hit;wrong.snapshot.inventory=Some((19,20,110));
+        assert!(verify(before,wrong,Command::Throw).is_err());
+        assert_eq!(result_wait(LATE_RESULT_LIMIT,Duration::from_secs(30)),ResultWait::Expired);
+    }
     #[test]fn rejects_timing_change_mid_plan(){
         let mut a=frame(2,18,788,WireCommand::Stats,ResultCode::Stats);
         let mut b=frame(3,20,788,WireCommand::Collect,ResultCode::Collected);
