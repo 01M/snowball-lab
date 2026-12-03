@@ -739,7 +739,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     let deadline=cycle_steps.map_or(Some(started+Duration::from_secs(180)),|mode|mode.deadline(started));
     let mut scheduler=if cycle_steps.is_some(){
         let (cooldown,batch)=baseline.snapshot.timing.ok_or("cycle requires timing from the v3 plugin and fresh /stats")?;
-        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, full-batch threshold {batch}; throw interval 4s from local input acceptance, confirmation still required.");
+        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, full-batch threshold {batch}; throw interval {}s from local input acceptance, confirmation still required.",crate::cycle::THROW_INTERVAL.as_secs());
         Some(crate::cycle::Scheduler::new(Instant::now(),cooldown,batch).ok_or("invalid timing")?)
     }else{None};
     let mut index=0u64;

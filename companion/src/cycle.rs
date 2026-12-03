@@ -4,7 +4,7 @@ use crate::model::Command;
 use std::time::{Duration,Instant};
 pub const MAX_STEPS:usize=64;
 pub const MAX_DURATION:Duration=Duration::from_secs(600);
-pub const THROW_INTERVAL:Duration=Duration::from_secs(4);
+pub const THROW_INTERVAL:Duration=Duration::from_secs(3);
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Limit{Bounded(usize),Unlimited}
 impl Limit{
@@ -59,11 +59,12 @@ mod tests{
         let mut s=Scheduler::new(t,18,5).unwrap();
         let at=|n|t+Duration::from_secs(n);
         assert_eq!(s.next(t,17,20),None);
-        assert_eq!(s.next(at(4),17,20),Some(Command::Throw));
-        s.completed(Command::Throw,at(4));
+        assert_eq!(s.next(at(2),17,20),None);
+        assert_eq!(s.next(at(3),17,20),Some(Command::Throw));
+        s.completed(Command::Throw,at(3));
         assert_eq!(s.next(at(5),16,20),None);
-        assert_eq!(s.next(at(8),16,20),Some(Command::Throw));
-        s.completed(Command::Throw,at(8));
+        assert_eq!(s.next(at(6),16,20),Some(Command::Throw));
+        s.completed(Command::Throw,at(6));
         assert_eq!(s.next(at(19),16,20),Some(Command::Throw));
         assert_eq!(s.next(at(19),15,20),Some(Command::Collect));
         s.completed(Command::Collect,at(19));
@@ -78,7 +79,7 @@ mod tests{
         // Fixed fixture from verified shop parameters, not a live executor.
         assert_eq!(scheduler.next(at(0),18,20),None);
         let mut balls=18;
-        for second in [4,8,12,16]{
+        for second in [3,6,9,12]{
             assert_eq!(scheduler.next(at(second),balls,20),Some(Command::Throw));
             scheduler.completed(Command::Throw,at(second));
             balls-=1;
@@ -91,10 +92,21 @@ mod tests{
         assert_eq!(scheduler.next(at(37),0,20),None);
         assert_eq!(scheduler.next(at(38),0,20),Some(Command::Collect));
     }
+    #[test]fn throw_interval_has_exact_three_second_boundary(){
+        let t=Instant::now();
+        let mut s=Scheduler::new(t,18,6).unwrap();
+        assert_eq!(THROW_INTERVAL,Duration::from_secs(3));
+        let sent=t+THROW_INTERVAL;
+        assert_eq!(s.next(sent-Duration::from_millis(1),20,20),None);
+        assert_eq!(s.next(sent,20,20),Some(Command::Throw));
+        s.completed(Command::Throw,sent);
+        assert_eq!(s.next(sent+Duration::from_millis(2999),19,20),None);
+        assert_eq!(s.next(sent+Duration::from_millis(3000),19,20),Some(Command::Throw));
+    }
     #[test]fn acceptance_and_confirmation_are_separate_clocks(){
         let t=Instant::now();
         let mut s=Scheduler::new(t,18,6).unwrap();
-        let sent=t+Duration::from_secs(4);
+        let sent=t+THROW_INTERVAL;
         let confirmed=sent+Duration::from_millis(1300);
         // Caller records completion only after a matching observation.
         s.completed(Command::Throw,sent);

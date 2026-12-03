@@ -230,8 +230,9 @@ waiting one full interval after fresh stats and channel binding.
 Choose Bounded cooldown test cycle, import one verified human participant
 template, specify your own and expected target display names, and enter
 a limit of 1–16 actions (default 8). Pair and stage the template as before.
-Cycle uses the confirmed collect cooldown + 1 second and a fixed 4-second
-throw interval (3-second manual observation + margin). The cooldown clock
+Cycle uses the confirmed collect cooldown + 1 second and a fixed 3-second
+throw interval (user-verified cooldown). Command preparation adds its own
+delay. The cooldown clock
 uses local acceptance of Enter, not the later Tracker confirmation; a
 matching observation and the cleared composer still gate every next step.
 Local input acceptance is not proof of server receipt. The one-second
