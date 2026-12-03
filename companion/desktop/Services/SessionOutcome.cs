@@ -16,12 +16,27 @@ internal sealed class SessionOutcome(int? expectedSteps)
     internal bool UserStopped { get; private set; }
     internal string? LastError { get; private set; }
     internal void RequestStop() => UserStopped = true;
-    // Exact worker messages from the idle readiness check, never from an
-    // in-flight send. Keep integrity faults and unexpected errors distinct.
+    // Exact worker messages only. A focus stop can happen in flight;
+    // it does not establish whether the last action reached the server.
     internal string? ReadinessFailureKind => LastError switch
     {
-        "Error: Companion: cycle stopped: foreground changed" => "foreground_changed",
-        "Error: Companion: cycle stopped: composer focus lost" => "composer_focus_lost",
+        "Error: Companion: cycle stopped: foreground changed" or
+        "Error: Companion: foreground changed during template test" or
+        "Error: Companion: setup query foreground changed" or
+        "Error: Companion: foreground changed during setup" or
+        "Error: Companion: foreground changed during readiness wait" or
+        "Error: Companion: plan stopped: foreground changed" or
+        "Error: Companion: plan stopped: foreground changed during read" or
+        "Error: Companion: plan stopped: foreground changed during gap" => "foreground_changed",
+        "Error: Companion: cycle stopped: composer focus lost" or
+        "Error: Companion: template composer focus lost" or
+        "Error: Companion: setup query composer focus lost" or
+        "Error: Companion: plan stopped: composer focus lost while awaiting result" or
+        "Error: Companion: plan stopped: composer focus lost during gap" or
+        "Error: Companion: plan stopped: empty composer not focused at start" => "composer_focus_lost",
+        "Error: Companion: template composer label changed" => "composer_label_changed",
+        "Error: Companion: template composer read-only" => "composer_read_only",
+        "Error: Companion: template composer text inconsistent" => "composer_text_inconsistent",
         "Error: Companion: cycle stopped: composer label changed" => "composer_label_changed",
         "Error: Companion: cycle stopped: composer read-only" => "composer_read_only",
         "Error: Companion: cycle stopped: composer contains text" => "composer_not_empty",
@@ -81,7 +96,7 @@ internal sealed class SessionOutcome(int? expectedSteps)
         if (UserStopped)
             return ("Stopped", count + "Stopped by user. No automatic retry; any in-flight result may be unknown.");
         if (exitCode == 1 && (ReadinessFailureKind is "foreground_changed" or "composer_focus_lost"))
-            return ("Focus lost", count + "Input stopped because the window or composer lost focus. No automatic retry.");
+            return ("Focus lost", count + "Input stopped because the window or composer lost focus. Any in-flight result may be unknown. No automatic retry.");
         if (exitCode != 0)
             return ("Error", count + (LastError ?? $"Worker exited: {exitCode}.") + " No automatic retry.");
         if (CompleteMarker)

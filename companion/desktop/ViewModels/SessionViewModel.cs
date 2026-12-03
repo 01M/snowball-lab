@@ -26,7 +26,11 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private Observation? lastObserved;
     private bool metricsHistorical;
     public bool MetricsHistorical => metricsHistorical;
-    private void SetMetricsHistorical(bool value) => Set(ref metricsHistorical, value, nameof(MetricsHistorical));
+    private void SetMetricsHistorical(bool value)
+    {
+        Set(ref metricsHistorical, value, nameof(MetricsHistorical));
+        Changed(nameof(PageSubtitle));
+    }
     private SessionReportBuilder? reportBuilder;
     private double inventoryPercent, progressPercent;
     private bool followLog = true;
@@ -92,7 +96,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public bool ShowActivity => PageIndex == 3;
     public bool ShowConnection => PageIndex == 4;
     public string PageTitle => new[] { "Overview", "Session", "Templates", "Activity", "Connection" }[PageIndex];
-    public string PageSubtitle => new[] { "Observed game state and session status", "Configure a local session", "Manage saved GPUI drafts", "Review local receiver output", "Manage the protected pairing key" }[PageIndex];
+    public string PageSubtitle => PageIndex == 0 && MetricsHistorical
+        ? "Last observed values · session ended · not live"
+        : new[] { "Observed game state and session status", "Configure a local session", "Manage saved GPUI drafts", "Review local receiver output", "Manage the protected pairing key" }[PageIndex];
     public string CurrentMode => Modes[ModeIndex];
     public bool HasTemplates => Templates.Count > 0;
     public bool HasSelectedTemplate => SelectedTemplate is not null;
@@ -330,7 +336,10 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (result.State == "Focus lost") failureKind = outcome.ReadinessFailureKind ?? "worker_exit";
             if (result.State == "Error") failureKind = observationReader.Faulted || observationReader.HasIncompleteFrame ? "observation_integrity" : outcome.Faulted ? "completion_integrity" : exitCode != 0 ? outcome.ReadinessFailureKind ?? "worker_exit" : "missing_completion";
             State = result.State;
-            Report($"Worker exited: {exitCode}. {result.Summary} Stop the plugin stream before restarting.");
+            var evidence = reportBuilder is { } builder && request.ExpectedSteps != 0 && builder.TrackerEvents != outcome.Confirmed
+                ? $" Tracker observed {builder.TrackerEvents} gameplay events; {outcome.Confirmed} steps fully confirmed."
+                : "";
+            Report($"Worker exited: {exitCode}. {result.Summary}{evidence} Stop the plugin stream before restarting.");
         }
         catch (Exception ex) { while (Drain()) { } if (failureKind == "none") failureKind = "session_exception"; State = "Error"; Report(ex is InvalidDataException ? ex.Message : "Session: " + ex.GetType().Name); }
         finally

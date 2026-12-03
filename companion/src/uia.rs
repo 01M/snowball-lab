@@ -502,9 +502,11 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
         if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during template test".into());}
         let root=unsafe{automation.ElementFromHandle(hwnd)?};
         let s=snapshot(automation,&root,true)?.ok_or("template snapshot unavailable")?;
-        if unsafe{GetForegroundWindow()}!=hwnd||s.composer_name!=label||s.read_only||!s.focused||s.document.as_ref()!=Some(&s.value){
-            return Err("template composer changed or inconsistent".into());
-        }
+        if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during template test".into());}
+        if s.composer_name!=label{return Err("template composer label changed".into());}
+        if s.read_only{return Err("template composer read-only".into());}
+        if s.document.as_ref()!=Some(&s.value){return Err("template composer text inconsistent".into());}
+        if !s.focused{return Err("template composer focus lost".into());}
         if let Some((frame,received))=bridge.poll()?{
             let Some((_,verified_at))=verified.as_ref()else{return Err("response before draft verification".into());};
             if received<*verified_at||result.is_some()||automatic&&submitted_at.is_none_or(|t|received<t){return Err("unexpected template response".into());}
@@ -587,10 +589,12 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
         }
         let root=unsafe{automation.ElementFromHandle(hwnd)?};
         let s=snapshot(automation,&root,true)?.ok_or("setup query snapshot unavailable")?;
-        if unsafe{GetForegroundWindow()}!=hwnd||s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){
+        if unsafe{GetForegroundWindow()}!=hwnd{return Err("setup query foreground changed".into());}
+        if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){
             return Err("setup query composer changed or inconsistent".into());
         }
         if p.phase==Phase::Finished{
+            if !s.focused&&s.value.is_empty()&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){return Err("setup query composer focus lost".into());}
             if setup_readiness(&s,label)!=SetupReadiness::Ready{return Err("setup query composer no longer ready".into());}
             if let Some(frame)=observed{return Ok(frame);}
         }else{
@@ -800,7 +804,8 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during read".into());}
             if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){return Err("plan stopped: composer changed or inconsistent".into());}
             if p.phase==Phase::Finished{
-                if !s.focused||!s.value.is_empty()||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){return Err("plan stopped: composer changed while awaiting result".into());}
+                if !s.value.is_empty()||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){return Err("plan stopped: composer changed while awaiting result".into());}
+                if !s.focused{return Err("plan stopped: composer focus lost while awaiting result".into());}
                 if let Some(f)=observed{baseline=f;break;}
             }else{
                 if confirm_target&&p.phase==Phase::AwaitManualTarget&&!target_tab_sent
@@ -864,13 +869,16 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             println!("Waiting {gap}s before the next action.");
             let next=Instant::now()+Duration::from_secs(gap);
             while Instant::now()<next{
-                if crate::cycle::expired(deadline,Instant::now())||unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped during gap".into());}
+                if crate::cycle::expired(deadline,Instant::now()){return Err("plan stopped: time limit during gap".into());}
+                if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
                 if bridge.poll()?.is_some(){return Err("plan stopped: unexpected Tracker update during gap".into());}
                 let root=unsafe{automation.ElementFromHandle(hwnd)?};
                 let s=snapshot(&automation,&root,true)?.ok_or("plan stopped: UI snapshot unavailable")?;
-                if s.composer_name!=label||!s.focused||s.read_only||!s.value.is_empty()||s.document.as_ref()!=Some(&s.value)||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
+                if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
+                if s.composer_name!=label||s.read_only||!s.value.is_empty()||s.document.as_ref()!=Some(&s.value)||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
                     return Err("plan stopped: composer no longer ready during gap".into());
                 }
+                if !s.focused{return Err("plan stopped: composer focus lost during gap".into());}
                 thread::sleep(Duration::from_millis(500));
             }
         }

@@ -287,7 +287,7 @@ internal static class SmokeTests
             var latencyReport = latencyBuilder.Finish("Stopped", 0, continuous, false, "none");
             if (latencyReport.ResponseSamples != 3 || latencyReport.ResponseMinMs != 100 ||
                 latencyReport.ResponseMaxMs != 300 || latencyReport.ResponseMeanMs != 200 ||
-                latencyReport.SessionElapsedMs < 0 || latencyReport.Version != 3) return 78;
+                latencyReport.SessionElapsedMs < 0 || latencyReport.Version != 4) return 78;
             if (continuousReport.ResponseSamples != 0 || continuousReport.ResponseMeanMs is not null) return 79;
             var cleanupLogs = new List<string>();
             bool reportWritten = false;
@@ -349,6 +349,32 @@ internal static class SmokeTests
             var unknownStop = new SessionOutcome(null);
             unknownStop.Observe("Error: Companion: cycle stopped: composer not ready");
             if (unknownStop.ReadinessFailureKind is not null || unknownStop.Finish(1, false).State != "Error") return 95;
+            foreach (var (message, kind) in new[] {
+                ("foreground changed during template test", "foreground_changed"),
+                ("template composer focus lost", "composer_focus_lost"),
+                ("setup query foreground changed", "foreground_changed"),
+                ("plan stopped: foreground changed during gap", "foreground_changed"),
+                ("plan stopped: composer focus lost while awaiting result", "composer_focus_lost") })
+            {
+                var inFlight = new SessionOutcome(null);
+                inFlight.Observe("Error: Companion: " + message);
+                if (inFlight.ReadinessFailureKind != kind || inFlight.Finish(1, false).State != "Focus lost" ||
+                    !inFlight.Finish(1, false).Summary.Contains("in-flight")) return 96;
+            }
+            var inconsistent = new SessionOutcome(null);
+            inconsistent.Observe("Error: Companion: template composer text inconsistent");
+            if (inconsistent.ReadinessFailureKind != "composer_text_inconsistent" ||
+                inconsistent.Finish(1, false).State != "Error") return 97;
+            var evidenceBuilder = new SessionReportBuilder(DateTimeOffset.UtcNow, "Offline fixture", null);
+            foreach (var header in new[] { "#1 start | observed | none / none", "#2 event | observed | throw / hit",
+                "#3 event | observed | throw / miss", "#4 event | observed | collect / collected",
+                "#5 snapshot | observed | throw / hit", "#6 event | observed | stats / stats" })
+                evidenceBuilder.Observe(new Observation(header, "16/20", "865", 80, "18s", "6", "fixture"));
+            var evidenceOutcome = new SessionOutcome(null);
+            evidenceOutcome.Observe("Step 1/unlimited: matching Tracker event observed (hit)");
+            var evidenceReport = evidenceBuilder.Finish("Focus lost", 1, evidenceOutcome, false, "composer_focus_lost");
+            if (evidenceReport.Confirmed != 1 || evidenceReport.TrackerHits != 1 || evidenceReport.TrackerMisses != 1 ||
+                evidenceReport.TrackerCollects != 1 || evidenceBuilder.TrackerEvents != 3) return 98;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

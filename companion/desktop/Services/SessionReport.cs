@@ -13,7 +13,8 @@ internal sealed record SessionReport(
     bool CompletionFault, bool UserStopped, bool SawStats, bool SawShop,
     string? FirstInventory, string? FirstCoins, string? LastInventory,
     string? LastCoins, string? LastCooldown, string? LastBatch, string FailureKind,
-    long SessionElapsedMs, ulong ResponseSamples, ulong? ResponseMinMs, double? ResponseMeanMs, ulong? ResponseMaxMs);
+    long SessionElapsedMs, ulong ResponseSamples, ulong? ResponseMinMs, double? ResponseMeanMs, ulong? ResponseMaxMs,
+    ulong TrackerHits, ulong TrackerMisses, ulong TrackerCollects);
 
 internal sealed class SessionReportStore(string directory)
 {
@@ -39,6 +40,10 @@ internal sealed class SessionReportBuilder(DateTimeOffset started, string mode, 
 {
     private Observation? first, last;
     private bool sawStats, sawShop;
+    internal ulong TrackerHits { get; private set; }
+    internal ulong TrackerMisses { get; private set; }
+    internal ulong TrackerCollects { get; private set; }
+    internal ulong TrackerEvents => TrackerHits + TrackerMisses + TrackerCollects;
     private readonly Stopwatch elapsed = Stopwatch.StartNew();
     private ulong samples, minimum = ulong.MaxValue, maximum;
     private double mean;
@@ -60,14 +65,20 @@ internal sealed class SessionReportBuilder(DateTimeOffset started, string mode, 
         if (observation.Inventory == "—") return;
         first ??= observation;
         last = observation;
+        // ObservationReader publishes one complete, sequence-checked frame.
+        // Count observed gameplay events independently of local step completion.
+        if (observation.Header.EndsWith(" event | observed | throw / hit", StringComparison.Ordinal)) TrackerHits++;
+        if (observation.Header.EndsWith(" event | observed | throw / miss", StringComparison.Ordinal)) TrackerMisses++;
+        if (observation.Header.EndsWith(" event | observed | collect / collected", StringComparison.Ordinal)) TrackerCollects++;
         if (observation.Header.EndsWith(" | stats / stats", StringComparison.Ordinal)) sawStats = true;
         if (observation.Header.EndsWith(" | upgrade / shop", StringComparison.Ordinal)) sawShop = true;
     }
 
     internal SessionReport Finish(string state, int? exitCode, SessionOutcome outcome, bool observationFault, string failureKind)
-        => new(3, started, DateTimeOffset.UtcNow, mode, state, exitCode, expected,
+        => new(4, started, DateTimeOffset.UtcNow, mode, state, exitCode, expected,
             outcome.Confirmed, outcome.Hits, outcome.Misses, outcome.Collects,
             observationFault, outcome.Faulted, outcome.UserStopped, sawStats, sawShop,
             first?.Inventory, first?.Coins, last?.Inventory, last?.Coins, last?.Cooldown, last?.Batch, failureKind,
-            elapsed.ElapsedMilliseconds, samples, samples == 0 ? null : minimum, samples == 0 ? null : mean, samples == 0 ? null : maximum);
+            elapsed.ElapsedMilliseconds, samples, samples == 0 ? null : minimum, samples == 0 ? null : mean, samples == 0 ? null : maximum,
+            TrackerHits, TrackerMisses, TrackerCollects);
 }
