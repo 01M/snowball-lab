@@ -541,3 +541,17 @@ With other probes and the executor stopped, manually edit harmless unsent
 plain text as in the earlier dynamic comparison. Save work beforehand.
 If Phoenix crashes, preserve the trace and application logs and do not retry.
 A completed diagnostic is not evidence that the full executor is stable.
+
+### Numeric UIA error context (trace schema 2)
+
+The existing read-only diagnostics now include the exact hexadecimal HRESULT
+on failed instrumented calls, without provider-supplied messages or user text.
+The `error_class` field labels known codes, including 0x80040201
+(element_not_available); unknown codes remain intact with class other.
+The descendant comparison logs the zero-based `element_index` and
+`array_length` for GetElement and CurrentControlType and the array length
+on loop boundaries. Non-applicable fields are null. A numeric error is
+flushed before returning from the call, even if window focus has changed.
+No retries, additional provider queries or changes to the live executor.
+Repeat the same bounded diagnostic with a new output filename; a returned
+HRESULT does not by itself establish the cause of the Phoenix panic.

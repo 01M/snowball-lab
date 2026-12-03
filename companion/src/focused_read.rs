@@ -92,27 +92,59 @@ impl Apartment{
 }
 impl Drop for Apartment{fn drop(&mut self){unsafe{CoUninitialize()}}}
 
+#[derive(Clone,Copy,Default)]
+struct TraceContext{element_index:Option<i32>,array_length:Option<i32>}
+fn hresult_class(code:u32)->&'static str{
+    match code{
+        0x80040201=>"element_not_available",
+        0x80040200=>"element_not_enabled",
+        0x80040204=>"not_supported",
+        0x80010108=>"rpc_disconnected",
+        0x800706ba=>"rpc_server_unavailable",
+        _=>"other",
+    }
+}
+fn trace_details(context:TraceContext,code:Option<u32>)->String{
+    let index=context.element_index.map(|v|v.to_string()).unwrap_or_else(||"null".into());
+    let length=context.array_length.map(|v|v.to_string()).unwrap_or_else(||"null".into());
+    let hresult=code.map(|v|format!("\"0x{v:08X}\"")).unwrap_or_else(||"null".into());
+    let class=code.map(|v|format!("\"{}\"",hresult_class(v))).unwrap_or_else(||"null".into());
+    format!("\"element_index\":{index},\"array_length\":{length},\"hresult\":{hresult},\"error_class\":{class}")
+}
 struct Trace{start:Instant,sequence:u64,sample:u64}
 impl Trace{
     fn new()->Self{Self{start:Instant::now(),sequence:0,sample:0}}
     fn event(&mut self,operation:&'static str,status:&'static str,duration:Option<u128>)->Result<()>{
+        self.event_details(operation,status,duration,TraceContext::default(),None)
+    }
+    fn event_details(&mut self,operation:&'static str,status:&'static str,duration:Option<u128>,context:TraceContext,code:Option<u32>)->Result<()>{
         self.sequence+=1;
         let utc=SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
         let duration=duration.map(|d|d.to_string()).unwrap_or_else(||"null".into());
+        let details=trace_details(context,code);
         let mut out=io::stdout().lock();
-        writeln!(out,"{{\"schema\":1,\"sequence\":{},\"sample\":{},\"utc_unix_ms\":{},\"elapsed_ms\":{},\"operation\":\"{}\",\"status\":\"{}\",\"duration_ms\":{}}}",
-            self.sequence,self.sample,utc,self.start.elapsed().as_millis(),operation,status,duration)?;
+        writeln!(out,"{{\"schema\":2,\"sequence\":{},\"sample\":{},\"utc_unix_ms\":{},\"elapsed_ms\":{},\"operation\":\"{}\",\"status\":\"{}\",\"duration_ms\":{},{} }}",
+            self.sequence,self.sample,utc,self.start.elapsed().as_millis(),operation,status,duration,details)?;
         out.flush()?;
         Ok(())
     }
     fn read<T>(&mut self,guard:&WindowGuard,operation:&'static str,call:impl FnOnce()->WinResult<T>)->Result<T>{
+        self.read_details(guard,operation,TraceContext::default(),call)
+    }
+    fn read_details<T>(&mut self,guard:&WindowGuard,operation:&'static str,context:TraceContext,call:impl FnOnce()->WinResult<T>)->Result<T>{
         guard.check()?;
-        self.event(operation,"begin",None)?;
+        self.event_details(operation,"begin",None,context,None)?;
         let started=Instant::now();
         let result=call();
-        self.event(operation,if result.is_ok(){"end"}else{"error"},Some(started.elapsed().as_millis()))?;
-        guard.check()?;
+        let duration=started.elapsed().as_millis();
+        let code=result.as_ref().err().map(|e|e.code().0 as u32);
+        self.event_details(operation,if result.is_ok(){"end"}else{"error"},Some(duration),context,code)?;
+        // Record the numeric failure before checking the window again.
         // Never emit provider-supplied error strings or text.
+        if let Some(code)=code{
+            return Err(format!("UIA operation failed: {operation}; HRESULT=0x{code:08X} ({})",hresult_class(code)).into());
+        }
+        guard.check()?;
         result.map_err(|_|format!("UIA operation failed: {operation}").into())
     }
 }
@@ -144,14 +176,16 @@ fn compare_tree(automation:&IUIAutomation,g:&WindowGuard,trace:&mut Trace,compar
     if length<=0{return Err("tree enumeration returned no descendants".into());}
     if compare_elements{
         if !element_count_allowed(length){return Err("element comparison exceeds bounded diagnostic size".into());}
-        trace.event("tree.elements","begin",None)?;
+        let array_context=TraceContext{element_index:None,array_length:Some(length)};
+        trace.event_details("tree.elements","begin",None,array_context,None)?;
         let started=Instant::now();
         for index in 0..length{
-            let item=trace.read(g,"tree.Array.GetElement",||unsafe{elements.GetElement(index)})?;
-            let _kind=trace.read(g,"tree.Item.CurrentControlType",||unsafe{item.CurrentControlType()})?;
+            let context=TraceContext{element_index:Some(index),array_length:Some(length)};
+            let item=trace.read_details(g,"tree.Array.GetElement",context,||unsafe{elements.GetElement(index)})?;
+            let _kind=trace.read_details(g,"tree.Item.CurrentControlType",context,||unsafe{item.CurrentControlType()})?;
             // Release every element immediately; do not retain candidates.
         }
-        trace.event("tree.elements","end",Some(started.elapsed().as_millis()))?;
+        trace.event_details("tree.elements","end",Some(started.elapsed().as_millis()),array_context,None)?;
     }
     drop(elements);
     trace.event("tree.sample","ok",None)
@@ -267,6 +301,23 @@ mod tests{
         assert!(element_count_allowed(1));
         assert!(element_count_allowed(MAX_DIAGNOSTIC_ELEMENTS));
         assert!(!element_count_allowed(MAX_DIAGNOSTIC_ELEMENTS+1));
+    }
+    #[test]fn hresult_classes_preserve_unknown_codes(){
+        assert_eq!(hresult_class(0x80040201),"element_not_available");
+        assert_eq!(hresult_class(0x80040200),"element_not_enabled");
+        assert_eq!(hresult_class(0x80040204),"not_supported");
+        assert_eq!(hresult_class(0x80010108),"rpc_disconnected");
+        assert_eq!(hresult_class(0x800706ba),"rpc_server_unavailable");
+        assert_eq!(hresult_class(0x80004005),"other");
+    }
+    #[test]fn trace_details_are_numeric_and_context_is_explicit(){
+        let context=TraceContext{element_index:Some(361),array_length:Some(459)};
+        assert_eq!(trace_details(context,Some(0x80040201)),
+            "\"element_index\":361,\"array_length\":459,\"hresult\":\"0x80040201\",\"error_class\":\"element_not_available\"");
+        assert_eq!(trace_details(TraceContext::default(),None),
+            "\"element_index\":null,\"array_length\":null,\"hresult\":null,\"error_class\":null");
+        assert!(trace_details(context,Some(0x80004005)).contains("\"hresult\":\"0x80004005\",\"error_class\":\"other\""));
+        assert!(trace_details(context,None).contains("\"hresult\":null,\"error_class\":null"));
     }
     #[test]fn manual_draft_classification(){
         assert_eq!(draft_status("","",""),"stable_empty");
