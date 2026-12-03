@@ -123,7 +123,7 @@ The following settings describe the **released 2.1.2 implementation**, not game 
 | Hit outcomes | Independent trials using listed probability |
 | Simulation objective | Most simulated hits, then ending coins |
 
-The three-second observed throw cooldown is not the same as the two-second assumed action gap. Slow mode, network delay and actual play cadence are not modeled. The complete reference catalog above has not been embedded into 2.1.2: its in-app catalog still stores account-local validated shop quotes, and the simulator does not plan future levels. No historical observations are imported as journal entries.
+The three-second observed throw cooldown is not the same as the two-second assumed action gap. Slow mode, network delay and actual play cadence are not modeled. The complete reference catalog above has not been embedded into 2.1.2: its in-app catalog still stores account-local validated shop quotes, and the simulator does not plan future levels. No historical observations are imported as journal entries. The development 2.2.0-dev.1 catalog embeds this dated reference for display only, separately from matching shop and saved quote evidence; it does not yet change the 2.1.2 model.
 
 Small samples cannot establish whether actual hit probability equals the listed chance. Session review uses Wilson intervals to express uncertainty. Simulation output is conditional on assumptions, not a guaranteed result.
 

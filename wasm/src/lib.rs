@@ -1,8 +1,9 @@
-//! Snowball Bot observation; local archive 2.1.2.
+//! Snowball Bot observation; local archive 2.2.0-dev.1.
 mod core;
 mod archive;
 mod board;
 mod economy;
+mod catalog;
 mod history;
 mod journal;
 mod storage_codec;
@@ -277,7 +278,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.1.2: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.1: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -363,7 +364,7 @@ fn persist(me:u64,message:u64,time:u64){
         match storage::set(&key,&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
             Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.1.2: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.1: storage error: {e:?}"));}
         }
     });
 }
@@ -544,7 +545,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.1.2: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.2.0-dev.1: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -678,7 +679,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.1.2: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.1: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -928,35 +929,51 @@ fn board_view(root:&Node)->Result<(),String>{
     board_methodology(root,false)?;
     if BOARD_DETAILS.get(){text(root,status,TextStyle::Muted,None)?;}Ok(())
 }
-fn catalog_view(root:&Node)->Result<(),String>{
+fn catalog_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let quotes=HISTORY.with_borrow(|h|h.as_ref().map(|h|h.quotes.clone()).unwrap_or_default());
-    text(root,"Observed upgrade catalog",TextStyle::Heading,Some(ICE))?;
-    if quotes.is_empty(){
-        let status=HISTORY_STATUS.with_borrow(|s|*s);
-        text(root,status,TextStyle::Muted,None)?;
-        text(root,if ui_state::storage_count_known(status){"No saved quotes yet. Run /stats and /upgrade for yourself."}else{"Saved catalog unavailable."},TextStyle::Muted,None)?;
-        return Ok(());
+    let q=SHOP.with_borrow(Clone::clone);
+    let matching=q.as_ref().zip(t.state.as_ref().filter(|_|t.stale.is_none()));
+    let rows=catalog::rows(&quotes,matching);
+    text(root,"Upgrade catalog",TextStyle::Heading,Some(ICE))?;
+    text(root,&lf!("Reference snapshot: {} · 30 levels","Справочник от {} · 30 уровней",catalog::REFERENCE_DATE),TextStyle::Muted,None)?;
+    let reference_count=rows.iter().filter(|r|r.source==catalog::Source::Reference).count();
+    let differences=rows.iter().filter(|r|r.differs).count();
+    text(root,&lf!("{} reference · {} observed","{} справочных · {} наблюдаемых",reference_count,rows.len()-reference_count),TextStyle::Label,None)?;
+    if differences>0{
+        text(root,&lf!("{} observed rows differ from reference.","{} наблюдаемых строк отличаются от справочника.",differences),TextStyle::Body,Some(GOLD))?;
+    }
+    let status=HISTORY_STATUS.with_borrow(|s|*s);
+    if !ui_state::storage_count_known(status){
+        text(root,"Saved catalog unavailable.",TextStyle::Muted,None)?;
     }
     let table=grid_node(5)?;
-    for label in ["UPGRADE","LEVEL","EFFECT","PRICE (COINS)","RECEIVED UTC"]{cell(&table,label,TextStyle::Label,None)?;}
-    for (index,name) in NAMES.iter().enumerate(){
-        let mut rows=quotes.iter().filter(|q|q.index==index).peekable();
-        if rows.peek().is_none(){
-            for value in [tr(name),"—","—","—","—"]{cell(&table,value,TextStyle::Body,None)?;}
-            continue;
-        }
-        for (n,q) in rows.enumerate(){
-            cell(&table,if n==0{tr(name)}else{""},TextStyle::Body,Some(ICE))?;
-            cell(&table,&q.level.to_string(),TextStyle::Body,None)?;
-            cell(&table,&effect_change(index,q.from,q.to),TextStyle::Body,None)?;
-            cell(&table,&q.cost.to_string(),TextStyle::Body,Some(GOLD))?;
-            let stamp=utc(q.time);
-            cell(&table,stamp.strip_suffix(" UTC").unwrap_or(&stamp),TextStyle::Body,None)?;
-        }
+    for label in ["UPGRADE","LEVEL","EFFECT","PRICE (COINS)","SOURCE"]{cell(&table,label,TextStyle::Label,None)?;}
+    let mut previous=None;
+    for r in rows{
+        let v=r.value;
+        cell(&table,if previous==Some(v.index){""}else{tr(NAMES[v.index])},TextStyle::Body,Some(ICE))?;
+        previous=Some(v.index);
+        cell(&table,&v.level.to_string(),TextStyle::Body,None)?;
+        cell(&table,&effect_change(v.index,v.from,v.to),TextStyle::Body,None)?;
+        cell(&table,&v.cost.to_string(),TextStyle::Body,Some(GOLD))?;
+        let source=match r.source{
+            catalog::Source::Reference=>tr("Reference").to_owned(),
+            catalog::Source::MatchingShop=>tr("Matching shop").to_owned(),
+            catalog::Source::Saved{time}=>{
+                let stamp=utc(time);
+                lf!("Saved · {stamp}","Сохранено · {stamp}")
+            }
+        };
+        let source=if r.differs{lf!("{source} · differs","{source} · отличие")}else{source};
+        cell(&table,&source,TextStyle::Muted,if r.differs{Some(GOLD)}else{None})?;
     }
     root.insert(&table,None);
-    text(root,"Last observed prices · receipt time, not purchase time.",TextStyle::Muted,None)?;
-    if ECONOMY_DETAILS.get(){text(root,"Latest validated quote per level · local receipt time, not purchase time. Historical prices may change; unobserved levels are not estimated.",TextStyle::Muted,None)?;}Ok(())
+    text(root,"Matching shop first, then saved quotes, then reference. Prices may change.",TextStyle::Muted,None)?;
+    if ECONOMY_DETAILS.get(){
+        text(root,"Saved times are receipts, not purchases. Reference rows are not live offers or journal entries.",TextStyle::Muted,None)?;
+        text(root,"The existing comparison and simulation still use validated next-level offers only.",TextStyle::Muted,None)?;
+    }
+    Ok(())
 }
 fn economy_delta_cell(parent:&Node,value:i64,best:Option<i64>)->Result<(),String>{
     let mut label=decimal_ui(ui_state::delta_label(value));
@@ -967,7 +984,7 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let section=ECONOMY_SECTION.with_borrow(|s|*s);
 
     if section==EconomySection::Catalog{
-        return catalog_view(root);
+        return catalog_view(root,t);
     }
     if section==EconomySection::Timing{
     text(root,"Timing · Observations and assumptions",TextStyle::Heading,Some(ICE))?;
@@ -1293,7 +1310,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.1.2",&sunbird_version(),statuses);
+    let data=report.render("2.2.0-dev.1",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1739,7 +1756,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.1.2", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.2.0-dev.1", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1943,15 +1960,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.1.2",
-    version: "2.1.2",
+    description: "Snowball Lab observer and offline economy; 2.2.0-dev.1",
+    version: "2.2.0-dev.1",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.1.2".to_owned(),
+            label: "Snowball Lab 2.2.0-dev.1".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1967,7 +1984,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.1.2: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
+        write(Level::Info, "Snowball Lab 2.2.0-dev.1: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -2113,7 +2130,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.1.2: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.1: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }
