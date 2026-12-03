@@ -466,3 +466,22 @@ A UIA provider can block beyond the nominal run duration or crash internally;
 a successful native read does not prove that the provider is safe. This
 reader is not wired into the live executor. Tests cover strict options,
 identity checks and empty text consistency; live provider tests remain manual.
+
+### Native focused menu diagnostic
+
+```powershell
+.\companion\target\release\snowball-companion.exe --read-menu --menu-label "EXACT ACCESSIBLE MENU LABEL" --seconds 30 |
+    Tee-Object -FilePath .\native-menu-trace.jsonl
+```
+
+This separate read-only diagnostic shares the native window guard and trace
+writer. It inspects only the focused list item, its SelectionItem pattern
+and the exact named SelectionContainer. It rechecks element and container
+identity, selection and focus. It never enumerates descendants, reads item
+names, activates windows, selects items or submits input. It reports a
+stable selected/not_selected observation or stops on a failed guard. This
+is not an inventory of menu entries and does not establish channel identity.
+If Phoenix keeps accessibility focus in the composer rather than the list,
+the diagnostic stops; it does not fall back to a tree search. Run only after
+the control and focused composer diagnostics; retain crash logs if a
+provider call fails. The live executor remains unchanged.

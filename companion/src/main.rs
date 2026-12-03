@@ -31,6 +31,13 @@ fn main() {
             }
             return;
         }
+        if std::env::args().nth(1).as_deref()==Some("--read-menu") {
+            if let Err(error)=focused_read::run_menu(std::env::args().skip(2)){
+                eprintln!("Native menu diagnostic: {error}");
+                std::process::exit(1);
+            }
+            return;
+        }
         if let Err(error) = uia::run() {
             eprintln!("Companion: {error}");
             std::process::exit(1);

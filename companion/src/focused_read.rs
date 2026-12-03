@@ -9,6 +9,9 @@ use windows::{
     },
 };
 type Result<T> = std::result::Result<T,Box<dyn std::error::Error>>;
+#[path = "menu_read.rs"]
+mod menu_read;
+pub fn run_menu(args:impl IntoIterator<Item=String>)->Result<()>{menu_read::run(args)}
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Level { Identity,Value,Text }
@@ -150,6 +153,11 @@ impl ComposerReader<'_>{
 pub fn run(args:impl IntoIterator<Item=String>)->Result<()>{
     let options=parse(args)?;
     eprintln!("READ ONLY native STA diagnostic. Stop other Companion sessions and probes. Focus the configured empty composer in Discord in 5 seconds.");
+    run_diagnostic(options.seconds,|automation,guard,trace|{
+        ComposerReader{automation,guard,label:&options.label}.sample(trace,options.level)
+    })
+}
+fn run_diagnostic(seconds:u64,mut sample:impl FnMut(&IUIAutomation,&WindowGuard,&mut Trace)->Result<()>)->Result<()>{
     thread::sleep(Duration::from_secs(5));
     let guard=WindowGuard::bind()?;
     let mut trace=Trace::new();
@@ -157,11 +165,10 @@ pub fn run(args:impl IntoIterator<Item=String>)->Result<()>{
     let result=(||->Result<()>{
         let _apartment=Apartment::new()?;
         let automation:IUIAutomation=trace.read(&guard,"CoCreateInstance",||unsafe{CoCreateInstance(&CUIAutomation,None,CLSCTX_INPROC_SERVER)})?;
-        let reader=ComposerReader{automation:&automation,guard:&guard,label:&options.label};
-        let deadline=Instant::now()+Duration::from_secs(options.seconds);
+        let deadline=Instant::now()+Duration::from_secs(seconds);
         while Instant::now()<deadline{
             trace.sample+=1;
-            reader.sample(&mut trace,options.level)?;
+            sample(&automation,&guard,&mut trace)?;
             thread::sleep(Duration::from_secs(1).min(deadline.saturating_duration_since(Instant::now())));
         }
         Ok(())
