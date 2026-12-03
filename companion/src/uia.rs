@@ -570,19 +570,16 @@ fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
         let Some(item)=control_read("paste.composer_guard",guarded_composer(automation,hwnd,label))? else{
             println!("Paste refused: composer or foreground guard.");return Ok(false);
         };
-        let root=control_read("paste.ElementFromHandle",automation.ElementFromHandle(hwnd))?;
-        let s=match control_read("paste.snapshot",snapshot(automation,&root,true))?{
-            ReadObservation::Observed(s)=>s,
-            ReadObservation::Unavailable(reason)=>{
-                println!("Paste refused: {}.",reason.reason());return Ok(false);
-            }
-        };
-        if s.composer_name!=label||!s.focused||s.read_only||!s.value.is_empty()
-            ||s.document.as_ref()!=Some(&s.value)||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
-            println!("Paste refused: label match {}; focused {}; read-only {}; empty {}; consistent {}; slash items {}; argument lists {}.",
-                s.composer_name==label,s.focused,s.read_only,s.value.is_empty(),s.document.as_ref()==Some(&s.value),
-                s.suggestions.len(),s.argument_lists.len());
-            return Ok(false);
+        // The guarded lookup already proved a unique visible composer.
+        // An empty draft does not enumerate slash/argument items in snapshot().
+        // Read the same element's patterns directly and retain the final guard.
+        let value=control_read("paste.ValuePattern",item.GetCurrentPattern(UIA_ValuePatternId).and_then(|p|p.cast::<IUIAutomationValuePattern>()))?;
+        let document=control_read("paste.TextPattern",item.GetCurrentPattern(UIA_TextPatternId).and_then(|p|p.cast::<IUIAutomationTextPattern>()))?;
+        if control_read("paste.CurrentIsReadOnly",value.CurrentIsReadOnly())?.as_bool()
+            ||!control_read("paste.CurrentHasKeyboardFocus",item.CurrentHasKeyboardFocus())?.as_bool()
+            ||!control_read("paste.CurrentValue",value.CurrentValue())?.to_string().is_empty()
+            ||!control_read("paste.DocumentRange.GetText",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string().is_empty(){
+            println!("Paste refused: composer not focused, writable and empty.");return Ok(false);
         }
         let seq=crate::clipboard::sequence();
         if seq==0||!crate::clipboard::verify(template)||crate::clipboard::sequence()!=seq{
@@ -594,8 +591,6 @@ fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
                 println!("Paste refused: keyboard key held (VK=0x{:02X}).",key.0);return Ok(false);
             }
         }
-        let value=control_read("paste.ValuePattern",item.GetCurrentPattern(UIA_ValuePatternId).and_then(|p|p.cast::<IUIAutomationValuePattern>()))?;
-        let document=control_read("paste.TextPattern",item.GetCurrentPattern(UIA_TextPatternId).and_then(|p|p.cast::<IUIAutomationTextPattern>()))?;
         if GetForegroundWindow()!=hwnd{println!("Paste refused: foreground changed.");return Ok(false);}
         if !control_read("paste.final.focus",item.CurrentHasKeyboardFocus())?.as_bool(){
             println!("Paste refused: composer focus changed.");return Ok(false);
@@ -605,6 +600,13 @@ fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
         }
         if !control_read("paste.final.document",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string().is_empty(){
             println!("Paste refused: document no longer empty.");return Ok(false);
+        }
+        if control_read("paste.final.name",item.CurrentName())?.to_string()!=label
+            ||!control_read("paste.final.enabled",item.CurrentIsEnabled())?.as_bool()
+            ||control_read("paste.final.read_only",value.CurrentIsReadOnly())?.as_bool()
+            ||!control_read("paste.final.focus",item.CurrentHasKeyboardFocus())?.as_bool()
+            ||GetForegroundWindow()!=hwnd{
+            println!("Paste refused: composer identity or readiness changed.");return Ok(false);
         }
         if crate::clipboard::sequence()!=seq{println!("Paste refused: clipboard sequence changed.");return Ok(false);}
         let events=[(VK_CONTROL,KEYBD_EVENT_FLAGS(0)),(VK_V,KEYBD_EVENT_FLAGS(0)),(VK_V,KEYEVENTF_KEYUP),(VK_CONTROL,KEYEVENTF_KEYUP)]
