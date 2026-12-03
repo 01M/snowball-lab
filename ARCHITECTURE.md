@@ -19,7 +19,7 @@ Incoming gateway events
 
 ## 2.1.2 candidate: two game channels
 
-The stable 2.1.1 release still observes the original channel only. The 2.1.2 candidate uses one exact allowlist in core.rs for both channel-scoped create/update registrations and the guest routing gate. Same-tag registrations are independent in the pinned Sunbird host: each has its own subscription ID and exact channel filter. All four handles are retained only after successful initialization. Incoming responses still pass the existing bot, caller, completeness, ordering and dedup checks; no active-chat state is consulted. Personal history and storage keys are unchanged. The user confirmed shared personal stats; common public leaderboard scope is assumed pending live comparison, so release is not yet validated. Late events remain subject to conservative stale recovery.
+The stable 2.1.1 release still observes the original channel only. The 2.1.2 candidate uses one exact allowlist in core.rs for both channel-scoped create/update registrations and the guest routing gate. Same-tag registrations are independent in the pinned Sunbird host: each has its own subscription ID and exact channel filter. All four handles are retained only after successful initialization. Incoming responses still pass the existing bot, caller, completeness, ordering and dedup checks; no active-chat state is consulted. Personal history and storage keys are unchanged. The user confirmed shared personal stats; the user subsequently explicitly confirmed equal public leaderboards and working candidate behavior in Phoenix. The release draft and publication remain pending. Late events remain subject to conservative stale recovery.
 
 ## Current Rust modules
 

@@ -4,7 +4,7 @@ The recommended installation is the ready-made [stable WASM release](https://git
 
 ## Source status
 
-**main: 2.1.2 release candidate** — automatic observation of both snowball channels with shared history. Push CI passed 176/176 and WASM packaging; user reports the candidate works in Phoenix. Explicit leaderboard scope confirmation and draft publication pending. Stable v2.1.1 remains published; its push and tag CI passed 173/173 with matching WASM digests and automatic distribution.
+**main: 2.1.2 release candidate** — automatic observation of both snowball channels with shared history. Push CI passed 176/176 and WASM packaging; user reports the candidate works in Phoenix. User confirms equal public leaderboards; draft publication pending. Stable v2.1.1 remains published; its push and tag CI passed 173/173 with matching WASM digests and automatic distribution.
 
 The 2.1 update adds expanded local history, cumulative journal analytics, three leaderboard categories, retained history filters, JSON/CSV export, offline upgrade comparison/simulation, English/Russian UI, optional Composer quick actions and shortcut, and redacted diagnostics. See [2.1.0 release notes](https://github.com/01M/snowball-lab/releases/tag/v2.1.0), [2.1.1 release notes](https://github.com/01M/snowball-lab/releases/tag/v2.1.1), [2.1.2 candidate notes](RELEASE_NOTES.md) and [architecture](../ARCHITECTURE.md). Detailed development history is preserved in [CHANGELOG.md](../CHANGELOG.md).
 
