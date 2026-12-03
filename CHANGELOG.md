@@ -3,7 +3,7 @@
 ## 2.1.2 — Two Channels, One Game (release candidate)
 
 - Observe both supported snowball channels automatically via four channel-scoped subscriptions (create/update for each), one exact guest allowlist and the existing shared tracker, shop, journal, archive and leaderboard state. No channel selector, active-chat dependence, new grants, requests, or storage schema change.
-- User confirms matching personal stats across channels. Public leaderboard scope is assumed shared pending a targeted host check. Preserve existing global ordering, duplicate and stale recovery protections. Three synthetic regression tests added; CI and host delivery checks pending. Stable v2.1.1 remains published.
+- User confirms matching personal stats across channels. Public leaderboard scope is assumed shared pending a targeted host check. Preserve existing global ordering, duplicate and stale recovery protections. Three synthetic regression tests added; push CI passed 176/176 and WASM packaging. User reports the candidate works in Phoenix; explicit public leaderboard comparison not separately documented. Draft build and publication pending. Stable v2.1.1 remains published.
 
 ## 2.1.1 — Reliability Update
 
