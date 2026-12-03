@@ -780,6 +780,7 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
 fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
     bridge:&PlanBridge,baseline:crate::bridge_protocol::Frame,template:&crate::template::Template,
     own:&str,target:&str,deadline:Option<Instant>,automatic:bool,recoverable:bool,identity:(u32,u32))->std::result::Result<(Option<crate::bridge_protocol::Frame>,Option<Instant>),Box<dyn std::error::Error>>{
+    let preparation_started=Instant::now();
     if bridge.poll()?.is_some(){return Err("Tracker changed before paste".into());}
     let clipboard_sequence=crate::clipboard::sequence();
     if !paste_template(automation,hwnd,label,template)?{return Err("template paste refused; no submission".into());}
@@ -938,11 +939,14 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
                 ||!crate::clipboard::verify(template)||crate::clipboard::sequence()!=clipboard_sequence{
                 return Err("clipboard changed before template submission; no Enter".into());
             }
-            submitted_at=Some(Instant::now());
+            let submit_start=Instant::now();
+            submitted_at=Some(submit_start);
             if !control_probe(automation,hwnd,label,Probe::Submit(Command::Throw),&s.value)?{
                 return Err("template submission refused or incomplete; no retry".into());
             }
-            input_accepted_at=Some(Instant::now());
+            let accepted=Instant::now();
+            input_accepted_at=Some(accepted);
+            report_preparation_timing(preparation_started,submit_start,accepted);
             println!("Template Enter requested once; awaiting matching Tracker result.");
         }
         thread::sleep(Duration::from_millis(250));
@@ -1352,6 +1356,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             else{needs_recovery=true;}
             input_accepted_at=accepted_at;
         }else{
+        let preparation_started=Instant::now();
         let mut p=Preparation::with_send_once(command,true);
         let mut phase_start=Instant::now();
         let mut submit_started=None;
@@ -1487,7 +1492,13 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
                     if action==Action::Submit{submit_started=Some(Instant::now());}
                     let accepted=control_probe(&automation,hwnd,label,probe,&s.value)?;
-                    if action==Action::Submit&&accepted{input_accepted_at=Some(Instant::now());}
+                    if action==Action::Submit&&accepted{
+                        let accepted_at=Instant::now();
+                        input_accepted_at=Some(accepted_at);
+                        if let Some(submit_start)=submit_started{
+                            report_preparation_timing(preparation_started,submit_start,accepted_at);
+                        }
+                    }
                     outcome=p.action_result(action,accepted);
                 }
                 if old!=p.phase{phase_start=Instant::now();println!("phase: {:?} -> {:?}",old,p.phase);}
@@ -1565,6 +1576,13 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         if cycle_steps.is_some(){"Cycle"}else{"Plan"});
     Ok(())
 }
+// Timing only: no extra provider reads, waits or control requests.
+fn report_preparation_timing(started:Instant,submit_start:Instant,accepted:Instant){
+    println!("Preparation timing: before submit guard {} ms; submit guard + local input {} ms.",
+        submit_start.saturating_duration_since(started).as_millis(),
+        accepted.saturating_duration_since(submit_start).as_millis());
+}
+
 // Standalone read-only diagnostic: never reaches the preparation or submission code.
 #[derive(Debug,PartialEq,Eq)]
 struct BackgroundOptions{label:String,seconds:u64}
@@ -1611,7 +1629,13 @@ impl WindowState{
     fn label(self)->&'static str{match self{Self::Foreground=>"foreground",Self::Background=>"background",Self::Minimized=>"minimized"}}
 }
 #[derive(Default)]
-struct ReadCounts{samples:u64,available:u64,agreed:u64,focused:u64,empty:u64,errors:u64}
+struct ReadCounts{samples:u64,available:u64,agreed:u64,focused:u64,empty:u64,errors:u64,read_times:Vec<Duration>}
+// Nearest rank on a sorted, nonempty sample. The caller sorts once at the end.
+fn percentile_ms(sorted:&[Duration],percent:usize)->Option<u128>{
+    if sorted.is_empty()||!(1..=100).contains(&percent){return None;}
+    let rank=(sorted.len()*percent).div_ceil(100);
+    Some(sorted[rank-1].as_millis())
+}
 fn inspect_background(options:BackgroundOptions)->std::result::Result<(),Box<dyn std::error::Error>>{
     let _apartment=Apartment::new()?;
     let automation:IUIAutomation=unsafe{CoCreateInstance(&CUIAutomation,None,CLSCTX_INPROC_SERVER)?};
@@ -1640,12 +1664,14 @@ fn inspect_background(options:BackgroundOptions)->std::result::Result<(),Box<dyn
         let started=Instant::now();
         let state=WindowState::read(hwnd);
         let observation=unsafe{automation.ElementFromHandle(hwnd)}.and_then(|root|snapshot(&automation,&root,false));
+        let read_elapsed=started.elapsed();
         if window_identity(hwnd)!=Some(identity){reason="window closed or changed identity";break;}
         if WindowState::read(hwnd)!=state{
             changed+=1;
         }else{
             let c=&mut counts[state as usize];
             c.samples+=1;
+            c.read_times.push(read_elapsed);
             let (available,agreed,focused,empty,error)=match observation{
                 Ok(ReadObservation::Observed(s))=>{
                     if s.composer_name!=options.label{reason="configured composer changed";break;}
@@ -1669,8 +1695,12 @@ fn inspect_background(options:BackgroundOptions)->std::result::Result<(),Box<dyn
         thread::sleep(Duration::from_millis(500).saturating_sub(started.elapsed()));
     }
     for state in [WindowState::Foreground,WindowState::Background,WindowState::Minimized]{
-        let c=&counts[state as usize];
+        let c=&mut counts[state as usize];
         println!("Summary {}: samples={} available={} agreed={} focused={} empty={} errors={}",state.label(),c.samples,c.available,c.agreed,c.focused,c.empty,c.errors);
+        c.read_times.sort_unstable();
+        if let (Some(p50),Some(p95),Some(max))=(percentile_ms(&c.read_times,50),percentile_ms(&c.read_times,95),percentile_ms(&c.read_times,100)){
+            println!("UIA latency {}: p50={p50}ms p95={p95}ms max={max}ms (all stable-state reads, including errors).",state.label());
+        }
     }
     println!("Transition samples discarded: {changed}. Finished: {reason}. No commands or input sent.");
     Ok(())
@@ -1680,6 +1710,15 @@ mod background_tests{
     use super::*;
     fn parse(args:&[&str])->std::result::Result<BackgroundOptions,&'static str>{
         background_options(args.iter().map(|s|s.to_string()))
+    }
+    #[test]fn read_latency_uses_nearest_rank(){
+        let samples:Vec<_>=(1..=20).map(Duration::from_millis).collect();
+        assert_eq!(percentile_ms(&samples,50),Some(10));
+        assert_eq!(percentile_ms(&samples,95),Some(19));
+        assert_eq!(percentile_ms(&samples,100),Some(20));
+        assert_eq!(percentile_ms(&samples[..1],95),Some(1));
+        assert_eq!(percentile_ms(&[],95),None);
+        assert_eq!(percentile_ms(&samples,0),None);
     }
     #[test]fn background_inspection_is_standalone(){
         assert_eq!(parse(&["--test-composer","fixture"]).unwrap(),BackgroundOptions{label:"fixture".into(),seconds:30});
