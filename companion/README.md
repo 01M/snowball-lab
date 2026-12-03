@@ -813,3 +813,14 @@ Standalone diagnostics retain their refusal policy. No new retry,
 input, or provider call is added. Regressions cover all refusal reasons.
 A snapshot is still a non-atomic observation, and hidden provider
 state is not proven absent.
+
+### UIA stability audit — 4.7: combined offline contracts
+
+The test-only stability_tests module exercises the actual read observation,
+resume gate, pause health, idle gate, queue and result-verification
+components together with synthetic fixtures. It covers interrupted
+consecutive readiness, retained observations, long elapsed clocks,
+sequence gaps, sticky acknowledgement faults and distinction between
+stats-only resynchronization and a verified action. No production
+worker or input path is added. These are component-contract tests,
+not execution of the actual Windows UIA loop, Phoenix or Sunbird.

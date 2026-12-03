@@ -14,6 +14,9 @@ mod uia;
 #[cfg(windows)]
 mod focused_read;
 
+#[cfg(test)]
+mod stability_tests;
+
 fn main() {
     if std::env::args().nth(1).as_deref()==Some("--bridge") {
         if let Err(error)=bridge::run() {
