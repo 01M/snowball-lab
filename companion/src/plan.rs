@@ -280,11 +280,9 @@ mod tests{
         for capacity in [5u32,20,35]{for batch in 1..=6{
             let balls=capacity.saturating_sub(batch);
             let mut before=frame(2,balls,100,WireCommand::Stats,ResultCode::Stats);
-            before.snapshot.inventory=Some((balls,capacity,100));
-            before.snapshot=before.snapshot.with_timing(10,batch);
+            before.snapshot=Snapshot::new(false,Some((balls,capacity,100)),before.snapshot.counters).with_timing(10,batch);
             let mut after=frame(3,capacity,100,WireCommand::Collect,ResultCode::Collected);
-            after.snapshot.inventory=Some((capacity,capacity,100));
-            after.snapshot=after.snapshot.with_timing(10,batch);
+            after.snapshot=Snapshot::new(false,Some((capacity,capacity,100)),after.snapshot.counters).with_timing(10,batch);
             assert!(verify_cycle_result(before,after,Command::Collect,true).is_ok());
             let mut short=after;short.snapshot.inventory=Some((capacity-1,capacity,100));
             assert!(verify_cycle_result(before,short,Command::Collect,true).is_err());
