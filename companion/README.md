@@ -444,3 +444,25 @@ The test records counts, not content, and terminates only its own child.
 The interactive fixture requires a Windows desktop. CI parses the script
 and executes the offline classifier test; it does not exercise the live
 WPF tree or Phoenix. A pass cannot establish compatibility with AccessKit.
+
+### Native focused read diagnostic
+
+The Rust executable provides an isolated STA reader using the same Windows
+UIA bindings as the worker, but no FindAll, tree walker, retained cross-sample
+element, bridge, clipboard or input operations. It binds the original
+foreground window and validates process, AutomationId, label, type, focus,
+visibility and enabled state. Identity is the default level; Value and Text
+add empty-draft checks. All calls are bracketed by window checks and flushed
+JSONL begin/end/error records on stdout (status messages go to stderr).
+
+```powershell
+.\companion\target\release\snowball-companion.exe --read-focused --test-composer "EXACT TEST COMPOSER LABEL" --level identity --seconds 60 |
+    Tee-Object -FilePath .\native-focused-trace.jsonl
+```
+
+Stop the active Companion first. Run the existing WindowOnly control before
+this diagnostic. Do not use any command execution mode for this comparison.
+A UIA provider can block beyond the nominal run duration or crash internally;
+a successful native read does not prove that the provider is safe. This
+reader is not wired into the live executor. Tests cover strict options,
+identity checks and empty text consistency; live provider tests remain manual.

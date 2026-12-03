@@ -11,6 +11,8 @@ mod bridge_protocol;
 
 #[cfg(windows)]
 mod uia;
+#[cfg(windows)]
+mod focused_read;
 
 fn main() {
     if std::env::args().nth(1).as_deref()==Some("--bridge") {
@@ -22,6 +24,13 @@ fn main() {
     }
     #[cfg(windows)]
     {
+        if std::env::args().nth(1).as_deref()==Some("--read-focused") {
+            if let Err(error)=focused_read::run(std::env::args().skip(2)){
+                eprintln!("Native read diagnostic: {error}");
+                std::process::exit(1);
+            }
+            return;
+        }
         if let Err(error) = uia::run() {
             eprintln!("Companion: {error}");
             std::process::exit(1);

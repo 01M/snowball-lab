@@ -1,0 +1,201 @@
+//! Standalone native read diagnostic. No input, bridge or tree enumeration.
+use std::{io::{self,Write}, thread, time::{Duration,Instant,SystemTime,UNIX_EPOCH}};
+use windows::{
+    core::{Interface,Result as WinResult},
+    Win32::{
+        Foundation::HWND,
+        System::Com::{CoCreateInstance,CoInitializeEx,CoUninitialize,CLSCTX_INPROC_SERVER,COINIT_APARTMENTTHREADED},
+        UI::{Accessibility::*,WindowsAndMessaging::{GetForegroundWindow,GetWindowThreadProcessId,GetWindowTextW,IsIconic,IsWindow}},
+    },
+};
+type Result<T> = std::result::Result<T,Box<dyn std::error::Error>>;
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum Level { Identity,Value,Text }
+#[derive(Debug,PartialEq,Eq)]
+struct Options { label:String, seconds:u64, level:Level }
+fn parse(args:impl IntoIterator<Item=String>)->Result<Options>{
+    let mut args=args.into_iter();
+    let(mut label,mut seconds,mut level)=(None,None,None);
+    while let Some(arg)=args.next(){
+        match arg.as_str(){
+            "--test-composer" if label.is_none()=>{
+                let s=args.next().ok_or("missing composer label")?;
+                if s.trim().is_empty()||s.len()>1024||s.starts_with("--"){return Err("invalid composer label".into());}
+                label=Some(s);
+            }
+            "--seconds" if seconds.is_none()=>{
+                let n=args.next().ok_or("missing seconds")?.parse::<u64>()?;
+                if !(10..=120).contains(&n){return Err("seconds must be 10..120".into());}
+                seconds=Some(n);
+            }
+            "--level" if level.is_none()=>{
+                level=Some(match args.next().as_deref(){
+                    Some("identity")=>Level::Identity,Some("value")=>Level::Value,
+                    Some("text")=>Level::Text,_=>return Err("level must be identity, value or text".into()),
+                });
+            }
+            _=>return Err("unknown or repeated diagnostic option".into()),
+        }
+    }
+    Ok(Options{label:label.ok_or("exact --test-composer required")?,seconds:seconds.unwrap_or(60),level:level.unwrap_or(Level::Identity)})
+}
+fn identity(hwnd:HWND)->Option<(u32,u32)>{
+    unsafe{
+        if !IsWindow(hwnd).as_bool(){return None;}
+        let mut pid=0;
+        let tid=GetWindowThreadProcessId(hwnd,Some(&mut pid));
+        (tid!=0&&pid!=0).then_some((tid,pid))
+    }
+}
+struct WindowGuard{hwnd:HWND,identity:(u32,u32)}
+impl WindowGuard{
+    fn bind()->Result<Self>{
+        let hwnd=unsafe{GetForegroundWindow()};
+        let id=identity(hwnd).ok_or("foreground window unavailable")?;
+        let mut title=[0u16;512];
+        let len=unsafe{GetWindowTextW(hwnd,&mut title)};
+        if len<=0||!String::from_utf16_lossy(&title[..len as usize]).ends_with("Discord"){
+            return Err("select the expected Discord window".into());
+        }
+        let guard=Self{hwnd,identity:id};
+        guard.check()?;
+        Ok(guard)
+    }
+    fn check(&self)->Result<()>{
+        if identity(self.hwnd)!=Some(self.identity)||
+            unsafe{GetForegroundWindow()!=self.hwnd||IsIconic(self.hwnd).as_bool()}{
+            return Err("bound foreground window changed; stop sampling".into());
+        }
+        Ok(())
+    }
+}
+struct Apartment;
+impl Apartment{
+    fn new()->WinResult<Self>{
+        unsafe{CoInitializeEx(None,COINIT_APARTMENTTHREADED).ok()?;}
+        Ok(Self)
+    }
+}
+impl Drop for Apartment{fn drop(&mut self){unsafe{CoUninitialize()}}}
+
+struct Trace{start:Instant,sequence:u64,sample:u64}
+impl Trace{
+    fn new()->Self{Self{start:Instant::now(),sequence:0,sample:0}}
+    fn event(&mut self,operation:&'static str,status:&'static str,duration:Option<u128>)->Result<()>{
+        self.sequence+=1;
+        let utc=SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+        let duration=duration.map(|d|d.to_string()).unwrap_or_else(||"null".into());
+        let mut out=io::stdout().lock();
+        writeln!(out,"{{\"schema\":1,\"sequence\":{},\"sample\":{},\"utc_unix_ms\":{},\"elapsed_ms\":{},\"operation\":\"{}\",\"status\":\"{}\",\"duration_ms\":{}}}",
+            self.sequence,self.sample,utc,self.start.elapsed().as_millis(),operation,status,duration)?;
+        out.flush()?;
+        Ok(())
+    }
+    fn read<T>(&mut self,guard:&WindowGuard,operation:&'static str,call:impl FnOnce()->WinResult<T>)->Result<T>{
+        guard.check()?;
+        self.event(operation,"begin",None)?;
+        let started=Instant::now();
+        let result=call();
+        self.event(operation,if result.is_ok(){"end"}else{"error"},Some(started.elapsed().as_millis()))?;
+        guard.check()?;
+        // Never emit provider-supplied error strings or text.
+        result.map_err(|_|format!("UIA operation failed: {operation}").into())
+    }
+}
+fn valid_identity(expected:&str,expected_pid:u32,pid:i32,id:&str,label:&str,edit:bool,focused:bool,visible:bool,enabled:bool)->bool{
+    u32::try_from(pid).ok()==Some(expected_pid)&&id=="chat-composer"&&label==expected&&edit&&focused&&visible&&enabled
+}
+fn empty_consistent(value:&str,document:Option<&str>,recheck:Option<&str>)->bool{
+    value.is_empty()&&document.is_none_or(|v|v==value)&&recheck.is_none_or(|v|v==value)
+}
+struct ComposerReader<'a>{automation:&'a IUIAutomation,guard:&'a WindowGuard,label:&'a str}
+impl ComposerReader<'_>{
+    fn sample(&self,trace:&mut Trace,level:Level)->Result<()>{
+        let g=self.guard;
+        let element=trace.read(g,"GetFocusedElement",||unsafe{self.automation.GetFocusedElement()})?;
+        let pid=trace.read(g,"CurrentProcessId",||unsafe{element.CurrentProcessId()})?;
+        if u32::try_from(pid).ok()!=Some(g.identity.1){return Err("focused element belongs to another process".into());}
+        let id=trace.read(g,"CurrentAutomationId",||unsafe{element.CurrentAutomationId()})?.to_string();
+        if id!="chat-composer"{return Err("focused element is not the composer".into());}
+        let label=trace.read(g,"CurrentName",||unsafe{element.CurrentName()})?.to_string();
+        let edit=trace.read(g,"CurrentControlType",||unsafe{element.CurrentControlType()})?==UIA_EditControlTypeId;
+        let focused=trace.read(g,"CurrentHasKeyboardFocus",||unsafe{element.CurrentHasKeyboardFocus()})?.as_bool();
+        let visible=!trace.read(g,"CurrentIsOffscreen",||unsafe{element.CurrentIsOffscreen()})?.as_bool();
+        let enabled=trace.read(g,"CurrentIsEnabled",||unsafe{element.CurrentIsEnabled()})?.as_bool();
+        if !valid_identity(self.label,g.identity.1,pid,&id,&label,edit,focused,visible,enabled){
+            return Err("composer identity or focus guard failed".into());
+        }
+        if level!=Level::Identity{
+            let vp=trace.read(g,"GetCurrentPattern.Value",||unsafe{element.GetCurrentPattern(UIA_ValuePatternId)})?;
+            let vp=trace.read(g,"Cast.Value",||vp.cast::<IUIAutomationValuePattern>())?;
+            let value=trace.read(g,"CurrentValue",||unsafe{vp.CurrentValue()})?.to_string();
+            if !empty_consistent(&value,None,None){return Err("composer not empty".into());}
+            if level==Level::Text{
+                let tp=trace.read(g,"GetCurrentPattern.Text",||unsafe{element.GetCurrentPattern(UIA_TextPatternId)})?;
+                let tp=trace.read(g,"Cast.Text",||tp.cast::<IUIAutomationTextPattern>())?;
+                let range=trace.read(g,"DocumentRange",||unsafe{tp.DocumentRange()})?;
+                let doc=trace.read(g,"GetText",||unsafe{range.GetText(-1)})?.to_string();
+                let again=trace.read(g,"CurrentValue.Recheck",||unsafe{vp.CurrentValue()})?.to_string();
+                if !empty_consistent(&value,Some(&doc),Some(&again)){return Err("composer readings disagree".into());}
+            }
+        }
+        // Independent focus check; no retained element across samples.
+        if !trace.read(g,"CurrentHasKeyboardFocus.Recheck",||unsafe{element.CurrentHasKeyboardFocus()})?.as_bool(){
+            return Err("composer focus changed".into());
+        }
+        trace.event("composer.sample","ok",None)
+    }
+}
+pub fn run(args:impl IntoIterator<Item=String>)->Result<()>{
+    let options=parse(args)?;
+    eprintln!("READ ONLY native STA diagnostic. Stop other Companion sessions and probes. Focus the configured empty composer in Discord in 5 seconds.");
+    thread::sleep(Duration::from_secs(5));
+    let guard=WindowGuard::bind()?;
+    let mut trace=Trace::new();
+    trace.event("diagnostic","begin",None)?;
+    let result=(||->Result<()>{
+        let _apartment=Apartment::new()?;
+        let automation:IUIAutomation=trace.read(&guard,"CoCreateInstance",||unsafe{CoCreateInstance(&CUIAutomation,None,CLSCTX_INPROC_SERVER)})?;
+        let reader=ComposerReader{automation:&automation,guard:&guard,label:&options.label};
+        let deadline=Instant::now()+Duration::from_secs(options.seconds);
+        while Instant::now()<deadline{
+            trace.sample+=1;
+            reader.sample(&mut trace,options.level)?;
+            thread::sleep(Duration::from_secs(1).min(deadline.saturating_duration_since(Instant::now())));
+        }
+        Ok(())
+    })();
+    trace.event("diagnostic",if result.is_ok(){"completed"}else{"stopped"},None)?;
+    result
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn options(args:&[&str])->Result<Options>{parse(args.iter().map(|s|s.to_string()))}
+    #[test]fn diagnostic_options_are_strict(){
+        assert_eq!(options(&["--test-composer","local"]).unwrap(),Options{label:"local".into(),seconds:60,level:Level::Identity});
+        assert_eq!(options(&["--test-composer","local","--seconds","10","--level","text"]).unwrap().level,Level::Text);
+        for args in [vec![],vec!["--test-composer",""],vec!["--test-composer","local","--send-once"],vec!["--test-composer","local","--seconds","121"],vec!["--test-composer","local","--level","text","--level","value"]]{
+            assert!(options(&args).is_err());
+        }
+    }
+    #[test]fn focused_identity_requires_all_guards(){
+        let check=|pid,id,label,edit,focus,visible,enabled|valid_identity("local",42,pid,id,label,edit,focus,visible,enabled);
+        assert!(check(42,"chat-composer","local",true,true,true,true));
+        assert!(!check(43,"chat-composer","local",true,true,true,true));
+        assert!(!check(42,"other","local",true,true,true,true));
+        assert!(!check(42,"chat-composer","other",true,true,true,true));
+        assert!(!check(42,"chat-composer","local",false,true,true,true));
+        assert!(!check(42,"chat-composer","local",true,false,true,true));
+        assert!(!check(42,"chat-composer","local",true,true,false,true));
+        assert!(!check(42,"chat-composer","local",true,true,true,false));
+    }
+    #[test]fn read_only_diagnostic_rejects_nonempty_or_inconsistent(){
+        assert!(empty_consistent("",Some(""),Some("")));
+        assert!(empty_consistent("",None,None));
+        assert!(!empty_consistent("draft",Some("draft"),Some("draft")));
+        assert!(!empty_consistent("",Some("draft"),Some("")));
+        assert!(!empty_consistent("",Some(""),Some("draft")));
+    }
+}
