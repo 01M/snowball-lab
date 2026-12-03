@@ -16,12 +16,13 @@ pub fn run_menu(args:impl IntoIterator<Item=String>)->Result<()>{menu_read::run(
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Level { Identity,Value,Text }
 #[derive(Debug,PartialEq,Eq)]
-struct Options { label:String, seconds:u64, level:Level, manual_draft:bool, compare_tree:bool }
+struct Options { label:String, seconds:u64, level:Level, manual_draft:bool, compare_tree:bool, compare_elements:bool }
 fn parse(args:impl IntoIterator<Item=String>)->Result<Options>{
     let mut args=args.into_iter();
     let(mut label,mut seconds,mut level)=(None,None,None);
     let mut manual_draft=false;
     let mut compare_tree=false;
+    let mut compare_elements=false;
     while let Some(arg)=args.next(){
         match arg.as_str(){
             "--test-composer" if label.is_none()=>{
@@ -42,13 +43,15 @@ fn parse(args:impl IntoIterator<Item=String>)->Result<Options>{
             }
             "--manual-draft" if !manual_draft=>manual_draft=true,
             "--compare-tree" if !compare_tree=>compare_tree=true,
+            "--compare-elements" if !compare_elements=>compare_elements=true,
             _=>return Err("unknown or repeated diagnostic option".into()),
         }
     }
     let level=level.unwrap_or(Level::Identity);
     if manual_draft && level!=Level::Text{return Err("manual draft requires --level text".into());}
     if compare_tree && level!=Level::Text{return Err("tree comparison requires --level text".into());}
-    Ok(Options{label:label.ok_or("exact --test-composer required")?,seconds:seconds.unwrap_or(60),level,manual_draft,compare_tree})
+    if compare_elements && !compare_tree{return Err("element comparison requires --compare-tree".into());}
+    Ok(Options{label:label.ok_or("exact --test-composer required")?,seconds:seconds.unwrap_or(60),level,manual_draft,compare_tree,compare_elements})
 }
 fn identity(hwnd:HWND)->Option<(u32,u32)>{
     unsafe{
@@ -127,9 +130,11 @@ fn draft_status(first:&str,document:&str,last:&str)->&'static str{
     else if first.is_empty(){"stable_empty"}
     else{"stable_nonempty"}
 }
-// Reproduce only the old snapshot's enumeration call, not its item loop.
-// Never read descendant labels, retain the array, or mutate the provider.
-fn compare_tree(automation:&IUIAutomation,g:&WindowGuard,trace:&mut Trace)->Result<()>{
+// Compare enumeration alone or enumeration followed by control-type reads.
+// Never read descendant names, content, selection or mutate the provider.
+const MAX_DIAGNOSTIC_ELEMENTS:i32=4096;
+fn element_count_allowed(length:i32)->bool{(1..=MAX_DIAGNOSTIC_ELEMENTS).contains(&length)}
+fn compare_tree(automation:&IUIAutomation,g:&WindowGuard,trace:&mut Trace,compare_elements:bool)->Result<()>{
     let root=trace.read(g,"tree.ElementFromHandle",||unsafe{automation.ElementFromHandle(g.hwnd)})?;
     let pid=trace.read(g,"tree.Root.ProcessId",||unsafe{root.CurrentProcessId()})?;
     if u32::try_from(pid).ok()!=Some(g.identity.1){return Err("tree root process mismatch".into());}
@@ -137,6 +142,17 @@ fn compare_tree(automation:&IUIAutomation,g:&WindowGuard,trace:&mut Trace)->Resu
     let elements=trace.read(g,"tree.FindAll.Descendants",||unsafe{root.FindAll(TreeScope_Descendants,&condition)})?;
     let length=trace.read(g,"tree.Array.Length",||unsafe{elements.Length()})?;
     if length<=0{return Err("tree enumeration returned no descendants".into());}
+    if compare_elements{
+        if !element_count_allowed(length){return Err("element comparison exceeds bounded diagnostic size".into());}
+        trace.event("tree.elements","begin",None)?;
+        let started=Instant::now();
+        for index in 0..length{
+            let item=trace.read(g,"tree.Array.GetElement",||unsafe{elements.GetElement(index)})?;
+            let _kind=trace.read(g,"tree.Item.CurrentControlType",||unsafe{item.CurrentControlType()})?;
+            // Release every element immediately; do not retain candidates.
+        }
+        trace.event("tree.elements","end",Some(started.elapsed().as_millis()))?;
+    }
     drop(elements);
     trace.event("tree.sample","ok",None)
 }
@@ -191,7 +207,7 @@ pub fn run(args:impl IntoIterator<Item=String>)->Result<()>{
     if options.compare_tree{eprintln!("Explicit tree comparison: may reproduce the Phoenix accessibility crash. Save work; no automatic input or retry.");}
     run_diagnostic(options.seconds,|automation,guard,trace|{
         ComposerReader{automation,guard,label:&options.label}.sample(trace,options.level,options.manual_draft)?;
-        if options.compare_tree{compare_tree(automation,guard,trace)?;}
+        if options.compare_tree{compare_tree(automation,guard,trace,options.compare_elements)?;}
         Ok(())
     })
 }
@@ -219,7 +235,7 @@ mod tests{
     use super::*;
     fn options(args:&[&str])->Result<Options>{parse(args.iter().map(|s|s.to_string()))}
     #[test]fn diagnostic_options_are_strict(){
-        assert_eq!(options(&["--test-composer","local"]).unwrap(),Options{label:"local".into(),seconds:60,level:Level::Identity,manual_draft:false,compare_tree:false});
+        assert_eq!(options(&["--test-composer","local"]).unwrap(),Options{label:"local".into(),seconds:60,level:Level::Identity,manual_draft:false,compare_tree:false,compare_elements:false});
         assert_eq!(options(&["--test-composer","local","--seconds","10","--level","text"]).unwrap().level,Level::Text);
         for args in [vec![],vec!["--test-composer",""],vec!["--test-composer","local","--send-once"],vec!["--test-composer","local","--seconds","121"],vec!["--test-composer","local","--level","text","--level","value"]]{
             assert!(options(&args).is_err());
@@ -238,6 +254,19 @@ mod tests{
         assert!(options(&["--test-composer","local","--level","text","--manual-draft","--compare-tree"]).unwrap().compare_tree);
         assert!(options(&["--test-composer","local","--compare-tree"]).is_err());
         assert!(options(&["--test-composer","local","--level","text","--compare-tree","--compare-tree"]).is_err());
+    }
+    #[test]fn element_comparison_requires_explicit_tree_comparison(){
+        assert!(!options(&["--test-composer","local","--level","text","--compare-tree"]).unwrap().compare_elements);
+        assert!(options(&["--test-composer","local","--level","text","--compare-tree","--compare-elements"]).unwrap().compare_elements);
+        assert!(options(&["--test-composer","local","--level","text","--compare-elements"]).is_err());
+        assert!(options(&["--test-composer","local","--level","text","--compare-tree","--compare-elements","--compare-elements"]).is_err());
+    }
+    #[test]fn element_comparison_size_is_bounded(){
+        assert!(!element_count_allowed(-1));
+        assert!(!element_count_allowed(0));
+        assert!(element_count_allowed(1));
+        assert!(element_count_allowed(MAX_DIAGNOSTIC_ELEMENTS));
+        assert!(!element_count_allowed(MAX_DIAGNOSTIC_ELEMENTS+1));
     }
     #[test]fn manual_draft_classification(){
         assert_eq!(draft_status("","",""),"stable_empty");

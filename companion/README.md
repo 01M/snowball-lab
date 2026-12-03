@@ -517,3 +517,27 @@ repeat separately with `--manual-draft` using ordinary unsent text.
 A clean run does not exclude other enumeration-related faults or higher
 sampling rates. Preserve the trace and Phoenix logs before restarting
 if the crash occurs. No changes to the live executor.
+
+### Explicit descendant control-type comparison
+
+Add `--compare-elements` to the existing `--compare-tree` diagnostic.
+Each array entry is retrieved once with GetElement and its CurrentControlType
+is read once, with separate begin/end/error records and a bracket around the
+whole loop. No descendant names, text, IDs, selection or values are read or
+logged. The diagnostic stops on the first failure or when the array exceeds
+4096 entries; it does not skip failed entries or retry. Each reference is
+released immediately. The one-second sleep between samples is unchanged;
+the added calls may lengthen samples, and the deadline cannot interrupt a
+blocked provider call. This is intentionally only the control-type part of
+the old snapshot, not its complete behavior.
+
+Save the trace directly to a file rather than copying the console scrollback:
+
+```powershell
+.\companion\target\release\snowball-companion.exe --read-focused --test-composer "EXACT TEST COMPOSER LABEL" --level text --seconds 120 --compare-tree --compare-elements --manual-draft > .\native-elements-dynamic.jsonl
+```
+
+With other probes and the executor stopped, manually edit harmless unsent
+plain text as in the earlier dynamic comparison. Save work beforehand.
+If Phoenix crashes, preserve the trace and application logs and do not retry.
+A completed diagnostic is not evidence that the full executor is stable.
