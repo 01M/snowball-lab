@@ -60,7 +60,7 @@ pub enum PlanError {
 
 /// The full path is validated, even if the horizon or balance will stop it
 /// early. A plan consists of upgrade indices; each advances exactly one level.
-fn validate_plan(start: Start, plan: &[usize]) -> Result<[u32;4], PlanError> {
+pub(crate) fn validate_plan(start: Start, plan: &[usize]) -> Result<[u32;4], PlanError> {
     if plan.len() > MAX_PURCHASES { return Err(PlanError::TooLong); }
     let mut levels = start.levels;
     for (step,&index) in plan.iter().enumerate() {
@@ -162,6 +162,22 @@ impl State {
         self.out.actions += 1;
         true
     }
+
+    /// The one scheduler used by both evaluation and paired traces.
+    fn advance(&mut self, plan: &[usize], scenario: Scenario) -> bool {
+        if self.time >= scenario.horizon { return false; }
+        if let Some(&index)=plan.get(self.out.purchases) {
+            if self.buy(index,scenario) { return true; }
+        }
+        self.gameplay(scenario)
+    }
+
+    fn next_event(&mut self, plan: &[usize], scenario: Scenario) -> Option<BalanceEvent> {
+        let before = self.out.purchases;
+        if !self.advance(plan,scenario) { return None; }
+        Some(BalanceEvent{at:self.time-GAP,coins:self.out.coins,
+            bought:self.out.purchases>before})
+    }
 }
 
 /// Evaluate a fixed hypothetical purchase sequence. Save for its next level,
@@ -192,12 +208,80 @@ pub(crate) fn evaluate(start: Start, plan: &[usize], scenario: Scenario, seed: u
             && state.out.coins >= needed {
             funded_at = Some(state.time);
         }
-        if let Some(&index)=plan.get(state.out.purchases) {
-            if state.buy(index,scenario) { continue; }
-        }
-        if !state.gameplay(scenario) { break; }
+        if !state.advance(plan,scenario) { break; }
     }
     Ok((state.out,state.out.max_at.or(funded_at)))
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct BalanceEvent { at:u32, coins:u64, bought:bool }
+
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+struct Recovery {
+    purchased: Option<u32>,
+    first: Option<u32>,
+    sustained: Option<u32>,
+}
+impl Recovery {
+    // Call once per timestamp, after both paths' events have been applied.
+    fn observe(&mut self, at:u32, bought:bool, delta:i64) {
+        if bought { self.purchased=Some(at); }
+        if self.purchased.is_none() { return; }
+        if delta>=0 {
+            self.first.get_or_insert(at);
+            self.sustained.get_or_insert(at);
+        } else {
+            self.sustained=None;
+        }
+    }
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct PaybackRun {
+    pub purchased: Option<u32>,
+    pub first_recovery: Option<u32>,
+    /// Earliest instant of the final nonnegative interval through the
+    /// horizon, or None if never purchased or ending delta is negative.
+    pub sustained_recovery: Option<u32>,
+    pub bought_outcome: Outcome,
+    pub baseline_outcome: Outcome,
+}
+
+/// Pair a single next-level purchase (save until affordable) with no buying.
+/// Share the RNG by throw ordinal, not timestamp. Stream-merge action times
+/// without allocating a trace proportional to the horizon. At simultaneous
+/// events compare both *post-action* balances, never an arbitrary ordering.
+pub(crate) fn payback_run(start:Start,index:usize,scenario:Scenario,seed:u32)
+    -> Result<PaybackRun,PlanError>
+{
+    let plan=[index];
+    validate_plan(start,&plan)?;
+    let mut buy=State::new(start,seed);
+    let mut base=State::new(start,seed);
+    let mut a=buy.next_event(&plan,scenario);
+    let mut b=base.next_event(&[],scenario);
+    let mut balance_a=u64::from(start.coins);
+    let mut balance_b=balance_a;
+    let mut recovery=Recovery::default();
+    while a.is_some() || b.is_some() {
+        let at=a.map_or(u32::MAX,|e|e.at).min(b.map_or(u32::MAX,|e|e.at));
+        let mut bought=false;
+        if let Some(e)=a.filter(|e|e.at==at) {
+            balance_a=e.coins;
+            bought=e.bought;
+            a=buy.next_event(&plan,scenario);
+        }
+        if let Some(e)=b.filter(|e|e.at==at) {
+            balance_b=e.coins;
+            b=base.next_event(&[],scenario);
+        }
+        recovery.observe(at,bought,balance_a as i64-balance_b as i64);
+    }
+    debug_assert_eq!(balance_a,buy.out.coins);
+    debug_assert_eq!(balance_b,base.out.coins);
+    Ok(PaybackRun{purchased:recovery.purchased,first_recovery:recovery.first,
+        sustained_recovery:recovery.sustained,bought_outcome:buy.out,
+        baseline_outcome:base.out})
 }
 
 #[cfg(test)]
@@ -328,6 +412,67 @@ mod tests {
         assert_eq!((r.max_at,f),(None,None));
         let (r,f)=evaluate(start(CAPS,0,0),&[],scenario(3,1),42).unwrap();
         assert_eq!((r.max_at,f),(Some(0),Some(0)));
+    }
+
+    #[test]
+    fn recovery_ignores_pre_purchase_ties_and_resets_after_a_loss() {
+        let mut r=Recovery::default();
+        r.observe(0,false,0);
+        assert_eq!(r,Recovery::default());
+        r.observe(2,true,-30);
+        r.observe(10,false,0);
+        r.observe(12,false,-3);
+        assert_eq!((r.purchased,r.first,r.sustained),(Some(2),Some(10),None));
+        r.observe(14,false,3);
+        r.observe(16,false,10);
+        assert_eq!((r.first,r.sustained),(Some(10),Some(14)));
+    }
+
+    #[test]
+    fn paired_trace_matches_independent_prefix_replay_at_each_second() {
+        // Independent oracle: replay both fixed plans at every exclusive
+        // horizon; the result at h is the post-action balance at h-1.
+        for (a,i,interval,limit) in [
+            (start([0;4],0,0),1,5,220),
+            (start([0;4],0,100),1,5,200),
+            (start([9,5,10,5],35-3,769),0,3,80),
+            (start([0;4],5,0),2,3,70),
+        ] {
+            for seed in [0,42,u32::MAX] {
+                let mut purchase=None; let mut first=None; let mut sustained=None;
+                for h in 1..=limit {
+                    let s=scenario(interval,h);
+                    let x=simulate(a,&[i],s,seed).unwrap();
+                    let y=simulate(a,&[],s,seed).unwrap();
+                    if x.purchases>0 { purchase.get_or_insert(h-1); }
+                    if purchase.is_some() {
+                        if x.coins>=y.coins {
+                            first.get_or_insert(h-1); sustained.get_or_insert(h-1);
+                        } else { sustained=None; }
+                    }
+                    let actual=payback_run(a,i,s,seed).unwrap();
+                    assert_eq!((actual.purchased,actual.first_recovery,actual.sustained_recovery),
+                        (purchase,first,sustained));
+                    assert_eq!((actual.bought_outcome,actual.baseline_outcome),(x,y));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn payback_respects_purchase_horizon_and_invalid_indices() {
+        let a=start([9,5,10,5],0,769);
+        let s=scenario(3,1);
+        let r=payback_run(a,0,s,42).unwrap();
+        assert_eq!((r.purchased,r.first_recovery,r.sustained_recovery),(Some(0),None,None));
+        assert_eq!(r.bought_outcome.coins,0);
+        assert_eq!(r.baseline_outcome.coins,769);
+        let a=start([9,5,10,5],0,768);
+        let r=payback_run(a,0,s,42).unwrap();
+        assert_eq!((r.purchased,r.first_recovery,r.sustained_recovery),(None,None,None));
+        assert_eq!(r.bought_outcome,r.baseline_outcome);
+        assert_eq!(payback_run(a,1,s,42),Err(PlanError::AboveCap{step:0}));
+        assert_eq!(payback_run(a,usize::MAX,s,42),Err(PlanError::UnknownUpgrade{step:0}));
     }
 
     #[test]

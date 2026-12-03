@@ -5,6 +5,7 @@ mod economy;
 mod catalog;
 mod progression;
 mod optimizer;
+mod forecast;
 mod history;
 mod journal;
 mod storage_codec;

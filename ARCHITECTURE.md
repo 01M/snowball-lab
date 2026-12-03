@@ -37,7 +37,11 @@ The old 2.1 model remains the UI implementation and regression baseline; the new
 
 ## 2.2.0-dev.4: bounded fixed-plan search
 
-See [optimizer methodology](wasm/OPTIMIZER.md). A separate pure module searches valid ordered prefixes for hits, ending coins or MAX. Every visited prefix, including the empty plan, may stop investment. At most four remaining purchases are exhaustively enumerated on the fixed training seeds; larger cases use an adaptive-width beam (1–8), with a conservative 24 million simulated-action training bound per objective. A search-only funding proxy helps rank incomplete MAX prefixes without redefining completion. Final MAX ranking uses actual completion count and censored times. Four training seeds select the plan; sixteen disjoint held-out seeds evaluate it and the baseline without reselection. The same scheduler and RNG as dev.3 are retained; no adaptive live actions, global-optimality claim, UI integration or persistence changes. Six new native tests, CI pending. Wall-clock cost in Phoenix remains unmeasured.
+See [optimizer methodology](wasm/OPTIMIZER.md). A separate pure module searches valid ordered prefixes for hits, ending coins or MAX. Every visited prefix, including the empty plan, may stop investment. At most four remaining purchases are exhaustively enumerated on the fixed training seeds; larger cases use an adaptive-width beam (1–8), with a conservative 24 million simulated-action training bound per objective. A search-only funding proxy helps rank incomplete MAX prefixes without redefining completion. Final MAX ranking uses actual completion count and censored times. Four training seeds select the plan; sixteen disjoint held-out seeds evaluate it and the baseline without reselection. The same scheduler and RNG as dev.3 are retained; no adaptive live actions, global-optimality claim, UI integration or persistence changes. Six new native tests; CI #84 passed 201/201 and WASM. Wall-clock cost in Phoenix remains unmeasured.
+
+## 2.2.0-dev.5: MAX and payback forecasts
+
+See [forecast methodology](wasm/FORECAST.md). A separate pure module evaluates a supplied fixed plan on 64 forecast seeds disjoint from dev.4 search and holdout sets. Nearest-rank quantiles keep noncompletion in the denominator; partial plans are distinguished from full plans censored by the horizon. A single next-level purchase (save until affordable) is compared with no buying on matched seeds and the same starting state. Both paths use the shared evaluator scheduler; a streaming merge compares post-action balances at each union timestamp. Payback requires an actual purchase and nonnegative net balance difference, with separate first crossing and final nonnegative interval through horizon. Report elapsed distributions, conditional post-purchase duration sums, ending coin/hit differences and positive/tied/negative counts. No attribution of payback within multi-upgrade sequences, no guarantees after horizon, no new host calls, storage or UI. Eight new tests; CI pending.
 
 ## Current Rust modules
 
@@ -51,6 +55,7 @@ See [optimizer methodology](wasm/OPTIMIZER.md). A separate pure module searches 
 | src/catalog.rs | Dated reference economy and compatibility gate |
 | src/progression.rs | Bounded fixed-plan evaluator |
 | src/optimizer.rs | Bounded ordered-prefix search and independent sample evaluation |
+| src/forecast.rs | Censor-aware fixed-plan timing and paired next-level payback |
 | src/history.rs | Observed upgrade catalog (40 quotes), personal rank history (128 per category) |
 | src/journal.rs | 1024 retained accepted events, cumulative counters, retained graphs and JSON/CSV export |
 | src/storage_codec.rs | Shared numeric encoding and checksum |

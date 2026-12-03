@@ -269,6 +269,9 @@ mod tests {
     #[test]
     fn bounded_beam_is_reproducible_and_reports_independent_validation() {
         assert!(TRAIN.iter().all(|s| !HOLDOUT.contains(s)));
+        let forecast=&crate::forecast::SEEDS;
+        assert!(forecast.iter().all(|s| !TRAIN.contains(s) && !HOLDOUT.contains(s)));
+        assert!(forecast.iter().enumerate().all(|(i,s)| !forecast[..i].contains(s)));
         let a=start([0;4],0,0);
         let s=scenario(5,600);
         for o in OBJECTIVES {
