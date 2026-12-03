@@ -836,3 +836,25 @@ lookup, shared control guards and final submission reads with the stage
 and original numeric HRESULT. Preserve the existing error, refusal and
 one-shot semantics; no retry or extra provider call is introduced.
 The diagnostic labels contain no draft content or participant names.
+
+### Scheduled-cycle simplification
+
+The scheduled test cycle now uses its existing scheduler and fresh idle
+readiness checks as the single inter-action wait. The separate one-second
+post-confirmation gap no longer applies to scheduled cycles; this supersedes
+older descriptions above. Explicit fixed plans retain their configured gap.
+Per-command cooldowns, result confirmation, fresh composer checks and
+one-shot input guards are unchanged. During an unlimited cycle's idle
+boundary, a nonempty manual draft enters the existing passive focus pause
+with no ownership and no cleanup. Unexpected Tracker observations remain
+fatal; this is not support for arbitrary concurrent commands. No action
+is retried after an uncertain submission.
+
+Phoenix comparison: build 2229 (5557ec4) completed two observed sessions
+with 56 and 51 confirmed actions, without a reported client crash. Build
+2383 (ef01fa9) produced an AccessKit panic at iterators.rs:558:78.
+The exact source location matches AccessKit Consumer v0.38.0's
+LabelledBy::next explicit lookup of a referenced node followed by unwrap.
+A missing labelled_by node is a plausible cause, not a confirmed Phoenix
+source-level diagnosis. The linked upstream egui issue is a precedent,
+not proof of the same defect: https://github.com/emilk/egui/issues/3647 .

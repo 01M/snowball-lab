@@ -1276,7 +1276,10 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 let sample=focus_aware_sample(snapshot_with_reacquisition(&automation,hwnd,identity,deadline),unlimited,"cycle snapshot unavailable")?;
                 // Diagnostic reason only; the same readiness checks remain mandatory.
                 // Recheck the window after sampling: the user may have switched during UIA.
-                if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label)){
+                if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label||!s.value.is_empty())){
+                    // At this boundary no action is in flight. A manual draft
+                    // is not ours: suspend input, never clear it, and require
+                    // the existing empty-composer resume gate.
                     wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline,None)?;
                     idle_read.reset();
                     continue;
@@ -1489,8 +1492,10 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         }
         println!("Step {step}/{total_label}: matching Tracker event observed ({})",confirmed_result.wire());
         index=step;
-        if total.is_none_or(|n|index<n){
-            let gap=if cycle_steps.is_some(){1}else{gap};
+        // Scheduled cycles already wait for command eligibility and a
+        // fresh empty composer at the top of the loop. Do not run a second
+        // independent post-result wait. Explicit fixed plans keep their gap.
+        if scheduler.is_none()&&total.is_none_or(|n|index<n){
             println!("Waiting {gap}s before the next action.");
             let next=Instant::now()+Duration::from_secs(gap);
             while Instant::now()<next{
