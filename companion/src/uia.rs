@@ -616,6 +616,9 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
     ->std::result::Result<(),Box<dyn std::error::Error>>{
     println!("Focus pause: input suspended; return to the same empty composer.");
     let mut readiness=crate::cycle::ResumeGate::default();
+    let mut read_health=crate::cycle::PauseReadHealth::default();
+    let mut missing_reported=false;
+    let mut stale_reported=false;
     let mut draft_reported=false;
     let mut previous_owned:Option<String>=None;
     let mut cleanup_attempted=false;
@@ -630,9 +633,18 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
         let mut owned_sample=false;
         let mut just_requested=false;
         if WindowState::read(hwnd)==WindowState::Foreground{
-            if let Ok(root)=unsafe{automation.ElementFromHandle(hwnd)}{
-                if let Ok(Some(s))=snapshot(automation,&root,true){
-                    if window_identity(hwnd)==Some(identity)&&WindowState::read(hwnd)==WindowState::Foreground{
+            let observation=unsafe{automation.ElementFromHandle(hwnd)}
+                .and_then(|root|snapshot(automation,&root,true));
+            if window_identity(hwnd)!=Some(identity){return Err("paused window closed or identity changed".into());}
+            if WindowState::read(hwnd)!=WindowState::Foreground{
+                read_health.clear();
+                stale_reported=false;
+            }else{
+                match observation{
+                    Ok(Some(s))=>{
+                        read_health.clear();
+                        stale_reported=false;
+                        missing_reported=false;
                         ready=setup_readiness(&s,label)==SetupReadiness::Ready;
                         if s.composer_name==label&&s.focused&&!s.value.is_empty(){
                             let matching=owned.as_ref().is_some_and(|o|o.matches(&s.value))
@@ -659,8 +671,29 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
                             }
                         }else if !ready{previous_owned=None;}
                     }
+                    Ok(None)=>{
+                        read_health.clear();
+                        stale_reported=false;
+                        if !missing_reported{
+                            println!("Focus pause: no stable unique composer; waiting without input.");
+                            missing_reported=true;
+                        }
+                    }
+                    Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>{
+                        if !stale_reported{
+                            println!("Focus pause: UIA element unavailable; waiting for fresh observation.");
+                            stale_reported=true;
+                        }
+                        if read_health.stale(){
+                            return Err("focus pause: UIA element repeatedly unavailable; no further input".into());
+                        }
+                    }
+                    Err(e)=>return Err(format!("focus pause: UIA read failed (HRESULT=0x{:08X}); no further input",e.code().0 as u32).into()),
                 }
             }
+        }else{
+            read_health.clear();
+            stale_reported=false;
         }
         if !owned_sample{previous_owned=None;}
         // Do not attribute a later manual cleanup to our own request.

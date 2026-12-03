@@ -67,6 +67,19 @@ impl<'a> InterruptedDraft<'a>{
         }
     }
 }
+// Read-only pause samples may be temporarily stale, but a persistent
+// provider failure is not a normal focus pause. Missing composer remains
+// distinct: it can mean the user is viewing another part of the window.
+pub const PAUSE_STALE_LIMIT:u32=10;
+#[derive(Default)]
+pub struct PauseReadHealth{consecutive_stale:u32}
+impl PauseReadHealth{
+    pub fn clear(&mut self){self.consecutive_stale=0;}
+    pub fn stale(&mut self)->bool{
+        self.consecutive_stale=self.consecutive_stale.saturating_add(1);
+        self.consecutive_stale>=PAUSE_STALE_LIMIT
+    }
+}
 // Two consecutive matching foreground/composer observations are required.
 #[derive(Default)]
 pub struct ResumeGate{stable:bool}
@@ -229,6 +242,16 @@ mod tests{
         let now=short-Duration::from_millis(499);
         assert_eq!(stale_read_delay(ELEMENT_NOT_AVAILABLE,
             read_retry_deadline(Some(long),Some(short)).map(|d|d.saturating_duration_since(now))),None);
+    }
+    #[test]fn pause_read_health_bounds_consecutive_stale_failures(){
+        let mut h=PauseReadHealth::default();
+        for _ in 1..PAUSE_STALE_LIMIT{assert!(!h.stale());}
+        h.clear();
+        for _ in 1..PAUSE_STALE_LIMIT{assert!(!h.stale());}
+        assert!(h.stale());
+        assert!(h.stale());
+        h.clear();
+        assert!(!h.stale());
     }
     #[test]fn recovery_boundary_is_not_lost_after_a_long_pause(){
         for elapsed in [Duration::ZERO,Duration::from_millis(29999),Duration::from_secs(30),

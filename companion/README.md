@@ -757,3 +757,19 @@ Control requests still fail closed on errors; this change adds no retry
 of control operations. The existing optional_read unit tests cover the
 shared classifier. Focus-pause provider errors and draft cleanup are
 separate audit items. No live Phoenix test is implied.
+
+### UIA stability audit — 4.4: distinguish pause read failures
+
+The foreground-only Focus Pause reader now explicitly handles valid,
+missing and failed snapshots. Element-unavailable (0x80040201) clears
+readiness and is tolerated for up to nine consecutive foreground read
+failures; the tenth stops safely. Successful reads, missing snapshots
+and loss of foreground reset that consecutive-failure counter. Other
+HRESULTs stop immediately if the bound window remains foreground.
+A missing composer alone is not evidence of a provider crash; the
+pause remains passive and prints a diagnostic once per missing episode.
+The original two-ready-sample gate and draft cleanup policy are retained.
+The limit is a conservative safety decision, not a measured Phoenix
+recovery threshold. COM blocking and crash screens without a composer
+can still leave a paused session waiting; no hard process watchdog is
+introduced. A regression covers the stale counter and reset.
