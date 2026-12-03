@@ -18,8 +18,8 @@ The complete [reference economy](../GAME_MECHANICS.md) now supports multi-level 
 
 | Stage | Scope | Status |
 | --- | --- | --- |
-| 1 | Dated 30-level reference, source-aware catalog, conflict indication | dev.1 source complete; CI and host validation pending |
-| 2 | Remaining levels, cost and affordability; validate current effects/caps; explicitly block or qualify estimates on conflicts | Planned |
+| 1 | Dated 30-level reference, source-aware catalog, conflict indication | dev.1 CI passed 180/180 and WASM; host validation pending |
+| 2 | Remaining levels, cost and affordability; validate current effects/caps; explicitly block or qualify estimates on conflicts | dev.2 source complete; CI pending |
 | 3 | Bounded multi-level model and configurable horizon; explicit timing and conservation checks | Planned |
 | 4 | Search policies for hits, ending balance and time to MAX; stop-investing option, independent validation against exhaustive small cases and held-out seeds | Planned |
 | 5 | Time-to-MAX distributions and upgrade payback; no false precision or guaranteed rank forecast | Planned |

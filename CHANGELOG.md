@@ -2,7 +2,8 @@
 
 ## 2.2.0 — Economy Update (in development)
 
-- dev.1: complete dated reference catalog, source-aware read-only merge (matching shop, saved quote, reference), visible deviations and observed extra levels. Existing tracker, storage and simulation unchanged. Four new native regression tests; CI and live UI validation pending.
+- dev.1: complete dated reference catalog, source-aware read-only merge (matching shop, saved quote, reference), visible deviations and observed extra levels. Existing tracker, storage and simulation unchanged. Four new native regression tests; CI #79 passed 180/180 and WASM packaging. Live UI validation pending.
+- dev.2: reference-compatible remaining cost, levels and affordability in Shop and Catalog; stats-only estimates label unchecked shovel yield, matching shop/saved deviations in remaining levels block totals. Five new regression tests, including all 4,356 level combinations; CI pending.
 
 ## 2.1.2 — Two Channels, One Game
 

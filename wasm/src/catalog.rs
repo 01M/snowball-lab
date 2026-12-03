@@ -95,6 +95,83 @@ pub fn rows(saved: &[Quote], matching: Option<(&Shop, &Stats)>) -> Vec<Row> {
     result
 }
 
+/// Estimate only; never used to reconcile a real purchase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Remaining {
+    pub levels: [u32; 4],
+    pub costs: [u32; 4],
+    pub total: u32,
+    pub missing: u32,
+    pub reference_count: u32,
+    pub saved_count: u32,
+    pub shop_count: u32,
+    pub shovel_checked: bool,
+}
+impl Remaining {
+    pub fn count(self) -> u32 { self.levels.iter().sum() }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemainingError {
+    Caps,
+    Effects,
+    ShopMismatch,
+    RemainingConflict { index: usize, level: u32 },
+}
+
+/// A full-path estimate against the dated reference. A changed remaining
+/// price/effect cannot establish a new future price schedule. Suppress the
+/// total rather than mixing a known changed economy with reference guesses.
+/// Past-level price changes do not affect future cost. A matching shop is
+/// optional; without one shovel yield has not been independently checked.
+pub fn remaining(s: &Stats, shop: Option<&Shop>, saved: &[Quote]) -> Result<Remaining, RemainingError> {
+    for (i, &(level, cap)) in s.upgrades.iter().enumerate() {
+        if cap != CAPS[i] || level > cap { return Err(RemainingError::Caps); }
+    }
+    let effects: [u32; 4] = std::array::from_fn(|i|
+        reference_effect(i, s.upgrades[i].0).expect("checked reference level"));
+    if s.capacity != effects[0] || s.chance != effects[2] || s.cooldown != effects[3]
+        || s.balls > s.capacity {
+        return Err(RemainingError::Effects);
+    }
+    let matching = if let Some(q) = shop {
+        if q.input(s).is_none() { return Err(RemainingError::ShopMismatch); }
+        if q.current != effects { return Err(RemainingError::Effects); }
+        let expected = s.upgrades.iter().filter(|(l,m)| l < m).count();
+        if q.offers.len() != expected || q.offers.iter().any(|o|
+            o.index >= 4 || o.cost == 0 || s.upgrades[o.index].0 >= CAPS[o.index])
+            || (0..4).any(|i| q.offers.iter().filter(|o| o.index == i).count()
+                != usize::from(s.upgrades[i].0 < CAPS[i])) {
+            return Err(RemainingError::ShopMismatch);
+        }
+        Some((q,s))
+    } else { None };
+    let mut result = Remaining {
+        levels: std::array::from_fn(|i| CAPS[i] - s.upgrades[i].0),
+        costs: [0;4], total:0, missing:0,
+        reference_count:0, saved_count:0, shop_count:0,
+        shovel_checked:matching.is_some(),
+    };
+    for row in rows(saved,matching) {
+        let v = row.value;
+        if v.level <= s.upgrades[v.index].0 { continue; }
+        if row.differs {
+            return Err(RemainingError::RemainingConflict { index:v.index, level:v.level });
+        }
+        // Equality with the bounded reference was established above.
+        result.costs[v.index] += v.cost;
+        match row.source {
+            Source::Reference => result.reference_count += 1,
+            Source::Saved { .. } => result.saved_count += 1,
+            Source::MatchingShop => result.shop_count += 1,
+        }
+    }
+    result.total = result.costs.iter().sum();
+    result.missing = result.total.saturating_sub(s.coins);
+    debug_assert_eq!(result.count(), result.reference_count + result.saved_count + result.shop_count);
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,6 +188,88 @@ mod tests {
     }
     fn quote(index: usize, level: u32, from: u32, to: u32, cost: u32, message: u64) -> Quote {
         Quote { index, level, from, to, cost, message, time: message + 100 }
+    }
+
+    #[test]
+    fn remaining_matches_full_purchase_series_and_sources() {
+        let (q,s)=fixture();
+        let saved=[quote(0,7,23,26,228,2),quote(0,4,14,17,99,3)];
+        let r=remaining(&s,Some(&q),&saved).unwrap();
+        assert_eq!(r.levels,[5,0,1,2]);
+        assert_eq!(r.costs,[2004,0,1718,795]);
+        assert_eq!((r.total,r.missing,r.count()),(4517,0,8));
+        assert_eq!((r.reference_count,r.saved_count,r.shop_count),(4,1,3));
+        assert!(r.shovel_checked);
+        let mut s=s;s.coins=1000;
+        let r=remaining(&s,Some(&q),&saved).unwrap();
+        assert_eq!(r.missing,3517);
+        let r=remaining(&s,None,&[]).unwrap();
+        assert_eq!((r.reference_count,r.saved_count,r.shop_count),(8,0,0));
+        assert!(!r.shovel_checked);
+    }
+    #[test]
+    fn remaining_all_level_combinations_match_independent_suffix_sums() {
+        let (_,mut s)=fixture();s.balls=0;s.coins=0;
+        let mut cases=0;
+        for a in 0..=10 { for b in 0..=5 { for c in 0..=10 { for d in 0..=5 {
+            let at=[a,b,c,d];
+            s.upgrades=std::array::from_fn(|i|(at[i],CAPS[i]));
+            s.capacity=5+3*a;s.chance=50+4*c;s.cooldown=30-4*d;
+            let r=remaining(&s,None,&[]).unwrap();
+            let sums:[u32;4]=std::array::from_fn(|i| PRICES[i][at[i] as usize..].iter().sum());
+            assert_eq!(r.costs,sums);
+            assert_eq!(r.total,sums.iter().sum::<u32>());
+            assert_eq!(r.missing,r.total);
+            assert_eq!(r.count(),30-at.iter().sum::<u32>());
+            assert_eq!(r.reference_count,r.count());
+            cases+=1;
+        }}}}
+        assert_eq!(cases,4356);
+        assert_eq!(remaining(&s,None,&[]).unwrap().total,0);
+    }
+    #[test]
+    fn remaining_rejects_changed_caps_and_current_effects() {
+        let (mut q,mut s)=fixture();
+        s.upgrades[1].1=6;
+        assert_eq!(remaining(&s,None,&[]),Err(RemainingError::Caps));
+        s.upgrades[1]=(6,5);
+        assert_eq!(remaining(&s,None,&[]),Err(RemainingError::Caps));
+        s.upgrades[1]=(5,5);s.capacity=21;
+        assert_eq!(remaining(&s,None,&[]),Err(RemainingError::Effects));
+        s.capacity=20;s.balls=21;
+        assert_eq!(remaining(&s,None,&[]),Err(RemainingError::Effects));
+        s.balls=18;q.current[1]=7;
+        assert_eq!(remaining(&s,Some(&q),&[]),Err(RemainingError::Effects));
+        q.current[1]=6;q.levels[0].0=4;
+        assert_eq!(remaining(&s,Some(&q),&[]),Err(RemainingError::ShopMismatch));
+    }
+    #[test]
+    fn remaining_conflicts_block_estimate_and_matching_shop_can_supersede_saved() {
+        let (mut q,s)=fixture();
+        let old=[quote(0,6,20,23,160,1)];
+        assert_eq!(remaining(&s,None,&old),Err(RemainingError::RemainingConflict{index:0,level:6}));
+        assert_eq!(remaining(&s,Some(&q),&old).unwrap().total,4517);
+        q.offers[0].cost=160;
+        assert_eq!(remaining(&s,Some(&q),&[]),Err(RemainingError::RemainingConflict{index:0,level:6}));
+        q.offers[0].cost=152;q.offers[0].value=24;
+        assert_eq!(remaining(&s,Some(&q),&[]),Err(RemainingError::RemainingConflict{index:0,level:6}));
+        q.offers[0].value=23;
+        let future=[quote(0,7,23,26,230,2)];
+        assert_eq!(remaining(&s,Some(&q),&future),Err(RemainingError::RemainingConflict{index:0,level:7}));
+        let past=[quote(0,4,14,17,99,1)];
+        assert_eq!(remaining(&s,Some(&q),&past).unwrap().total,4517);
+        let extra=[quote(1,6,6,7,600,1)];
+        assert_eq!(remaining(&s,None,&extra),Err(RemainingError::RemainingConflict{index:1,level:6}));
+    }
+    #[test]
+    fn remaining_rejects_incomplete_or_duplicate_shop_offers() {
+        let (mut q,s)=fixture();
+        q.offers.pop();
+        assert_eq!(remaining(&s,Some(&q),&[]),Err(RemainingError::ShopMismatch));
+        q.offers.push(q.offers[0]);
+        assert_eq!(remaining(&s,Some(&q),&[]),Err(RemainingError::ShopMismatch));
+        q.offers[2].index=usize::MAX;
+        assert_eq!(remaining(&s,Some(&q),&[]),Err(RemainingError::ShopMismatch));
     }
 
     #[test]

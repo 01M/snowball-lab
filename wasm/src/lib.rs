@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.2.0-dev.1.
+//! Snowball Bot observation; local archive 2.2.0-dev.2.
 mod core;
 mod archive;
 mod board;
@@ -278,7 +278,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.1: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.2: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -364,7 +364,7 @@ fn persist(me:u64,message:u64,time:u64){
         match storage::set(&key,&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
             Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.1: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.2: storage error: {e:?}"));}
         }
     });
 }
@@ -545,7 +545,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.2.0-dev.1: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.2.0-dev.2: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -679,7 +679,7 @@ fn observe(tag:Hook,payload:&Payload){
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.1: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.2: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -929,11 +929,71 @@ fn board_view(root:&Node)->Result<(),String>{
     board_methodology(root,false)?;
     if BOARD_DETAILS.get(){text(root,status,TextStyle::Muted,None)?;}Ok(())
 }
+fn remaining_view(root:&Node,t:&TrackerView)->Result<(),String>{
+    text(root,"Road to MAX",TextStyle::Heading,Some(ICE))?;
+    let Some(s)=t.state.as_ref().filter(|_|t.stale.is_none()) else{
+        text(root,"Fresh stats required for remaining cost.",TextStyle::Muted,None)?;
+        return Ok(());
+    };
+    let q=SHOP.with_borrow(Clone::clone);
+    let result=HISTORY.with_borrow(|h|{
+        let quotes=h.as_ref().map(|h|h.quotes.as_slice()).unwrap_or(&[]);
+        catalog::remaining(s,q.as_ref(),quotes)
+    });
+    let r=match result{
+        Ok(r)=>r,
+        Err(e)=>{
+            let reason=match e{
+                catalog::RemainingError::Caps=>tr("Upgrade caps differ from reference.").to_owned(),
+                catalog::RemainingError::Effects=>tr("Current effects differ from reference.").to_owned(),
+                catalog::RemainingError::ShopMismatch=>tr("Shop no longer matches stats. Refresh both.").to_owned(),
+                catalog::RemainingError::RemainingConflict{index,level}=>lf!(
+                    "{} Lv {} differs from reference.","{} ур. {} отличается от справочника.",tr(NAMES[index]),level),
+            };
+            text(root,"Full upgrade estimate unavailable.",TextStyle::Body,Some(GOLD))?;
+            text(root,&reason,TextStyle::Muted,None)?;
+            return Ok(());
+        }
+    };
+    let count=r.count();
+    text(root,&lf!("{} / 30 levels completed","{} / 30 уровней куплено",30-count),TextStyle::Label,Some(ICE))?;
+    segments(root,30-count,30,10)?;
+    if count==0{
+        text(root,"All upgrades maxed.",TextStyle::Body,Some(GREEN))?;
+        return Ok(());
+    }
+    let table=grid_node(3)?;
+    for label in ["UPGRADE","LEVELS LEFT","PRICE (COINS)"]{cell(&table,label,TextStyle::Label,None)?;}
+    for i in 0..4{
+        cell(&table,NAMES[i],TextStyle::Body,Some(ICE))?;
+        cell(&table,&r.levels[i].to_string(),TextStyle::Body,None)?;
+        cell(&table,&grouped(u128::from(r.costs[i])),TextStyle::Body,Some(GOLD))?;
+    }
+    root.insert(&table,None);
+    text(root,&lf!("Estimated remaining cost: {} coins","Остаточная стоимость: ≈ {} монет",grouped(u128::from(r.total))),TextStyle::Heading,Some(GOLD))?;
+    text(root,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Body,None)?;
+    if r.missing==0{
+        text(root,"Balance covers the estimated remaining cost.",TextStyle::Body,Some(GREEN))?;
+    }else{
+        text(root,&lf!("Estimated additional coins needed: {}","Примерно не хватает: {} монет",grouped(u128::from(r.missing))),TextStyle::Body,Some(GOLD))?;
+    }
+    text(root,&lf!("{} reference · {} saved · {} matching shop","{} справочных · {} сохранённых · {} из магазина",r.reference_count,r.saved_count,r.shop_count),TextStyle::Muted,None)?;
+    text(root,"Reference estimate, not a guarantee of future prices.",TextStyle::Muted,None)?;
+    if !r.shovel_checked{
+        text(root,"Shovel yield assumed from level; no matching shop.",TextStyle::Muted,None)?;
+    }
+    if !ui_state::storage_count_known(HISTORY_STATUS.with_borrow(|s|*s)){
+        text(root,"Saved catalog unavailable.",TextStyle::Muted,None)?;
+    }
+    Ok(())
+}
 fn catalog_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let quotes=HISTORY.with_borrow(|h|h.as_ref().map(|h|h.quotes.clone()).unwrap_or_default());
     let q=SHOP.with_borrow(Clone::clone);
     let matching=q.as_ref().zip(t.state.as_ref().filter(|_|t.stale.is_none()));
     let rows=catalog::rows(&quotes,matching);
+    remaining_view(root,t)?;
+    divider(root)?;
     text(root,"Upgrade catalog",TextStyle::Heading,Some(ICE))?;
     text(root,&lf!("Reference snapshot: {} · 30 levels","Справочник от {} · 30 уровней",catalog::REFERENCE_DATE),TextStyle::Muted,None)?;
     let reference_count=rows.iter().filter(|r|r.source==catalog::Source::Reference).count();
@@ -1017,6 +1077,10 @@ fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let Some(s)=t.state.as_ref().filter(|_|t.stale.is_none()) else{
         text(root,if ACCOUNT.with_borrow(|a|a.is_some()){"Run /stats for yourself, then Refresh."}else{"Waiting for account"},TextStyle::Body,Some(GOLD))?;return Ok(());
     };
+    if section==EconomySection::Shop{
+        remaining_view(root,t)?;
+        divider(root)?;
+    }
     let q=SHOP.with_borrow(Clone::clone);
     let Some(q)=q else{text(root,"Run /upgrade, then Refresh.",TextStyle::Body,Some(GOLD))?;return Ok(());};
     let Some(i)=q.input(s) else{text(root,"Shop no longer matches stats. Refresh both.",TextStyle::Body,Some(GOLD))?;return Ok(());};
@@ -1310,7 +1374,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.2.0-dev.1",&sunbird_version(),statuses);
+    let data=report.render("2.2.0-dev.2",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -1756,7 +1820,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.2.0-dev.1", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.2.0-dev.2", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -1960,15 +2024,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.2.0-dev.1",
-    version: "2.2.0-dev.1",
+    description: "Snowball Lab observer and offline economy; 2.2.0-dev.2",
+    version: "2.2.0-dev.2",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.2.0-dev.1".to_owned(),
+            label: "Snowball Lab 2.2.0-dev.2".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -1984,7 +2048,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.2.0-dev.1: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
+        write(Level::Info, "Snowball Lab 2.2.0-dev.2: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -2130,7 +2194,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.1: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.2: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }
