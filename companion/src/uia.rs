@@ -125,12 +125,14 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
 /// marker is not evidence that a row represents a human account.
 fn inspect_member_metadata(automation:&IUIAutomation,root:&IUIAutomationElement,show_labels:bool)->Result<bool>{
     unsafe{
-        let items=root.FindAll(TreeScope_Descendants,&automation.CreateTrueCondition()?)?;
+        let items=find_list_items(automation,root)?;
         let mut count=0usize;
         for i in 0..items.Length()?{
             let e=items.GetElement(i)?;
-            if e.CurrentControlType().ok()!=Some(UIA_ListItemControlTypeId)
-                ||!e.CurrentIsOffscreen().is_ok_and(|v|!v.as_bool())
+            if e.CurrentControlType()?!=UIA_ListItemControlTypeId{
+                return Ok(false);
+            }
+            if !e.CurrentIsOffscreen().is_ok_and(|v|!v.as_bool())
                 ||!e.CurrentIsEnabled().is_ok_and(|v|v.as_bool()){continue;}
             let Ok(pattern)=e.GetCurrentPattern(UIA_SelectionItemPatternId)
                 .and_then(|p|p.cast::<IUIAutomationSelectionItemPattern>())else{continue;};
@@ -301,12 +303,12 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                     println!("skipped: selection draft guard"); return Ok(false);
                 }
                 let root = automation.ElementFromHandle(hwnd)?;
-                let items = root.FindAll(TreeScope_Descendants, &automation.CreateTrueCondition()?)?;
+                let items = find_list_items(automation, &root)?;
                 let mut target = None;
                 for i in 0..items.Length()? {
                     let e = items.GetElement(i)?;
-                    if e.CurrentControlType().ok() != Some(UIA_ListItemControlTypeId)
-                        || !e.CurrentName().is_ok_and(|s| command.matches(&s.to_string()))
+                    if e.CurrentControlType()? != UIA_ListItemControlTypeId { return Ok(false); }
+                    if !e.CurrentName().is_ok_and(|s| command.matches(&s.to_string()))
                         || !e.CurrentIsOffscreen().is_ok_and(|b| !b.as_bool())
                         || !e.CurrentIsEnabled().is_ok_and(|b| b.as_bool()) { continue; }
                     let Ok(p) = e.GetCurrentPattern(UIA_SelectionItemPatternId)
@@ -395,13 +397,15 @@ fn confirm_highlighted_target(automation:&IUIAutomation,hwnd:windows::Win32::Fou
             return Ok(Wait);
         }
         let root=automation.ElementFromHandle(hwnd)?;
-        let items=root.FindAll(TreeScope_Descendants,&automation.CreateTrueCondition()?)?;
+        let items=find_list_items(automation,&root)?;
         let mut picker:Option<IUIAutomationElement>=None;
         let mut candidates=Vec::new();
         for i in 0..items.Length()?{
             let e=items.GetElement(i)?;
-            if e.CurrentControlType().ok()!=Some(UIA_ListItemControlTypeId)
-                ||!e.CurrentIsOffscreen().is_ok_and(|b|!b.as_bool())
+            if e.CurrentControlType()?!=UIA_ListItemControlTypeId{
+                return Ok(Refused);
+            }
+            if !e.CurrentIsOffscreen().is_ok_and(|b|!b.as_bool())
                 ||!e.CurrentIsEnabled().is_ok_and(|b|b.as_bool()){continue;}
             let Ok(name)=e.CurrentName()else{continue;};
             let Ok(pattern)=e.GetCurrentPattern(UIA_SelectionItemPatternId).and_then(|p|p.cast::<IUIAutomationSelectionItemPattern>())else{continue;};

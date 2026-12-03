@@ -573,3 +573,16 @@ guarantee against stale elements or Phoenix panics. The diagnostic modes
 remain available; three other broad enumeration sites (member metadata,
 explicit command selection and highlighted target confirmation) are not
 changed in this stage. No changes to input requests, timers or recovery.
+
+### UIA stability overhaul — stage 2: remaining filtered lookups
+
+The remaining broad enumeration sites (member metadata, command selection
+and highlighted target confirmation) now use the same list-item condition.
+Every returned entry is independently checked for its control type; an
+unavailable entry propagates an error and a mismatched type refuses the
+observation. Existing name, selection, container and draft checks remain
+unchanged. All FindAll calls in uia.rs are now confined to two filtered
+lookup helpers. Explicit standalone comparison diagnostics deliberately
+retain their original broad search for reproduction only. UIA can still
+traverse the tree internally, and other optional menu property failures
+retain their previous behavior. No input, timing or recovery changes.
