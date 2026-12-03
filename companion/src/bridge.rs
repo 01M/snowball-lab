@@ -16,21 +16,27 @@ struct QueueState{
 // ACK. Consumers cannot read an unacknowledged frame. Any failed delivery
 // invalidates the queue rather than silently dropping an observation.
 #[derive(Default)]
-pub struct ObservationQueue{state:std::sync::Mutex<QueueState>}
+pub struct ObservationQueue{
+    state:std::sync::Mutex<QueueState>,
+    changed:std::sync::Condvar,
+}
 impl ObservationQueue{
     pub fn publish(&self,frame:Frame,ack:impl FnOnce()->io::Result<()>)->Result<(),&'static str>{
         let mut state=self.state.lock().map_err(|_|"diagnostic queue lock poisoned")?;
         if state.closed||state.fault.is_some(){return Err("diagnostic queue closed or failed");}
         if state.frames.len()>=OBSERVATION_CAPACITY{
             state.fault=Some("diagnostic consumer queue full; no acknowledgement");
+            self.changed.notify_all();
             return Err("diagnostic consumer queue full; no acknowledgement");
         }
         let received_at=Instant::now();
         if ack().is_err(){
             state.fault=Some("snapshot acknowledgement failed; restart session");
+            self.changed.notify_all();
             return Err("snapshot acknowledgement failed; restart session");
         }
         state.frames.push_back((frame,received_at));
+        self.changed.notify_all();
         Ok(())
     }
     pub fn finish(&self,failed:bool){
@@ -38,13 +44,29 @@ impl ObservationQueue{
             state.closed=true;
             if failed&&state.fault.is_none(){state.fault=Some("diagnostic receiver failed");}
         }
+        self.changed.notify_all();
     }
-    pub fn poll(&self)->Result<Option<Observation>,&'static str>{
-        let mut state=self.state.lock().map_err(|_|"diagnostic queue lock poisoned")?;
+    fn take(state:&mut QueueState)->Result<Option<Observation>,&'static str>{
         if let Some(reason)=state.fault{return Err(reason);}
         if let Some(frame)=state.frames.pop_front(){return Ok(Some(frame));}
         if state.closed{return Err("diagnostic receiver disconnected");}
         Ok(None)
+    }
+    pub fn poll(&self)->Result<Option<Observation>,&'static str>{
+        let mut state=self.state.lock().map_err(|_|"diagnostic queue lock poisoned")?;
+        Self::take(&mut state)
+    }
+    pub fn recv_timeout(&self,timeout:Duration)->Result<Observation,&'static str>{
+        let started=Instant::now();
+        let mut state=self.state.lock().map_err(|_|"diagnostic queue lock poisoned")?;
+        loop{
+            if let Some(frame)=Self::take(&mut state)?{return Ok(frame);}
+            let remaining=timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero(){return Err("diagnostic observation wait timed out");}
+            let (next,_)=self.changed.wait_timeout(state,remaining)
+                .map_err(|_|"diagnostic queue lock poisoned")?;
+            state=next;
+        }
     }
 }
 
@@ -219,6 +241,21 @@ mod tests{
         failed.publish(fixture_frame(),||Ok(())).unwrap();
         failed.finish(true);
         assert!(failed.poll().is_err());
+    }
+    #[test]fn observation_queue_wait_preserves_timeout_and_fault(){
+        let q=ObservationQueue::default();
+        assert_eq!(q.recv_timeout(Duration::ZERO).unwrap_err(),"diagnostic observation wait timed out");
+        q.publish(fixture_frame(),||Ok(())).unwrap();
+        assert_eq!(q.recv_timeout(Duration::ZERO).unwrap().0.seq,1);
+        q.finish(true);
+        assert_eq!(q.recv_timeout(Duration::from_secs(1)).unwrap_err(),"diagnostic receiver failed");
+    }
+    #[test]fn observation_queue_wait_observes_published_frame(){
+        let q=std::sync::Arc::new(ObservationQueue::default());
+        let producer=q.clone();
+        let worker=thread::spawn(move||producer.publish(fixture_frame(),||Ok(())));
+        assert_eq!(q.recv_timeout(Duration::from_secs(2)).unwrap().0.seq,1);
+        worker.join().unwrap().unwrap();
     }
     #[test]fn continuous_receiver_keeps_per_request_deadline(){
         let t=Instant::now();

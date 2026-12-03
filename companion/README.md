@@ -791,3 +791,11 @@ not a confirmed gameplay step. Standalone bridge behavior, wire schema,
 WASM and input policy are unchanged. Synthetic regression tests cover
 capacity, absent ACK on overflow, sticky faults, failed ACK, FIFO and
 clean versus failed closure. No live integration run is implied.
+
+### Queue migration correction
+
+The Windows regression build exposed two remaining startup calls to the
+removed channel receiver. ObservationQueue now provides a condition-variable
+wait with the existing caller timeouts and shared fault/FIFO handling.
+Both startup callers use the new queue. Offline regressions cover timeout,
+publication and fault handling. No protocol or input policy changes.

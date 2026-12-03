@@ -1115,7 +1115,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     }
     let bridge=PlanBridge::start(unlimited);
     let mut baseline=if auto_setup{
-        let (baseline,_)=bridge.rx.recv_timeout(Duration::from_secs(120))?;
+        let (baseline,_)=bridge.queue.recv_timeout(Duration::from_secs(120))?;
         if baseline.kind!=Kind::Start{return Err("setup requires a fresh bridge start".into());}
         println!("Bridge start observed. Return to the authorized test channel and focus its empty composer.");
         baseline
@@ -1126,7 +1126,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         let baseline=loop{
             let remaining=setup_deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero(){return Err("setup timed out".into());}
-            let (f,_)=bridge.rx.recv_timeout(remaining)?;
+            let (f,_)=bridge.queue.recv_timeout(remaining)?;
             if f.kind==Kind::Start{started=true;continue;}
             if !started||f.kind==Kind::End{return Err("diagnostic session ended or invalid start".into());}
             if plan::fresh_stats(f){
