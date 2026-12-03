@@ -485,3 +485,18 @@ If Phoenix keeps accessibility focus in the composer rather than the list,
 the diagnostic stops; it does not fall back to a tree search. Run only after
 the control and focused composer diagnostics; retain crash logs if a
 provider call fails. The live executor remains unchanged.
+
+### Manual draft read comparison
+
+Add `--manual-draft` to the native focused diagnostic with `--level text`.
+Use the same window and exact composer label, with other probes and the
+executor stopped. Manually type and erase harmless plain text, never submit
+or open slash-command menus. The one-second sampling interval is unchanged.
+The trace records stable_empty, stable_nonempty, transition (the two value
+reads differ), or inconsistent (equal values but different document text).
+Neither transition nor inconsistent certifies an actual stable draft.
+These are observations, not proof of atomicity; equal endpoints can hide
+intermediate changes. The test stops on provider errors or guard failure.
+No input, clipboard, text logging, enumeration or automatic focus recovery
+is added. The original empty-only mode is unchanged. This experiment
+covers editing, not command pickers, message submission or all tree updates.

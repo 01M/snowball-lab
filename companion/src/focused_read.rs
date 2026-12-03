@@ -16,10 +16,11 @@ pub fn run_menu(args:impl IntoIterator<Item=String>)->Result<()>{menu_read::run(
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 enum Level { Identity,Value,Text }
 #[derive(Debug,PartialEq,Eq)]
-struct Options { label:String, seconds:u64, level:Level }
+struct Options { label:String, seconds:u64, level:Level, manual_draft:bool }
 fn parse(args:impl IntoIterator<Item=String>)->Result<Options>{
     let mut args=args.into_iter();
     let(mut label,mut seconds,mut level)=(None,None,None);
+    let mut manual_draft=false;
     while let Some(arg)=args.next(){
         match arg.as_str(){
             "--test-composer" if label.is_none()=>{
@@ -38,10 +39,13 @@ fn parse(args:impl IntoIterator<Item=String>)->Result<Options>{
                     Some("text")=>Level::Text,_=>return Err("level must be identity, value or text".into()),
                 });
             }
+            "--manual-draft" if !manual_draft=>manual_draft=true,
             _=>return Err("unknown or repeated diagnostic option".into()),
         }
     }
-    Ok(Options{label:label.ok_or("exact --test-composer required")?,seconds:seconds.unwrap_or(60),level:level.unwrap_or(Level::Identity)})
+    let level=level.unwrap_or(Level::Identity);
+    if manual_draft && level!=Level::Text{return Err("manual draft requires --level text".into());}
+    Ok(Options{label:label.ok_or("exact --test-composer required")?,seconds:seconds.unwrap_or(60),level,manual_draft})
 }
 fn identity(hwnd:HWND)->Option<(u32,u32)>{
     unsafe{
@@ -112,9 +116,17 @@ fn valid_identity(expected:&str,expected_pid:u32,pid:i32,id:&str,label:&str,edit
 fn empty_consistent(value:&str,document:Option<&str>,recheck:Option<&str>)->bool{
     value.is_empty()&&document.is_none_or(|v|v==value)&&recheck.is_none_or(|v|v==value)
 }
+// Bracket the document read with two independent value reads.
+// A change is not a successful consistency check; no text is logged.
+fn draft_status(first:&str,document:&str,last:&str)->&'static str{
+    if first!=last{"transition"}
+    else if first!=document{"inconsistent"}
+    else if first.is_empty(){"stable_empty"}
+    else{"stable_nonempty"}
+}
 struct ComposerReader<'a>{automation:&'a IUIAutomation,guard:&'a WindowGuard,label:&'a str}
 impl ComposerReader<'_>{
-    fn sample(&self,trace:&mut Trace,level:Level)->Result<()>{
+    fn sample(&self,trace:&mut Trace,level:Level,manual_draft:bool)->Result<()>{
         let g=self.guard;
         let element=trace.read(g,"GetFocusedElement",||unsafe{self.automation.GetFocusedElement()})?;
         let pid=trace.read(g,"CurrentProcessId",||unsafe{element.CurrentProcessId()})?;
@@ -129,32 +141,39 @@ impl ComposerReader<'_>{
         if !valid_identity(self.label,g.identity.1,pid,&id,&label,edit,focused,visible,enabled){
             return Err("composer identity or focus guard failed".into());
         }
+        let mut status="ok";
         if level!=Level::Identity{
             let vp=trace.read(g,"GetCurrentPattern.Value",||unsafe{element.GetCurrentPattern(UIA_ValuePatternId)})?;
             let vp=trace.read(g,"Cast.Value",||vp.cast::<IUIAutomationValuePattern>())?;
             let value=trace.read(g,"CurrentValue",||unsafe{vp.CurrentValue()})?.to_string();
-            if !empty_consistent(&value,None,None){return Err("composer not empty".into());}
+            if !manual_draft && !empty_consistent(&value,None,None){return Err("composer not empty".into());}
             if level==Level::Text{
                 let tp=trace.read(g,"GetCurrentPattern.Text",||unsafe{element.GetCurrentPattern(UIA_TextPatternId)})?;
                 let tp=trace.read(g,"Cast.Text",||tp.cast::<IUIAutomationTextPattern>())?;
                 let range=trace.read(g,"DocumentRange",||unsafe{tp.DocumentRange()})?;
                 let doc=trace.read(g,"GetText",||unsafe{range.GetText(-1)})?.to_string();
                 let again=trace.read(g,"CurrentValue.Recheck",||unsafe{vp.CurrentValue()})?.to_string();
-                if !empty_consistent(&value,Some(&doc),Some(&again)){return Err("composer readings disagree".into());}
+                if manual_draft{
+                    status=draft_status(&value,&doc,&again);
+                }else if !empty_consistent(&value,Some(&doc),Some(&again)){return Err("composer readings disagree".into());}
             }
         }
         // Independent focus check; no retained element across samples.
         if !trace.read(g,"CurrentHasKeyboardFocus.Recheck",||unsafe{element.CurrentHasKeyboardFocus()})?.as_bool(){
             return Err("composer focus changed".into());
         }
-        trace.event("composer.sample","ok",None)
+        trace.event("composer.sample",status,None)
     }
 }
 pub fn run(args:impl IntoIterator<Item=String>)->Result<()>{
     let options=parse(args)?;
-    eprintln!("READ ONLY native STA diagnostic. Stop other Companion sessions and probes. Focus the configured empty composer in Discord in 5 seconds.");
+    if options.manual_draft{
+        eprintln!("READ ONLY native STA diagnostic. Stop other sessions. Focus the configured composer in 5 seconds. Manually type and erase harmless plain text; do not submit or open command menus.");
+    }else{
+        eprintln!("READ ONLY native STA diagnostic. Stop other Companion sessions and probes. Focus the configured empty composer in Discord in 5 seconds.");
+    }
     run_diagnostic(options.seconds,|automation,guard,trace|{
-        ComposerReader{automation,guard,label:&options.label}.sample(trace,options.level)
+        ComposerReader{automation,guard,label:&options.label}.sample(trace,options.level,options.manual_draft)
     })
 }
 fn run_diagnostic(seconds:u64,mut sample:impl FnMut(&IUIAutomation,&WindowGuard,&mut Trace)->Result<()>)->Result<()>{
@@ -181,11 +200,24 @@ mod tests{
     use super::*;
     fn options(args:&[&str])->Result<Options>{parse(args.iter().map(|s|s.to_string()))}
     #[test]fn diagnostic_options_are_strict(){
-        assert_eq!(options(&["--test-composer","local"]).unwrap(),Options{label:"local".into(),seconds:60,level:Level::Identity});
+        assert_eq!(options(&["--test-composer","local"]).unwrap(),Options{label:"local".into(),seconds:60,level:Level::Identity,manual_draft:false});
         assert_eq!(options(&["--test-composer","local","--seconds","10","--level","text"]).unwrap().level,Level::Text);
         for args in [vec![],vec!["--test-composer",""],vec!["--test-composer","local","--send-once"],vec!["--test-composer","local","--seconds","121"],vec!["--test-composer","local","--level","text","--level","value"]]{
             assert!(options(&args).is_err());
         }
+    }
+    #[test]fn manual_draft_requires_explicit_text_level(){
+        assert!(options(&["--test-composer","local","--level","text","--manual-draft"]).unwrap().manual_draft);
+        assert!(options(&["--test-composer","local","--manual-draft"]).is_err());
+        assert!(options(&["--test-composer","local","--level","value","--manual-draft"]).is_err());
+        assert!(options(&["--test-composer","local","--level","text","--manual-draft","--manual-draft"]).is_err());
+    }
+    #[test]fn manual_draft_classification(){
+        assert_eq!(draft_status("","",""),"stable_empty");
+        assert_eq!(draft_status("abc","abc","abc"),"stable_nonempty");
+        assert_eq!(draft_status("a","ab","ab"),"transition");
+        assert_eq!(draft_status("a","b","a"),"inconsistent");
+        assert_eq!(draft_status("a","a",""),"transition");
     }
     #[test]fn focused_identity_requires_all_guards(){
         let check=|pid,id,label,edit,focus,visible,enabled|valid_identity("local",42,pid,id,label,edit,focus,visible,enabled);
