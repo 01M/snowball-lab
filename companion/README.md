@@ -230,17 +230,20 @@ waiting one full interval after fresh stats and channel binding.
 Choose Bounded cooldown test cycle, import one verified human participant
 template, specify your own and expected target display names, and enter
 a limit of 1–16 actions (default 8). Pair and stage the template as before.
-Cycle uses the confirmed collect cooldown + 1 second and a fixed 3-second
-throw interval (user-verified cooldown). Command preparation adds its own
-delay. The cooldown clock
+Cycle uses the confirmed collect cooldown + 1 second and a 3000–3200 ms
+throw interval (user-verified 3-second cooldown plus a positive 0–200 ms
+timing margin). The margin is sampled once per interval, never reduces the
+base cooldown, and does not change collect timing. Command preparation adds
+its own delay. The cooldown clock
 uses local acceptance of Enter, not the later Tracker confirmation; a
 matching observation and the cleared composer still gate every next step.
 Local input acceptance is not proof of server receipt. The one-second
-post-result gap remains. Randomized confirmation latencies are exercised
-only in an offline timing fixture; no humanization or live jitter.
+post-result gap remains. The Activity log records the selected next throw
+interval. Offline fixtures exercise both variable confirmation latency and the
+bounds of the positive timing margin.
 It collects only if a full batch fits, otherwise throws when ready or waits.
-A one-second inter-action gap applies independently. No random delays,
-automatic retry, or unbounded background operation. Each pasted throw is
+A one-second inter-action gap applies independently. No automatic retry or
+unbounded background operation. Each pasted throw is
 checked twice before the guarded Enter request and each resulting event
 must match the Tracker delta. Stop on focus loss, unexpected event, stale
 inventory, cooldown refusal, altered clipboard, or the 180-second limit.

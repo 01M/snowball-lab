@@ -1,10 +1,13 @@
 //! Pure timing model for explicitly authorized test sessions.
-//! No jitter, no network requests, no retries.
+//! Positive-only timing margin; no network requests or retries.
 use crate::model::Command;
 use std::time::{Duration,Instant};
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher,Hasher};
 pub const MAX_STEPS:usize=64;
 pub const MAX_DURATION:Duration=Duration::from_secs(600);
 pub const THROW_INTERVAL:Duration=Duration::from_secs(3);
+pub const THROW_JITTER_MAX_MS:u64=200;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Limit{Bounded(usize),Unlimited}
 impl Limit{
@@ -14,14 +17,30 @@ impl Limit{
 pub fn expired(deadline:Option<Instant>,now:Instant)->bool{deadline.is_some_and(|d|now>=d)}
 pub struct Scheduler{
     cooldown:Duration, batch:u32, next_collect:Instant,next_throw:Instant,
+    jitter_seed:Option<u64>,
 }
 impl Scheduler{
     pub fn new(now:Instant,cooldown:u32,batch:u32)->Option<Self>{
+        // Session-local entropy; the PRNG is used only for a small timing margin.
+        Self::with_seed(now,cooldown,batch,Some(RandomState::new().build_hasher().finish()))
+    }
+    fn with_seed(now:Instant,cooldown:u32,batch:u32,jitter_seed:Option<u64>)->Option<Self>{
         if !(1..=600).contains(&cooldown)||!(1..=100).contains(&batch){return None;}
         let cooldown=Duration::from_secs(u64::from(cooldown)+1);
-        // Initial server timer is unknown. Wait one full cooldown.
-        Some(Self{cooldown,batch,next_collect:now+cooldown,next_throw:now+THROW_INTERVAL})
+        // Initial server timer is unknown. Wait at least one full cooldown.
+        let mut scheduler=Self{cooldown,batch,next_collect:now+cooldown,next_throw:now,jitter_seed};
+        let delay=scheduler.throw_delay();
+        scheduler.next_throw=now+delay;
+        Some(scheduler)
     }
+    fn throw_delay(&mut self)->Duration{
+        let margin=self.jitter_seed.as_mut().map_or(0,|seed|{
+            *seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (*seed>>32)%(THROW_JITTER_MAX_MS+1)
+        });
+        THROW_INTERVAL+Duration::from_millis(margin)
+    }
+    pub fn next_throw_at(&self)->Instant{self.next_throw}
     pub fn next(&self,now:Instant,balls:u32,capacity:u32)->Option<Command>{
         if capacity==0||balls>capacity{return None;}
         let room=capacity-balls;
@@ -36,7 +55,10 @@ impl Scheduler{
     pub fn completed(&mut self,command:Command,accepted_at:Instant){
         match command{
             Command::Collect=>self.next_collect=accepted_at+self.cooldown,
-            Command::Throw=>self.next_throw=accepted_at+THROW_INTERVAL,
+            Command::Throw=>{
+                let delay=self.throw_delay();
+                self.next_throw=accepted_at+delay;
+            },
             Command::Stats|Command::Shop=>{}, // Setup queries are outside the gameplay scheduler.
         }
     }
@@ -56,7 +78,7 @@ mod tests{
     }
     #[test]fn independent_timers_and_no_tiny_refill(){
         let t=Instant::now();
-        let mut s=Scheduler::new(t,18,5).unwrap();
+        let mut s=Scheduler::with_seed(t,18,5,None).unwrap();
         let at=|n|t+Duration::from_secs(n);
         assert_eq!(s.next(t,17,20),None);
         assert_eq!(s.next(at(2),17,20),None);
@@ -75,7 +97,7 @@ mod tests{
     #[test]fn synthetic_mixed_fixture(){
         let t=Instant::now();
         let at=|n|t+Duration::from_secs(n);
-        let mut scheduler=Scheduler::new(t,18,6).unwrap();
+        let mut scheduler=Scheduler::with_seed(t,18,6,None).unwrap();
         // Fixed fixture from verified shop parameters, not a live executor.
         assert_eq!(scheduler.next(at(0),18,20),None);
         let mut balls=18;
@@ -94,7 +116,7 @@ mod tests{
     }
     #[test]fn throw_interval_has_exact_three_second_boundary(){
         let t=Instant::now();
-        let mut s=Scheduler::new(t,18,6).unwrap();
+        let mut s=Scheduler::with_seed(t,18,6,None).unwrap();
         assert_eq!(THROW_INTERVAL,Duration::from_secs(3));
         let sent=t+THROW_INTERVAL;
         assert_eq!(s.next(sent-Duration::from_millis(1),20,20),None);
@@ -105,7 +127,7 @@ mod tests{
     }
     #[test]fn acceptance_and_confirmation_are_separate_clocks(){
         let t=Instant::now();
-        let mut s=Scheduler::new(t,18,6).unwrap();
+        let mut s=Scheduler::with_seed(t,18,6,None).unwrap();
         let sent=t+THROW_INTERVAL;
         let confirmed=sent+Duration::from_millis(1300);
         // Caller records completion only after a matching observation.
@@ -125,7 +147,7 @@ mod tests{
         for _ in 0..1000 {
             seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1);
             let latency=Duration::from_millis((seed>>32)%8001);
-            let mut s=Scheduler::new(t,18,6).unwrap();
+            let mut s=Scheduler::with_seed(t,18,6,None).unwrap();
             let sent=t+THROW_INTERVAL;
             let confirmed=sent+latency;
             s.completed(Command::Throw,sent);
@@ -137,11 +159,41 @@ mod tests{
             assert_eq!(s.next(sent+THROW_INTERVAL-Duration::from_millis(1),19,20),None);
         }
     }
+    #[test]fn positive_throw_jitter_is_bounded_and_stable(){
+        let t=Instant::now();
+        let max=THROW_INTERVAL+Duration::from_millis(THROW_JITTER_MAX_MS);
+        let live=Scheduler::new(t,18,6).unwrap();
+        assert!(live.jitter_seed.is_some());
+        assert!((THROW_INTERVAL..=max).contains(&live.next_throw_at().duration_since(t)));
+        let mut s=Scheduler::with_seed(t,18,6,Some(0x5eed)).unwrap();
+        let mut copy=Scheduler::with_seed(t,18,6,Some(0x5eed)).unwrap();
+        let mut seen=std::collections::BTreeSet::new();
+        for n in 0..1000{
+            let sent=t+Duration::from_secs(4*n+4);
+            s.completed(Command::Throw,sent);
+            copy.completed(Command::Throw,sent);
+            let due=s.next_throw_at();
+            let delay=due.duration_since(sent);
+            assert!((THROW_INTERVAL..=max).contains(&delay));
+            assert_eq!(due,copy.next_throw_at());
+            assert_eq!(s.next(due-Duration::from_millis(1),19,20),None);
+            assert_eq!(s.next(due,19,20),Some(Command::Throw));
+            assert_eq!(s.next_throw_at(),due);
+            seen.insert(delay);
+        }
+        assert!(seen.len()>1);
+        let due=s.next_throw_at();
+        let collect=t+Duration::from_secs(4005);
+        s.completed(Command::Collect,collect);
+        assert_eq!(s.next_throw_at(),due);
+        assert_eq!(s.next(collect+Duration::from_millis(18999),0,20),None);
+        assert_eq!(s.next(collect+Duration::from_secs(19),0,20),Some(Command::Collect));
+    }
     #[test]fn invalid_timing_and_empty(){
         let t=Instant::now();
-        assert!(Scheduler::new(t,0,5).is_none());
-        assert!(Scheduler::new(t,18,0).is_none());
-        let s=Scheduler::new(t,18,5).unwrap();
+        assert!(Scheduler::with_seed(t,0,5,None).is_none());
+        assert!(Scheduler::with_seed(t,18,0,None).is_none());
+        let s=Scheduler::with_seed(t,18,5,None).unwrap();
         assert_eq!(s.next(t,0,20),None);
         assert_eq!(s.next(t+Duration::from_secs(20),20,20),Some(Command::Throw));
         assert_eq!(s.next(t+Duration::from_secs(20),21,20),None);

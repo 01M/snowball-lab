@@ -739,7 +739,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     let deadline=cycle_steps.map_or(Some(started+Duration::from_secs(180)),|mode|mode.deadline(started));
     let mut scheduler=if cycle_steps.is_some(){
         let (cooldown,batch)=baseline.snapshot.timing.ok_or("cycle requires timing from the v3 plugin and fresh /stats")?;
-        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, full-batch threshold {batch}; throw interval {}s from local input acceptance, confirmation still required.",crate::cycle::THROW_INTERVAL.as_secs());
+        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, full-batch threshold {batch}; throw interval {}ms + 0–{}ms from local input acceptance, confirmation still required.",crate::cycle::THROW_INTERVAL.as_millis(),crate::cycle::THROW_JITTER_MAX_MS);
         Some(crate::cycle::Scheduler::new(Instant::now(),cooldown,batch).ok_or("invalid timing")?)
     }else{None};
     let mut index=0u64;
@@ -861,6 +861,9 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             // cleared composer. Local input acceptance is not server receipt.
             let accepted_at=input_accepted_at.ok_or("confirmed cycle action missing local acceptance time")?;
             s.completed(command,accepted_at);
+            if command==Command::Throw{
+                println!("Next throw interval: {} ms (from local input acceptance).",s.next_throw_at().saturating_duration_since(accepted_at).as_millis());
+            }
         }
         println!("Step {step}/{total_label}: matching Tracker event observed ({})",baseline.result.wire());
         index=step;

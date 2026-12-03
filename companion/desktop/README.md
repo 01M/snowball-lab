@@ -266,3 +266,12 @@ TrackerMisses and TrackerCollects, independent of confirmed-step counts.
 These are complete observed event counts, not proof of command attribution.
 The ended Overview uses its existing subtitle for the non-live label.
 No automatic restart or focus capture.
+
+### Positive throw timing margin
+
+The bounded and unlimited test-cycle executors use a 3000–3200 ms local
+throw interval (positive 0–200 ms timing margin sampled once per interval).
+The Session configuration and worker Activity log show the range, and the log
+records the actual selected interval after each confirmed throw. Collect timing,
+confirmation, foreground and composer checks, and stop behavior are unchanged.
+The margin is not a guarantee of server receipt or an anti-detection feature.
