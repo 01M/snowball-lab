@@ -192,7 +192,9 @@ impl Workspace {
     }
     pub fn calculate_interactive(&mut self,c:Context,task:Task)->Result<RunStatus,RequestError>{
         self.observe(Some(&c));
-        if task_bound(c,task)>INTERACTIVE_ACTION_LIMIT { return Err(RequestError::InteractiveBudget); }
+        let allowed=match task{Task::Strategy(_)=>strategy_allowed(c),
+            _=>task_bound(c,task)<=INTERACTIVE_ACTION_LIMIT};
+        if !allowed { return Err(RequestError::InteractiveBudget); }
         self.calculate(c,task)
     }
 

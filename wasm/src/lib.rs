@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.2.0-dev.9.
+//! Snowball Bot observation; local archive 2.2.0-dev.10.
 mod core;
 mod archive;
 mod board;
@@ -40,20 +40,21 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3 }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
 ];
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum EconomySection { Shop, Compare, Simulation, Timing, Catalog, Planner }
+enum EconomySection { Shop, Compare, Simulation, Timing, Catalog, Planner, Endgame }
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum PlannerPane { Strategy, Forecast, Payback }
-const ECONOMY_SECTIONS: [(Hook, EconomySection, &str);6] = [
+const ECONOMY_SECTIONS: [(Hook, EconomySection, &str);7] = [
     (Hook::EconomyShop, EconomySection::Shop, "Shop"),
     (Hook::EconomyCompare, EconomySection::Compare, "Comparison"),
     (Hook::EconomySimulation, EconomySection::Simulation, "Simulation"),
     (Hook::EconomyPlanner, EconomySection::Planner, "Planner"),
+    (Hook::EconomyEndgame, EconomySection::Endgame, "Endgame"),
     (Hook::EconomyTiming, EconomySection::Timing, "Timing"),
     (Hook::EconomyCatalog, EconomySection::Catalog, "Catalog"),
 ];
@@ -151,6 +152,7 @@ thread_local! {
     static PLANNER_OBJECTIVE: Cell<optimizer::Objective> = const { Cell::new(optimizer::Objective::Hits) };
     static PLANNER_PANE: Cell<PlannerPane> = const { Cell::new(PlannerPane::Strategy) };
     static PLANNER_PAYBACK: Cell<usize> = const { Cell::new(0) };
+    static ENDGAME_SETTINGS: Cell<endgame::Settings> = const { Cell::new(endgame::Settings::DEFAULT) };
     static SHOP_STATUS: RefCell<&'static str> = const { RefCell::new("Waiting for shop") };
     static SUBS: RefCell<Vec<Subscription>> = const { RefCell::new(Vec::new()) };
 }
@@ -283,7 +285,7 @@ fn sync_account()->Option<u64>{
         TREND_CHART.set((PlotSize::Wide,false));BALANCE_CHART.set((PlotSize::Wide,true));BALANCE_SCOPE.set(Hook::BalanceAll);BOARD_DETAILS.set(false);DIAGNOSTIC_DETAILS.set(false);SESSION_DETAILS.set(false);ECONOMY_DETAILS.set(false);DIAGNOSTIC_SECTION.set(Hook::DiagnosticStatus);
         let mut navigation=LAST_SCREEN.get();navigation.reset();LAST_SCREEN.set(navigation);
         JOURNAL_PAGE.set(0);RANK_PAGE.set(0);ARCHIVE_PAGE.set(0);JOURNAL_FILTER.set(journal::EventFilter::All);ARCHIVE_THROWS.set(false);
-        TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());PLANNER_SETTINGS.set(planner::Settings::DEFAULT);PLANNER_OBJECTIVE.set(optimizer::Objective::Hits);PLANNER_PANE.set(PlannerPane::Strategy);PLANNER_PAYBACK.set(0);SHOP_STATUS.set("Waiting for shop");*old=user;
+        TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());PLANNER_SETTINGS.set(planner::Settings::DEFAULT);PLANNER_OBJECTIVE.set(optimizer::Objective::Hits);PLANNER_PANE.set(PlannerPane::Strategy);PLANNER_PAYBACK.set(0);ENDGAME_SETTINGS.set(endgame::Settings::DEFAULT);SHOP_STATUS.set("Waiting for shop");*old=user;
         let Some(me)=user else{SAVE_STATUS.set("Waiting for account");return;};
         load_history(me);
         load_extra_ranks(me);
@@ -291,7 +293,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.9: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.10: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -377,7 +379,7 @@ fn persist(me:u64,message:u64,time:u64){
         match storage::set(&key,&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
             Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.9: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.10: storage error: {e:?}"));}
         }
     });
 }
@@ -558,7 +560,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.2.0-dev.9: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.2.0-dev.10: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -693,7 +695,7 @@ fn observe(tag:Hook,payload:&Payload){
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
     planner_observe();
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.9: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.10: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -1300,7 +1302,7 @@ fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
                 else{text(root,"Planner has no calculation for this goal.",TextStyle::Muted,None)}
             },
             PlannerPane::Forecast=>{
-                if c.remaining().count()==0{text(root,"Current account already MAX.",TextStyle::Body,Some(GREEN))}
+                if c.remaining().count()==0{text(root,"Snapshot starts at MAX.",TextStyle::Body,Some(GREEN))}
                 else{planner_max_result(root,r)}
             },
             PlannerPane::Payback=>planner_payback_result(root,r,index),
@@ -1331,9 +1333,10 @@ fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
     text(root,"Save for next purchase; no automatic actions.",TextStyle::Muted,None)?;
     Ok(())
 }
-fn planner_active()->bool{
+fn planner_active()->bool{economy_section_active(EconomySection::Planner)}
+fn economy_section_active(section:EconomySection)->bool{
     let account=ACCOUNT.with_borrow(|a|*a);
-    ECONOMY_SECTION.with_borrow(|s|*s==EconomySection::Planner)&&
+    ECONOMY_SECTION.with_borrow(|s|*s==section)&&
         PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy&&p.view.body_valid()
             &&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account))
 }
@@ -1399,10 +1402,145 @@ fn planner_press(tag:Hook)->Result<(),String>{
     update(Hook::Economy)
 }
 
+fn endgame_inventory(t:&TrackerView)->Option<u32>{
+    // Only copy an explicitly verified, reference-compatible MAX inventory.
+    let c=planner_context(t).ok()?;
+    (c.remaining().count()==0).then(||c.start().balls())
+}
+fn endgame_observation(interval:u32)->Result<endgame::Comparison,endgame::ObservationError>{
+    let account=ACCOUNT.with_borrow(|a|*a).ok_or(endgame::ObservationError::NoFreshStats)?;
+    let observed=TRACKER.with_borrow(|t|SHOP.with_borrow(|q|HISTORY.with_borrow(|h|{
+        let quotes=h.as_ref().filter(|h|h.account==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
+        JOURNAL.with_borrow(|j|endgame::observe_max(account,t,j.as_ref(),q.as_ref(),quotes))
+    })))?;
+    endgame::compare(observed,interval)
+}
+fn endgame_reason(e:endgame::ObservationError)->String{
+    use endgame::ObservationError::*;
+    match e{
+        NoFreshStats=>tr("Run /stats with no target, then press Refresh.").to_owned(),
+        NotMax=>tr("Personal comparison requires a MAX account.").to_owned(),
+        ReferenceConflict(e)=>planner_reason(planner::ContextError::Reference(e)),
+        NoJournal=>tr("Personal journal unavailable.").to_owned(),
+        WrongAccount|InconsistentJournal=>tr("Retained observations do not match verified state.").to_owned(),
+        InsufficientSample=>lf!("Need at least {} accepted throws and {}s of eligible receipts.","Нужно не менее {} принятых бросков и {} с подходящих наблюдений.",endgame::MIN_THROWS,endgame::MIN_SPAN_MS/1000),
+        InvalidInterval=>tr("Invalid throw interval.").to_owned(),
+    }
+}
+fn endgame_number(value:f64)->String{decimal_ui(format!("{value:.1}"))}
+fn endgame_comparison(root:&Node,c:endgame::Comparison)->Result<(),String>{
+    let o=c.observed;let p=c.reference;
+    text(root,"Observed MAX activity",TextStyle::Heading,Some(ICE))?;
+    text(root,&lf!("Receipt span: {} · {} throws · {} retained events","Интервал получения: {} · {} бросков · {} записей",locale::precise_duration(PREFERENCES.get().language,o.span_ms),o.throws(),o.events),TextStyle::Body,None)?;
+    text(root,&lf!("From {} to {}","С {} до {}",utc(o.first_ms),utc(o.last_ms)),TextStyle::Muted,None)?;
+    text(root,&lf!("Last receipt: {}","Последнее наблюдение: {}",receipt_label(o.last_ms,now())),TextStyle::Muted,None)?;
+    text(root,"Receipt span includes pauses; not active play time.",TextStyle::Muted,None)?;
+    let table=grid_node(4)?;
+    for label in ["PER HOUR","OBSERVED","MODEL","RATIO"]{cell(&table,label,TextStyle::Label,None)?;}
+    for (label,a,b,r) in [
+        ("Throws",o.throws_per_hour(),p.throws_per_hour(),c.throw_rate_pct),
+        ("Hits",o.hits_per_hour(),p.hits_per_hour(),c.hit_rate_pct_of_model),
+        ("Gross coins",o.coins_per_hour(),p.coins_per_hour(),c.coin_rate_pct),
+    ]{
+        cell(&table,label,TextStyle::Body,None)?;
+        cell(&table,&endgame_number(a),TextStyle::Body,Some(ICE))?;
+        cell(&table,&endgame_number(b),TextStyle::Body,None)?;
+        cell(&table,&format!("{}%",endgame_number(r)),TextStyle::Body,None)?;
+    }
+    root.insert(&table,None);
+    text(root,&lf!("Observed accuracy: {}% · {} hits / {} misses","Наблюдаемая точность: {}% · {} попад. / {} пром.",endgame_number(o.hit_rate_pct()),o.hits,o.misses),TextStyle::Body,None)?;
+    text(root,&lf!("Earned: {} coins · Collected: {} in {} collects","Заработано: {} монет · Собрано: {} за {} сборов",grouped(u128::from(o.earned)),o.gathered,o.collects),TextStyle::Body,None)?;
+    text(root,&lf!("Model uses the receipt span (rounded up), {}s interval and {} starting snowballs.","Модель использует интервал наблюдений (с округлением вверх), шаг {} с и {} начальных снежков.",p.interval,o.starting_balls),TextStyle::Muted,None)?;
+    text(root,"Ratios may exceed 100%; the model is not a hard limit.",TextStyle::Muted,None)?;
+    if !o.shovel_checked{text(root,"Shovel yield assumed from level; no matching shop.",TextStyle::Muted,None)?;}
+    if ECONOMY_DETAILS.get(){
+        text(root,&lf!("Cooldown responses: throw {} · collect {} · empty {}","Ответы: кулдаун броска {} · сбора {} · пусто {}",o.throw_cooldowns,o.collect_cooldowns,o.empty),TextStyle::Body,None)?;
+        text(root,&lf!("Largest receipt gap: {} · ending snowballs: {}","Наибольший разрыв наблюдений: {} · снежков в конце: {}",display_span(o.longest_receipt_gap_ms),o.ending_balls),TextStyle::Muted,None)?;
+        text(root,"Retained receipts only; missing activity is not reconstructed.",TextStyle::Muted,None)?;
+    }
+    Ok(())
+}
+fn endgame_view(root:&Node,t:&TrackerView)->Result<(),String>{
+    text(root,"Endgame analytics",TextStyle::Heading,Some(ICE))?;
+    text(root,&lf!("Hypothetical reference MAX · {}","Справочный сценарий MAX · {}",catalog::REFERENCE_DATE),TextStyle::Label,None)?;
+    let effects:[u32;4]=std::array::from_fn(|i|catalog::reference_effect(i,catalog::CAPS[i]).expect("reference MAX"));
+    grid(root,&[("Capacity",&effects[0].to_string(),ICE),("Per collect",&effects[1].to_string(),ICE),
+        ("Hit chance",&format!("{}%",effects[2]),GREEN),("Collect cooldown",&lf!("{}s","{} с",effects[3]),ICE)])?;
+    let s=ENDGAME_SETTINGS.get();
+    let controls=row()?;
+    text(&controls,"Throw interval",TextStyle::Label,None)?;
+    planner_button(&controls,Hook::EndgameIntervalDown,"−",false,s.interval()<=OBSERVED_THROW_COOLDOWN)?;
+    text(&controls,&lf!("{}s","{} с",s.interval()),TextStyle::Body,Some(ICE))?;
+    planner_button(&controls,Hook::EndgameIntervalUp,"+",false,s.interval()>=MAX_INTERVAL)?;
+    root.insert(&controls,None);
+    let controls=row()?;
+    text(&controls,"Planning horizon",TextStyle::Label,None)?;
+    planner_button(&controls,Hook::EndgameHorizonDown,"−",false,s.horizon()==endgame::Settings::HORIZONS[0])?;
+    text(&controls,&display_span(u64::from(s.horizon())*1000),TextStyle::Body,Some(ICE))?;
+    planner_button(&controls,Hook::EndgameHorizonUp,"+",false,s.horizon()==endgame::Settings::HORIZONS[5])?;
+    root.insert(&controls,None);
+    let controls=row()?;
+    text(&controls,"Starting snowballs",TextStyle::Label,None)?;
+    planner_button(&controls,Hook::EndgameBallsDown,"−",false,s.balls()==0)?;
+    text(&controls,&format!("{} / {}",s.balls(),effects[0]),TextStyle::Body,Some(ICE))?;
+    planner_button(&controls,Hook::EndgameBallsUp,"+",false,s.balls()==effects[0])?;
+    root.insert(&controls,None);
+    let controls=row()?;
+    planner_button(&controls,Hook::EndgameEmpty,"Empty inventory",false,s.balls()==0)?;
+    planner_button(&controls,Hook::EndgameFull,"Full inventory",false,s.balls()==effects[0])?;
+    planner_button(&controls,Hook::EndgameCopyInventory,"Copy MAX inventory",false,endgame_inventory(t).is_none())?;
+    planner_button(&controls,Hook::EndgameReset,"Reset endgame",false,s==endgame::Settings::DEFAULT)?;
+    root.insert(&controls,None);
+    let p=s.project();
+    divider(root)?;
+    text(root,&lf!("Projected totals · {}","Расчётные итоги · {}",display_span(u64::from(p.horizon)*1000)),TextStyle::Heading,Some(ICE))?;
+    grid(root,&[("Throws",&grouped(u128::from(p.throws)),ICE),
+        ("Expected hits",&endgame_number(p.expected_hits_x100 as f64/100.0),GREEN),
+        ("Expected gross coins",&endgame_number(p.expected_coins_x100 as f64/100.0),GOLD),
+        ("Collects",&grouped(u128::from(p.collects)),ICE)])?;
+    text(root,&lf!("Gathered: {} · Ending snowballs: {}","Собрано: {} · Снежков в конце: {}",p.gathered,p.ending_balls),TextStyle::Body,None)?;
+    text(root,&lf!("Per hour: {} throws · {} hits · {} coins","За час: {} бросков · {} попад. · {} монет",endgame_number(p.throws_per_hour()),endgame_number(p.hits_per_hour()),endgame_number(p.coins_per_hour())),TextStyle::Muted,None)?;
+    text(root,"Both cooldowns initially ready; network delay excluded.",TextStyle::Muted,None)?;
+    text(root,"Expected rewards, not guaranteed results.",TextStyle::Muted,None)?;
+    if ECONOMY_DETAILS.get(){text(root,&lf!("Modeled actions: {} · No purchases","Действий модели: {} · Без покупок",p.actions),TextStyle::Muted,None)?;}
+    divider(root)?;
+    match endgame_observation(s.interval()){
+        Ok(c)=>endgame_comparison(root,c)?,
+        Err(e)=>{
+            text(root,"Observed MAX activity",TextStyle::Heading,Some(ICE))?;
+            text(root,&endgame_reason(e),TextStyle::Body,Some(GOLD))?;
+            text(root,"Reference projection does not require personal history.",TextStyle::Muted,None)?;
+        },
+    }
+    text(root,"Refresh updates the local snapshot; no automatic game actions.",TextStyle::Muted,None)?;
+    Ok(())
+}
+fn endgame_press(tag:Hook)->Result<(),String>{
+    if !economy_section_active(EconomySection::Endgame){return Ok(());}
+    let mut s=ENDGAME_SETTINGS.get();
+    match tag{
+        Hook::EndgameIntervalDown=>s.adjust_interval(-1),
+        Hook::EndgameIntervalUp=>s.adjust_interval(1),
+        Hook::EndgameHorizonDown=>s.adjust_horizon(-1),
+        Hook::EndgameHorizonUp=>s.adjust_horizon(1),
+        Hook::EndgameBallsDown=>s.adjust_balls(-1),
+        Hook::EndgameBallsUp=>s.adjust_balls(1),
+        Hook::EndgameEmpty=>s.adjust_balls(i32::MIN),
+        Hook::EndgameFull=>s.adjust_balls(i32::MAX),
+        Hook::EndgameCopyInventory=>{
+            if let Some(balls)=TRACKER.with_borrow(|t|endgame_inventory(&t.view())){s.copy_inventory(balls);}
+        },
+        Hook::EndgameReset=>s=endgame::Settings::DEFAULT,
+        _=>return Ok(()),
+    }
+    ENDGAME_SETTINGS.set(s);update(Hook::Economy)
+}
+
 fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let section=ECONOMY_SECTION.with_borrow(|s|*s);
 
     if section==EconomySection::Planner{return planner_view(root,t);}
+    if section==EconomySection::Endgame{return endgame_view(root,t);}
     if section==EconomySection::Catalog{
         return catalog_view(root,t);
     }
@@ -1734,7 +1872,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.2.0-dev.9",&sunbird_version(),statuses);
+    let data=report.render("2.2.0-dev.10",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -2180,7 +2318,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.2.0-dev.9", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.2.0-dev.10", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -2384,15 +2522,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.2.0-dev.9",
-    version: "2.2.0-dev.9",
+    description: "Snowball Lab observer and offline economy; 2.2.0-dev.10",
+    version: "2.2.0-dev.10",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.2.0-dev.9".to_owned(),
+            label: "Snowball Lab 2.2.0-dev.10".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -2408,7 +2546,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.2.0-dev.9: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
+        write(Level::Info, "Snowball Lab 2.2.0-dev.10: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -2528,7 +2666,7 @@ impl Plugin for Preview {
                     ECONOMY_SECTION.set(EconomySection::Catalog);update(Hook::Economy)
                 }else{Ok(())}
             },
-            (Hook::EconomyShop | Hook::EconomyCompare | Hook::EconomySimulation | Hook::EconomyTiming | Hook::EconomyPlanner, Event::Press) => {
+            (Hook::EconomyShop | Hook::EconomyCompare | Hook::EconomySimulation | Hook::EconomyTiming | Hook::EconomyPlanner | Hook::EconomyEndgame, Event::Press) => {
                 let active=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy));
                 if !active{Ok(())}else{
                     if let Some((_,section,_))=ECONOMY_SECTIONS.iter().find(|(hook,_,_)|*hook==tag){
@@ -2538,6 +2676,7 @@ impl Plugin for Preview {
                 }
             },
             (Hook::PlannerHits|Hook::PlannerCoins|Hook::PlannerMax|Hook::PlannerIntervalDown|Hook::PlannerIntervalUp|Hook::PlannerHorizonDown|Hook::PlannerHorizonUp|Hook::PlannerReset|Hook::PlannerCalculate|Hook::PlannerStrategyPane|Hook::PlannerForecastPane|Hook::PlannerPaybackPane|Hook::PlannerFindMax|Hook::PlannerForecastCalculate|Hook::PlannerPayback0|Hook::PlannerPayback1|Hook::PlannerPayback2|Hook::PlannerPayback3|Hook::PlannerPaybackCalculate0|Hook::PlannerPaybackCalculate1|Hook::PlannerPaybackCalculate2|Hook::PlannerPaybackCalculate3,Event::Press)=>planner_press(tag),
+            (Hook::EndgameIntervalDown|Hook::EndgameIntervalUp|Hook::EndgameHorizonDown|Hook::EndgameHorizonUp|Hook::EndgameBallsDown|Hook::EndgameBallsUp|Hook::EndgameEmpty|Hook::EndgameFull|Hook::EndgameCopyInventory|Hook::EndgameReset,Event::Press)=>endgame_press(tag),
             (Hook::TimingAMinus | Hook::TimingAPlus | Hook::TimingBMinus | Hook::TimingBPlus | Hook::TimingCMinus | Hook::TimingCPlus | Hook::TimingReset, Event::Press) => {
                 let active=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy));
                 if !active||ECONOMY_SECTION.with_borrow(|s|*s!=EconomySection::Timing){Ok(())}else{
@@ -2555,7 +2694,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.9: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.10: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

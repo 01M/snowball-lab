@@ -57,7 +57,11 @@ Economy adds Planner alongside legacy analysis. Local settings and one selected 
 
 ## 2.2.0-dev.9: forecast and payback UI
 
-Planner adds three internal panes with shared settings and workspace. MAX forecast requires the exact current FastestMax result, with navigation-only shortcut to that goal; never invokes search implicitly. Already MAX requires no forecast. Payback selects one next level and calculates only that pair of paths per seed. All-run reached counts and P10/P50/P90 preserve unresolved ranks, signed mean differences include all runs, conditional post-purchase recovery durations include only recovered runs, and isolated recovery is explicitly limited to horizon. Frozen snapshots keep original input/source metadata. Independent action bounds under the same provisional ceiling; current pane and selected upgrade checked on press. No storage or new host permissions. Two new native tests and label coverage; CI pending.
+Planner adds three internal panes with shared settings and workspace. MAX forecast requires the exact current FastestMax result, with navigation-only shortcut to that goal; never invokes search implicitly. Already MAX requires no forecast. Payback selects one next level and calculates only that pair of paths per seed. All-run reached counts and P10/P50/P90 preserve unresolved ranks, signed mean differences include all runs, conditional post-purchase recovery durations include only recovered runs, and isolated recovery is explicitly limited to horizon. Frozen snapshots keep original input/source metadata. Independent action bounds under the same provisional ceiling; current pane and selected upgrade checked on press. No storage or new host permissions. Two new native tests and label coverage; CI #89 passed 227/227 and WASM.
+
+## 2.2.0-dev.10: endgame UI
+
+Economy adds Endgame, independent hypothetical MAX with separate bounded local controls, explicit current MAX inventory copy and theoretical totals/rates. On manual redraw only, at most one projection and one retained receipt-suffix comparison; no optimizer or forecast calls. Show observed interval, receipt age, sample counts, observed and modeled hourly rates using their own denominators, unclamped ratios and unavailable reasons. Account change resets local controls; reference projection works without stats. Two new tests and localization coverage, CI and Phoenix pending.
 
 ## Current Rust modules
 

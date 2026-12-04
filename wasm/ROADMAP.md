@@ -24,14 +24,15 @@ The complete [reference economy](../GAME_MECHANICS.md) now supports multi-level 
 | 4 | Search policies for hits, ending balance and time to MAX; stop-investing option, independent validation against exhaustive small cases and held-out seeds | dev.4 CI #84 passed 201/201 and WASM; native/host latency and wider search-quality assessment pending |
 | 5 | Time-to-MAX distributions and upgrade payback; no false precision or guaranteed rank forecast | dev.5 CI #85 passed 209/209 and WASM; UI deferred |
 | 6 | Endgame estimates and actual observed rate comparison | dev.6 CI #86 passed 217/217 and WASM |
-| 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | In progress: dev.7 CI #87 passed 223/223 and native timing; dev.8 CI #88 passed 225/225 and WASM; dev.9 MAX forecast/payback UI source complete, CI/host pending |
+| 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | In progress: dev.7 CI #87 passed 223/223 and native timing; dev.8 CI #88 passed 225/225 and WASM; dev.9 CI #89 passed 227/227; dev.10 Endgame UI source complete, CI/host pending |
 
 ### Stage 7 integration sequence
 
 - dev.7: host-independent controls, scope-aware snapshot cache, explicit calculation requests and native timing evidence. No new UI call sites yet.
 - dev.8: bilingual Planner UI, explicit strategy task, frozen input snapshot, provisional 8M simulated-action synchronous gate, account/evidence invalidation. Host measurements pending.
 - dev.9: MAX forecast and isolated next-level payback panes, shared settings/cache, explicit separately gated tasks, censor-aware display.
-- Then: endgame UI, bilingual/narrow-window polish, native/host profiling and regression review. Further dev builds as needed. Do not tag or publish without approval. See [integration contract](PLANNER.md).
+- dev.10: independent Endgame reference controls, receipt-span comparison with explicit evidence limits; no heavy automatic tasks.
+- Then: bilingual/narrow-window polish, native/host profiling and regression review. Further dev builds as needed. Do not tag or publish without approval. See [integration contract](PLANNER.md).
 
 There are only 4,356 level combinations but many distinct paths, balances, inventories and cooldown states. A level tuple alone is not a sufficient simulation state. Do not enumerate all purchase permutations or label a bounded heuristic globally optimal. Keep the existing 2.1.2 one-step simulator as a regression baseline. Select deterministic limits and compare search quality before choosing UI defaults. Reference prices never become valid purchase evidence; observed changes must not silently extrapolate into future levels. Update in place; stable release/distribution stay untouched during development.
 

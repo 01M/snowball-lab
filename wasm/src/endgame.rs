@@ -7,6 +7,41 @@ use crate::history::Quote;
 use crate::journal::{Journal,Entry,Event,LIMIT};
 use crate::progression::{self,Start,Scenario};
 
+/// Reference-only local controls, never persisted or linked to account
+/// inventory. A user can explicitly copy a compatible current inventory.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Settings {
+    interval:u32,
+    horizon_index:usize,
+    balls:u32,
+}
+impl Settings {
+    pub const HORIZONS:[u32;6]=[900,1800,3600,10800,21600,43200];
+    pub const DEFAULT:Self=Self{interval:5,horizon_index:2,balls:35};
+    pub fn interval(self)->u32{self.interval}
+    pub fn horizon(self)->u32{Self::HORIZONS[self.horizon_index]}
+    pub fn balls(self)->u32{self.balls}
+    pub fn adjust_interval(&mut self,delta:i32){
+        self.interval=self.interval.saturating_add_signed(delta)
+            .clamp(OBSERVED_THROW_COOLDOWN,MAX_INTERVAL);
+    }
+    pub fn adjust_horizon(&mut self,delta:i32){
+        self.horizon_index=self.horizon_index.saturating_add_signed(delta as isize)
+            .min(Self::HORIZONS.len()-1);
+    }
+    pub fn adjust_balls(&mut self,delta:i32){
+        self.balls=self.balls.saturating_add_signed(delta)
+            .min(catalog::reference_effect(0,CAPS[0]).expect("reference capacity"));
+    }
+    pub fn copy_inventory(&mut self,balls:u32)->bool{
+        if balls>catalog::reference_effect(0,CAPS[0]).expect("reference capacity"){return false;}
+        self.balls=balls;true
+    }
+    pub fn project(self)->Projection{
+        reference_max(self.balls(),self.interval(),self.horizon()).expect("validated controls")
+    }
+}
+
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Projection {
     pub horizon:u32,
@@ -20,6 +55,14 @@ pub struct Projection {
     pub expected_hits_x100:u64,
     pub expected_coins_x100:u64,
     pub actions:u32,
+}
+
+impl Projection {
+    /// Normalize using this projection's own modeled duration, not a
+    /// receipt window rounded differently or the user's selected horizon.
+    pub fn throws_per_hour(self)->f64{f64::from(self.throws)*3600.0/f64::from(self.horizon)}
+    pub fn hits_per_hour(self)->f64{self.expected_hits_x100 as f64*36.0/f64::from(self.horizon)}
+    pub fn coins_per_hour(self)->f64{self.expected_coins_x100 as f64*36.0/f64::from(self.horizon)}
 }
 
 /// Available independently of any account, history, or current shop.
@@ -224,6 +267,41 @@ mod tests {
                 outcome,id,1000+(i+1)*6000).unwrap()));
         }
         (t,j)
+    }
+
+    #[test]
+    fn controls_are_bounded_and_reference_independent(){
+        let mut s=Settings::DEFAULT;
+        assert_eq!((s.interval(),s.horizon(),s.balls()),(5,3600,35));
+        assert_eq!(s.project(),reference_max(35,5,3600).unwrap());
+        s.adjust_interval(i32::MIN);s.adjust_horizon(i32::MIN);s.adjust_balls(i32::MIN);
+        assert_eq!((s.interval(),s.horizon(),s.balls()),(3,900,0));
+        s.adjust_interval(i32::MAX);s.adjust_horizon(i32::MAX);s.adjust_balls(i32::MAX);
+        assert_eq!((s.interval(),s.horizon(),s.balls()),(60,43200,35));
+        assert!(!s.copy_inventory(36));assert_eq!(s.balls(),35);
+        assert!(s.copy_inventory(17));assert_eq!(s.balls(),17);
+        let p=s.project();assert_eq!(p.starting_balls,17);
+        assert!(p.actions<=p.horizon.div_ceil(crate::economy::GAP));
+    }
+
+    #[test]
+    fn rates_use_own_span_and_comparison_is_not_clamped(){
+        let p=reference_max(35,5,3600).unwrap();
+        assert_eq!((p.throws_per_hour(),p.hits_per_hour(),p.coins_per_hour()),(720.0,648.0,6696.0));
+        let (t,mut j)=fixture();
+        // Non-integer receipt span, model horizon rounded up.
+        j.entries.last_mut().unwrap().time+=501;
+        let observed=observe_max(42,&t,Some(&j),None,&[]).unwrap();
+        let c=compare(observed,15).unwrap();
+        assert_eq!(c.reference.horizon,73);
+        assert_eq!(c.reference.starting_balls,observed.starting_balls);
+        assert!(c.throw_rate_pct>100.0);
+        for (ratio,actual,model) in [
+            (c.throw_rate_pct,observed.throws_per_hour(),c.reference.throws_per_hour()),
+            (c.hit_rate_pct_of_model,observed.hits_per_hour(),c.reference.hits_per_hour()),
+            (c.coin_rate_pct,observed.coins_per_hour(),c.reference.coins_per_hour()),
+        ]{assert!((ratio-100.0*actual/model).abs()<1e-8);}
+        assert!((observed.hit_rate_pct()-100.0*10.0/12.0).abs()<1e-8);
     }
 
     #[test]
