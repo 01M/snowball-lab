@@ -1,0 +1,323 @@
+//! UI-independent, explicit-request economy workspace. Redraw/read paths
+//! never compute a search or forecast. No persistence or host operations.
+use crate::catalog::{CAPS,Remaining,RemainingError};
+use crate::core::TrackerView;
+use crate::economy::{Shop,OBSERVED_THROW_COOLDOWN,MAX_INTERVAL};
+use crate::forecast::{self,MaxForecast,PaybackForecast};
+use crate::history::Quote;
+use crate::optimizer::{self,Objective,SearchResult};
+use crate::progression::{self,PlanError,Scenario,Start};
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Settings {
+    interval:u32,
+    horizon_index:usize,
+}
+impl Settings {
+    pub const HORIZONS:[u32;6]=[900,1800,3600,10800,21600,43200];
+    pub const DEFAULT:Self=Self{interval:5,horizon_index:2};
+    pub fn interval(self)->u32 { self.interval }
+    pub fn horizon(self)->u32 { Self::HORIZONS[self.horizon_index] }
+    pub fn adjust_interval(&mut self,delta:i32) {
+        self.interval=self.interval.saturating_add_signed(delta)
+            .clamp(OBSERVED_THROW_COOLDOWN,MAX_INTERVAL);
+    }
+    pub fn adjust_horizon(&mut self,delta:i32) {
+        self.horizon_index=self.horizon_index.saturating_add_signed(delta as isize)
+            .min(Self::HORIZONS.len()-1);
+    }
+    pub fn scenario(self)->Scenario {
+        Scenario::new(self.interval(),self.horizon()).expect("validated controls")
+    }
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Scope {
+    pub account:u64,
+    pub epoch:u64,
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct Key { scope:Scope,start:Start,settings:Settings }
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ContextError { NoAccount, NoFreshStats, Reference(RemainingError) }
+
+/// Obtain anew from the currently scoped tracker and current shop/history
+/// on every read/explicit request. No stored quote becomes purchase evidence.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Context { key:Key, remaining:Remaining }
+impl Context {
+    pub fn from_observed(scope:Scope,t:&TrackerView,shop:Option<&Shop>,
+        saved:&[Quote],settings:Settings)->Result<Self,ContextError>
+    {
+        if scope.account==0 { return Err(ContextError::NoAccount); }
+        let s=t.state.as_ref().filter(|_|t.stale.is_none())
+            .ok_or(ContextError::NoFreshStats)?;
+        let (start,remaining)=Start::from_observed(s,shop,saved)
+            .map_err(ContextError::Reference)?;
+        Ok(Self{key:Key{scope,start,settings},remaining})
+    }
+    pub fn start(self)->Start { self.key.start }
+    pub fn settings(self)->Settings { self.key.settings }
+    pub fn remaining(self)->Remaining { self.remaining }
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Task {
+    Strategy(Objective),
+    /// No implicit search. Requires a current FastestMax result.
+    MaxForecast,
+    Payback(usize),
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum RequestError { MissingMaxStrategy, InvalidPlan(PlanError) }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum RunStatus { Reused, Computed{actions:u64} }
+
+fn slot(o:Objective)->usize {
+    match o { Objective::Hits=>0,Objective::Coins=>1,Objective::FastestMax=>2 }
+}
+
+#[derive(Clone,Debug)]
+pub struct Results {
+    context:Context,
+    strategies:[Option<SearchResult>;3],
+    max:Option<MaxForecast>,
+    payback:[Option<PaybackForecast>;4],
+}
+impl Results {
+    fn new(context:Context)->Self {
+        Self{context,strategies:Default::default(),max:None,payback:[None;4]}
+    }
+    pub fn context(&self)->Context { self.context }
+    pub fn strategy(&self,o:Objective)->Option<&SearchResult> {
+        self.strategies[slot(o)].as_ref()
+    }
+    pub fn max_forecast(&self)->Option<&MaxForecast> { self.max.as_ref() }
+    pub fn payback(&self,index:usize)->Option<&PaybackForecast> {
+        self.payback.get(index)?.as_ref()
+    }
+}
+
+#[derive(Clone,Copy,Debug)]
+pub enum View<'a> {
+    Empty,
+    Current(&'a Results),
+    /// Explicit frozen snapshot; UI must show original inputs and an
+    /// outdated label, not combine it with current stats or settings.
+    Outdated(&'a Results),
+}
+
+#[derive(Default,Debug)]
+pub struct Workspace { last:Option<Results> }
+impl Workspace {
+    pub const fn new()->Self { Self{last:None} }
+    pub fn clear(&mut self) { self.last=None; }
+
+    /// The host calls this on state transitions and account changes, even
+    /// when Economy isn't visible. Invalid evidence clears the snapshot.
+    /// A valid same-account drift retains only the previous input snapshot.
+    pub fn observe(&mut self,context:Option<&Context>) {
+        if let Some(old)=self.last.as_ref() {
+            if context.is_none_or(|c|c.key.scope!=old.context.key.scope) {
+                self.clear();
+            }
+        }
+    }
+
+    /// Pure lookup. A stale/invalid context and different account epoch
+    /// never expose any previous results, even if observe was not called.
+    pub fn view(&self,context:Option<&Context>)->View<'_> {
+        let (Some(c),Some(old))=(context,self.last.as_ref()) else {return View::Empty;};
+        if c.key.scope!=old.context.key.scope { return View::Empty; }
+        if c.key==old.context.key { View::Current(old) } else { View::Outdated(old) }
+    }
+
+    /// The sole expensive entry point. The caller must revalidate the
+    /// current context and active page/account epoch at the explicit press.
+    /// Invalid requests do not start a search or replace a valid snapshot.
+    pub fn calculate(&mut self,c:Context,task:Task)->Result<RunStatus,RequestError> {
+        self.observe(Some(&c));
+        let current=matches!(self.view(Some(&c)),View::Current(_));
+        if task==Task::MaxForecast && (!current ||
+            self.last.as_ref().and_then(|r|r.strategy(Objective::FastestMax)).is_none()) {
+            return Err(RequestError::MissingMaxStrategy);
+        }
+        if let Task::Payback(i)=task {
+            progression::validate_plan(c.start(),&[i]).map_err(RequestError::InvalidPlan)?;
+        }
+        if !current { self.last=Some(Results::new(c)); }
+        let r=self.last.as_mut().expect("current snapshot");
+        // Source metadata can improve (e.g. matching shop) without changing
+        // numeric inputs. Preserve the currently validated metadata.
+        r.context=c;
+        let s=c.settings().scenario();
+        let start=c.start();
+        let actions=match task {
+            Task::Strategy(o)=>{
+                if r.strategies[slot(o)].is_some() { return Ok(RunStatus::Reused); }
+                let result=optimizer::search(start,s,o);
+                let actions=result.training_actions+result.held_out_baseline.actions+
+                    if result.plan.is_empty(){0}else{result.held_out.actions};
+                r.strategies[slot(o)]=Some(result);
+                actions
+            }
+            Task::MaxForecast=>{
+                if r.max.is_some() { return Ok(RunStatus::Reused); }
+                let plan=&r.strategy(Objective::FastestMax).expect("checked above").plan;
+                let result=forecast::time_to_max(start,plan,s).map_err(RequestError::InvalidPlan)?;
+                r.max=Some(result);
+                result.actions
+            }
+            Task::Payback(i)=>{
+                if r.payback[i].is_some() { return Ok(RunStatus::Reused); }
+                let result=forecast::upgrade_payback(start,i,s).map_err(RequestError::InvalidPlan)?;
+                r.payback[i]=Some(result);
+                result.actions
+            }
+        };
+        Ok(RunStatus::Computed{actions})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::{Stats,Tracker,Response};
+    use crate::economy::Offer;
+
+    fn tracker(levels:[u32;4],balls:u32,coins:u32)->Tracker {
+        let mut t=Tracker::default();
+        let s=Stats{balls,capacity:crate::catalog::reference_effect(0,levels[0]).unwrap(),
+            coins,hits:0,misses:0,times_hit:0,collected:0,
+            chance:crate::catalog::reference_effect(2,levels[2]).unwrap(),
+            cooldown:crate::catalog::reference_effect(3,levels[3]).unwrap(),
+            upgrades:std::array::from_fn(|i|(levels[i],CAPS[i]))};
+        t.apply(1,1,Response::Stats(s));t
+    }
+    fn context(t:&Tracker,account:u64,epoch:u64,settings:Settings)->Context {
+        Context::from_observed(Scope{account,epoch},&t.view(),None,&[],settings).unwrap()
+    }
+    fn short()->Settings {
+        let mut s=Settings::DEFAULT;s.adjust_horizon(-99);s
+    }
+
+    #[test]
+    fn settings_bounds_and_default() {
+        let mut s=Settings::DEFAULT;
+        assert_eq!((s.interval(),s.horizon()),(5,3600));
+        s.adjust_interval(i32::MIN);s.adjust_horizon(i32::MIN);
+        assert_eq!((s.interval(),s.horizon()),(3,900));
+        s.adjust_interval(i32::MAX);s.adjust_horizon(i32::MAX);
+        assert_eq!((s.interval(),s.horizon()),(60,43200));
+        assert_eq!(s.scenario().horizon(),43200);
+    }
+
+    #[test]
+    fn reads_do_not_compute_and_exact_requests_reuse() {
+        let t=tracker([9,5,10,5],5,769);
+        let c=context(&t,42,1,short());
+        let mut w=Workspace::new();
+        for _ in 0..10 {assert!(matches!(w.view(Some(&c)),View::Empty));}
+        assert!(matches!(w.calculate(c,Task::Strategy(Objective::Hits)),
+            Ok(RunStatus::Computed{actions}) if actions>0));
+        assert_eq!(w.calculate(c,Task::Strategy(Objective::Hits)),Ok(RunStatus::Reused));
+        let View::Current(r)=w.view(Some(&c)) else {panic!("missing");};
+        assert!(r.strategy(Objective::Coins).is_none());
+        assert_eq!(r.strategy(Objective::Hits).unwrap(),
+            &optimizer::search(c.start(),c.settings().scenario(),Objective::Hits));
+        assert!(matches!(w.calculate(c,Task::Strategy(Objective::Coins)),Ok(RunStatus::Computed{..})));
+        assert_eq!(w.calculate(c,Task::Strategy(Objective::Hits)),Ok(RunStatus::Reused));
+    }
+
+    #[test]
+    fn frozen_snapshot_is_not_current_and_scope_cannot_leak() {
+        let mut t=tracker([9,5,10,5],5,769);
+        let c=context(&t,42,1,short());
+        let mut w=Workspace::new();w.calculate(c,Task::Strategy(Objective::Hits)).unwrap();
+        t.apply(2,2,Response::Throw{hit:true,reward:10,left:4});
+        let changed=context(&t,42,1,short());
+        w.observe(Some(&changed));
+        let View::Outdated(r)=w.view(Some(&changed)) else {panic!("expected outdated");};
+        assert_eq!(r.context(),c);
+        assert!(matches!(w.view(None),View::Empty));
+        let other=context(&t,43,2,short());
+        assert!(matches!(w.view(Some(&other)),View::Empty));
+        w.observe(Some(&other));
+        assert!(matches!(w.view(Some(&c)),View::Empty));
+        w.calculate(changed,Task::Payback(0)).unwrap();
+        let same_account_new_epoch=context(&t,42,3,short());
+        assert!(matches!(w.view(Some(&same_account_new_epoch)),View::Empty));
+        w.observe(None);
+        assert!(matches!(w.view(Some(&changed)),View::Empty));
+    }
+
+    #[test]
+    fn forecast_requires_exact_max_strategy_and_never_implicitly_searches() {
+        let t=tracker([9,5,10,5],5,769);
+        let c=context(&t,42,1,short());
+        let mut w=Workspace::new();
+        assert_eq!(w.calculate(c,Task::MaxForecast),Err(RequestError::MissingMaxStrategy));
+        assert!(matches!(w.view(Some(&c)),View::Empty));
+        w.calculate(c,Task::Strategy(Objective::FastestMax)).unwrap();
+        assert!(matches!(w.calculate(c,Task::MaxForecast),Ok(RunStatus::Computed{..})));
+        assert_eq!(w.calculate(c,Task::MaxForecast),Ok(RunStatus::Reused));
+        let View::Current(r)=w.view(Some(&c)) else {panic!("missing");};
+        assert_eq!(r.max_forecast().unwrap(),&forecast::time_to_max(c.start(),
+            &r.strategy(Objective::FastestMax).unwrap().plan,c.settings().scenario()).unwrap());
+        let mut settings=short();settings.adjust_interval(1);
+        let changed=context(&t,42,1,settings);
+        assert_eq!(w.calculate(changed,Task::MaxForecast),Err(RequestError::MissingMaxStrategy));
+        assert!(matches!(w.view(Some(&changed)),View::Outdated(_)));
+        w.calculate(changed,Task::Strategy(Objective::FastestMax)).unwrap();
+        let View::Current(r)=w.view(Some(&changed)) else {panic!("missing");};
+        assert!(r.max_forecast().is_none());
+    }
+
+    #[test]
+    fn validated_metadata_and_invalid_requests() {
+        let mut t=tracker([9,5,10,5],5,769);
+        let c=context(&t,42,1,short());
+        let mut w=Workspace::new();
+        assert_eq!(w.calculate(c,Task::Payback(99)),Err(RequestError::InvalidPlan(
+            PlanError::UnknownUpgrade{step:0})));
+        assert_eq!(w.calculate(c,Task::Payback(1)),Err(RequestError::InvalidPlan(
+            PlanError::AboveCap{step:0})));
+        assert!(matches!(w.view(Some(&c)),View::Empty));
+        w.calculate(c,Task::Payback(0)).unwrap();
+        let q=Shop{coins:769,levels:[(9,10),(5,5),(10,10),(5,5)],current:[32,6,90,10],
+            offers:vec![Offer{index:0,value:35,cost:769}]};
+        let scope=Scope{account:42,epoch:1};
+        let checked=Context::from_observed(scope,&t.view(),Some(&q),&[],short()).unwrap();
+        assert!(checked.remaining().shovel_checked);
+        assert_eq!(w.calculate(checked,Task::Payback(0)),Ok(RunStatus::Reused));
+        let View::Current(r)=w.view(Some(&checked)) else {panic!("missing");};
+        assert!(r.context().remaining().shovel_checked);
+        let mut bad=q;bad.offers[0].cost=770;
+        assert_eq!(Context::from_observed(scope,&t.view(),Some(&bad),&[],short()),
+            Err(ContextError::Reference(RemainingError::RemainingConflict{index:0,level:10})));
+        t.stale=Some("test");
+        assert_eq!(Context::from_observed(scope,&t.view(),None,&[],short()),
+            Err(ContextError::NoFreshStats));
+        w.observe(None);
+        assert!(matches!(w.view(Some(&checked)),View::Empty));
+    }
+
+    #[test]
+    fn multiple_payback_slots_and_new_input_replace_the_snapshot() {
+        let t=tracker([9,4,9,4],5,4000);
+        let c=context(&t,42,1,short());
+        let mut w=Workspace::new();
+        for index in 0..4 {
+            assert!(matches!(w.calculate(c,Task::Payback(index)),Ok(RunStatus::Computed{..})));
+            assert_eq!(w.calculate(c,Task::Payback(index)),Ok(RunStatus::Reused));
+        }
+        let View::Current(r)=w.view(Some(&c)) else {panic!("missing");};
+        assert!((0..4).all(|i|r.payback(i).is_some()));
+        assert!(r.payback(4).is_none());
+        let changed=context(&t,42,1,Settings::DEFAULT);
+        w.calculate(changed,Task::Payback(0)).unwrap();
+        let View::Current(r)=w.view(Some(&changed)) else {panic!("missing");};
+        assert!(r.payback(0).is_some() && (1..4).all(|i|r.payback(i).is_none()));
+    }
+}

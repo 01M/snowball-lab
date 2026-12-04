@@ -48,6 +48,15 @@ jobs:
           & $test
           if ($LASTEXITCODE -ne 0) { throw 'Native tests failed' }
 
+      - name: Measure optimized native planner (synthetic)
+        shell: pwsh
+        run: |
+          $bench = Join-Path $env:RUNNER_TEMP 'snowball-planner-bench.exe'
+          rustc +nightly-2026-11-20 --edition=2024 -O ./wasm/bench_planner.rs -o $bench
+          if ($LASTEXITCODE -ne 0) { throw 'Planner benchmark compilation failed' }
+          & $bench
+          if ($LASTEXITCODE -ne 0) { throw 'Planner benchmark assertions failed' }
+
       - name: Install pinned Binaryen
         shell: pwsh
         run: |

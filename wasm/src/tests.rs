@@ -7,6 +7,7 @@ mod progression;
 mod optimizer;
 mod forecast;
 mod endgame;
+mod planner;
 mod history;
 mod journal;
 mod storage_codec;

@@ -23,8 +23,14 @@ The complete [reference economy](../GAME_MECHANICS.md) now supports multi-level 
 | 3 | Bounded multi-level model and configurable horizon; explicit timing and conservation checks | dev.3 CI #82 passed 195/195 and WASM; horizon controls deferred to UI integration |
 | 4 | Search policies for hits, ending balance and time to MAX; stop-investing option, independent validation against exhaustive small cases and held-out seeds | dev.4 CI #84 passed 201/201 and WASM; native/host latency and wider search-quality assessment pending |
 | 5 | Time-to-MAX distributions and upgrade payback; no false precision or guaranteed rank forecast | dev.5 CI #85 passed 209/209 and WASM; UI deferred |
-| 6 | Endgame estimates and actual observed rate comparison | dev.6 reference MAX projection and optional current-segment receipt-span comparison source complete; CI pending |
-| 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | Planned |
+| 6 | Endgame estimates and actual observed rate comparison | dev.6 CI #86 passed 217/217 and WASM |
+| 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | In progress: dev.7 explicit-request workspace and optimized native benchmark source; CI pending |
+
+### Stage 7 integration sequence
+
+- dev.7: host-independent controls, scope-aware snapshot cache, explicit calculation requests and native timing evidence. No new UI call sites yet.
+- Next: strategy UI with explicit calculation and stale-snapshot labels; gate using the benchmark and existing account/page lifecycle.
+- Then: MAX forecast/payback UI, endgame UI, bilingual/narrow-window polish, native/host profiling and regression review. Further dev builds as needed. Do not tag or publish without approval. See [integration contract](PLANNER.md).
 
 There are only 4,356 level combinations but many distinct paths, balances, inventories and cooldown states. A level tuple alone is not a sufficient simulation state. Do not enumerate all purchase permutations or label a bounded heuristic globally optimal. Keep the existing 2.1.2 one-step simulator as a regression baseline. Select deterministic limits and compare search quality before choosing UI defaults. Reference prices never become valid purchase evidence; observed changes must not silently extrapolate into future levels. Update in place; stable release/distribution stay untouched during development.
 

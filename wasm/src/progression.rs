@@ -49,6 +49,8 @@ impl Start {
         Ok((start, remaining))
     }
     pub fn levels(self) -> [u32;4] { self.levels }
+    pub fn balls(self) -> u32 { self.balls }
+    pub fn coins(self) -> u32 { self.coins }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
