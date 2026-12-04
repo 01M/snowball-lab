@@ -5,7 +5,7 @@ use crate::core::Tracker;
 use crate::economy::{Shop,OBSERVED_THROW_COOLDOWN,MAX_INTERVAL};
 use crate::history::Quote;
 use crate::journal::{Journal,Entry,Event,LIMIT};
-use crate::progression::{self,Start,Scenario};
+use crate::progression::{self,CollectPolicy,Start,Scenario};
 
 /// Reference-only local controls, never persisted or linked to account
 /// inventory. A user can explicitly copy a compatible current inventory.
@@ -14,10 +14,11 @@ pub struct Settings {
     interval:u32,
     horizon_index:usize,
     balls:u32,
+    collect_policy:CollectPolicy,
 }
 impl Settings {
     pub const HORIZONS:[u32;6]=[900,1800,3600,10800,21600,43200];
-    pub const DEFAULT:Self=Self{interval:5,horizon_index:2,balls:35};
+    pub const DEFAULT:Self=Self{interval:5,horizon_index:2,balls:35,collect_policy:CollectPolicy::AnySpace};
     pub fn interval(self)->u32{self.interval}
     pub fn horizon(self)->u32{Self::HORIZONS[self.horizon_index]}
     pub fn balls(self)->u32{self.balls}
@@ -37,8 +38,11 @@ impl Settings {
         if balls>catalog::reference_effect(0,CAPS[0]).expect("reference capacity"){return false;}
         self.balls=balls;true
     }
+    pub fn collect_policy(self)->CollectPolicy{self.collect_policy}
+    pub fn set_collect_policy(&mut self,policy:CollectPolicy){self.collect_policy=policy;}
     pub fn project(self)->Projection{
-        reference_max(self.balls(),self.interval(),self.horizon()).expect("validated controls")
+        reference_max_with_policy(self.balls(),self.interval(),self.horizon(),self.collect_policy)
+            .expect("validated controls")
     }
 }
 
@@ -47,6 +51,7 @@ pub struct Projection {
     pub horizon:u32,
     pub interval:u32,
     pub starting_balls:u32,
+    pub collect_policy:CollectPolicy,
     pub throws:u32,
     pub collects:u32,
     pub gathered:u32,
@@ -69,13 +74,17 @@ impl Projection {
 /// Validated reference MAX effects and the existing shared scheduler.
 /// With no purchases, throw count is independent of RNG/coins; one run
 /// gives exact action counts within the model and expected rewards.
+#[cfg(test)]
 pub fn reference_max(balls:u32,interval:u32,horizon:u32)->Option<Projection> {
+    reference_max_with_policy(balls,interval,horizon,CollectPolicy::AnySpace)
+}
+pub fn reference_max_with_policy(balls:u32,interval:u32,horizon:u32,policy:CollectPolicy)->Option<Projection> {
     let start=Start::hypothetical(CAPS,balls,0)?;
-    let scenario=Scenario::new(interval,horizon)?;
+    let scenario=Scenario::new(interval,horizon)?.with_collect_policy(policy);
     let out=progression::simulate(start,&[],scenario,0).ok()?;
     let throws=out.hits+out.misses;
     let chance=u64::from(catalog::reference_effect(2,CAPS[2])?);
-    Some(Projection{horizon,interval,starting_balls:balls,throws,
+    Some(Projection{horizon,interval,starting_balls:balls,collect_policy:policy,throws,
         collects:out.collects,gathered:out.gathered,ending_balls:out.balls,
         expected_hits_x100:u64::from(throws)*chance,
         expected_coins_x100:u64::from(throws)*(300+7*chance),
@@ -249,7 +258,11 @@ pub fn observe_with_evidence(account:u64,t:&Tracker,journal:Option<&Journal>,
     coverage.check(t.segment)?;
     observe_max(account,t,journal,shop,saved)
 }
+#[cfg(test)]
 pub fn compare(observed:Observed,interval:u32)->Result<Comparison,ObservationError> {
+    compare_with_policy(observed,interval,CollectPolicy::AnySpace)
+}
+pub fn compare_with_policy(observed:Observed,interval:u32,policy:CollectPolicy)->Result<Comparison,ObservationError> {
     use ObservationError::*;
     if !(OBSERVED_THROW_COOLDOWN..=MAX_INTERVAL).contains(&interval) {
         return Err(InvalidInterval);
@@ -258,7 +271,7 @@ pub fn compare(observed:Observed,interval:u32)->Result<Comparison,ObservationErr
     if observed.span_ms<MIN_SPAN_MS || observed.span_ms>MAX_WINDOW_MS ||
         observed.throws()<MIN_THROWS { return Err(InsufficientSample); }
     let seconds=observed.span_ms.div_ceil(1000) as u32;
-    let reference=reference_max(observed.starting_balls,interval,seconds)
+    let reference=reference_max_with_policy(observed.starting_balls,interval,seconds,policy)
         .ok_or(InconsistentJournal)?;
     if reference.throws==0 || reference.expected_hits_x100==0 ||
         reference.expected_coins_x100==0 { return Err(InsufficientSample); }
@@ -328,6 +341,26 @@ mod tests {
         assert!(reference_max(35,5,3600).is_some());
         q.current[1]=6;evidence.observe(Some(s),&q);
         assert!(observe_with_evidence(42,&t,Some(&j),Some(&q),&[],evidence,Coverage::new()).is_ok());
+    }
+
+    #[test]
+    fn endgame_policy_is_explicit_and_personal_comparison_uses_same_rule(){
+        let mut s=Settings::DEFAULT;
+        s.adjust_interval(-2);
+        let old=s.project();
+        s.set_collect_policy(CollectPolicy::FullYield);
+        let full=s.project();
+        assert_eq!((old.throws,old.collects),(1080,360));
+        assert_eq!((full.throws,full.collects),(1137,189));
+        assert_eq!(full.expected_coins_x100,1_057_410);
+        assert_eq!(full.collect_policy,CollectPolicy::FullYield);
+        let (t,j)=fixture();
+        let observed=observe_max(42,&t,Some(&j),None,&[]).unwrap();
+        let c=compare_with_policy(observed,3,s.collect_policy()).unwrap();
+        assert_eq!(c.observed,observed);
+        assert_eq!(c.reference,reference_max_with_policy(observed.starting_balls,3,
+            observed.span_ms.div_ceil(1000) as u32,CollectPolicy::FullYield).unwrap());
+        assert_eq!(Settings::DEFAULT.collect_policy(),CollectPolicy::AnySpace);
     }
 
     #[test]

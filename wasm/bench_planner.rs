@@ -49,8 +49,8 @@ fn measure(c:Context,task:Task) {
         let p=planner::strategy_profile(c).expect("valid interactive profile");
         println!("planner profile width={} training={} reduced={} bound={}",p.beam_width,p.training_samples,p.reduced,p.action_bound);
     }
-    println!("planner {:?} levels={:?} interval={} horizon={} actions={} median_ms={:.4} max_ms={:.4}",
-        task,c.start().levels(),c.settings().interval(),c.settings().horizon(),
+    println!("planner {:?} levels={:?} interval={} horizon={} policy={:?} actions={} median_ms={:.4} max_ms={:.4}",
+        task,c.start().levels(),c.settings().interval(),c.settings().horizon(),c.settings().collect_policy(),
         expected.unwrap(),times[1],times[2]);
 }
 fn main() {
@@ -72,4 +72,13 @@ fn main() {
         measure(c,Task::MaxForecast);
         if levels[1]<catalog::CAPS[1] { measure(c,Task::Payback(1)); }
     }
+    let mut t=core::Tracker::default();
+    t.apply(1,1,core::Response::Stats(core::Stats{balls:0,capacity:5,coins:0,hits:0,misses:0,
+        times_hit:0,collected:0,chance:50,cooldown:30,
+        upgrades:std::array::from_fn(|i|(0,catalog::CAPS[i]))}));
+    let mut s=Settings::DEFAULT;s.adjust_interval(-2);s.adjust_horizon(3);
+    s.set_collect_policy(progression::CollectPolicy::FullYield);
+    let c=Context::from_observed(Scope{account:42,epoch:1},&t.view(),None,&[],s).unwrap();
+    for o in [Objective::Hits,Objective::Coins,Objective::FastestMax] {measure(c,Task::Strategy(o));}
+    measure(c,Task::MaxForecast);measure(c,Task::Payback(1));
 }

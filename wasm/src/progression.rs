@@ -9,10 +9,16 @@ use crate::history::Quote;
 pub const MAX_HORIZON: u32 = 12 * 3600;
 pub const MAX_PURCHASES: usize = 30;
 
+/// Alternative hypothetical collection rules. Neither changes real game
+/// commands or claims to be an optimal adaptive scheduling policy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CollectPolicy { AnySpace, FullYield }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scenario {
     interval: u32,
     horizon: u32,
+    collect_policy: CollectPolicy,
 }
 impl Scenario {
     /// Seconds, not real elapsed time. All simulated actions consume the
@@ -20,10 +26,14 @@ impl Scenario {
     pub fn new(interval: u32, horizon: u32) -> Option<Self> {
         if !(OBSERVED_THROW_COOLDOWN..=MAX_INTERVAL).contains(&interval)
             || !(1..=MAX_HORIZON).contains(&horizon) { return None; }
-        Some(Self { interval, horizon })
+        Some(Self { interval, horizon, collect_policy:CollectPolicy::AnySpace })
     }
     pub fn horizon(self) -> u32 { self.horizon }
     pub fn interval(self) -> u32 { self.interval }
+    pub fn collect_policy(self)->CollectPolicy { self.collect_policy }
+    pub fn with_collect_policy(mut self,policy:CollectPolicy)->Self{
+        self.collect_policy=policy;self
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,7 +149,14 @@ impl State {
     }
 
     fn gameplay(&mut self, scenario: Scenario) -> bool {
-        let c = if self.out.balls < self.effects[0] { self.time.max(self.collect_at) }
+        let free=self.effects[0]-self.out.balls;
+        let threshold=match scenario.collect_policy(){
+            CollectPolicy::AnySpace=>1,
+            // A shovel can exceed the current capacity (6 vs 5). Waiting
+            // for the raw shovel yield would deadlock an empty inventory.
+            CollectPolicy::FullYield=>self.effects[1].min(self.effects[0]),
+        };
+        let c = if free>=threshold { self.time.max(self.collect_at) }
             else { u32::MAX };
         let t = if self.out.balls > 0 { self.time.max(self.throw_at) }
             else { u32::MAX };
@@ -184,7 +201,8 @@ impl State {
 }
 
 /// Evaluate a fixed hypothetical purchase sequence. Save for its next level,
-/// buy it as soon as affordable, and otherwise follow the existing scheduler.
+/// buy it as soon as affordable, and otherwise follow the selected collection rule.
+/// The default rule is the unchanged legacy scheduler.
 /// After the sequence is exhausted, continue gameplay without buying.
 /// This is an evaluator, not an optimal-policy search. Both initial cooldowns
 /// are assumed ready; no actual network traffic or real waits occur.
@@ -297,6 +315,118 @@ mod tests {
     }
     fn scenario(interval:u32,horizon:u32)->Scenario {
         Scenario::new(interval,horizon).unwrap()
+    }
+
+    #[test]
+    fn full_yield_matches_known_hourly_counts_and_legacy_default(){
+        let a=start(CAPS,35,0);
+        for (interval,legacy_throws,legacy_collects,full_throws,full_collects) in [
+            (3,1080,360,1137,189),(4,900,300,900,150),(5,720,360,720,120),
+            (10,360,360,360,60),(15,240,240,240,40),(60,60,60,60,10)
+        ] {
+            let s=scenario(interval,3600);
+            assert_eq!(s.collect_policy(),CollectPolicy::AnySpace);
+            let x=simulate(a,&[],s,42).unwrap();
+            let y=simulate(a,&[],s.with_collect_policy(CollectPolicy::FullYield),42).unwrap();
+            assert_eq!(x,simulate(a,&[],s.with_collect_policy(CollectPolicy::AnySpace),42).unwrap());
+            assert_eq!((x.hits+x.misses,x.collects),(legacy_throws,legacy_collects));
+            assert_eq!((y.hits+y.misses,y.collects),(full_throws,full_collects));
+            assert_eq!(y.gathered,6*y.collects);
+        }
+    }
+
+    #[test]
+    fn fixed_effect_policy_matrix_reproduces_audit_counts(){
+        // Finite comparison of modeled scheduling at fixed physical
+        // effects. Aim level does not affect scheduling without purchases.
+        // This is a regression fixture, not a proof of global dominance.
+        let (mut cases,mut more_throws,mut fewer_collects)=(0,0,0);
+        for pockets in 0..=CAPS[0]{
+            let cap=catalog::reference_effect(0,pockets).unwrap();
+            for shovel in 0..=CAPS[1]{
+                for mittens in 0..=CAPS[3]{
+                    for interval in [3,4,5,10,15,30,60]{
+                        for horizon in [60,900,3600]{
+                            for balls in [0,cap/2,cap]{
+                                let a=start([pockets,shovel,0,mittens],balls,0);
+                                let s=scenario(interval,horizon);
+                                let x=simulate(a,&[],s,42).unwrap();
+                                let y=simulate(a,&[],s.with_collect_policy(CollectPolicy::FullYield),42).unwrap();
+                                let (xt,yt)=(x.hits+x.misses,y.hits+y.misses);
+                                assert!(yt>=xt && y.collects<=x.collects);
+                                assert_eq!(balls+y.gathered,y.balls+yt);
+                                assert!(y.actions<=horizon.div_ceil(GAP));
+                                cases+=1;
+                                more_throws+=u32::from(yt>xt);
+                                fewer_collects+=u32::from(y.collects<x.collects);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!((cases,more_throws,fewer_collects),(24_948,1_645,12_206));
+    }
+
+    #[test]
+    fn full_yield_handles_small_capacity_and_live_upgrade_effects(){
+        let s=scenario(3,900).with_collect_policy(CollectPolicy::FullYield);
+        let a=start([0,5,0,5],5,0);
+        let x=simulate(a,&[],s,42).unwrap();
+        assert_eq!((x.hits+x.misses,x.collects,x.gathered,x.balls),(282,56,280,3));
+        // A pocket upgrade can open enough room immediately; shovel and
+        // mitten changes must use the current effects, not original yield.
+        let a=start([0,4,0,4],5,8533);
+        let plan=[1,0,3,2,0];
+        let x=simulate(a,&plan,s,42).unwrap();
+        assert_eq!(x.levels,[2,5,1,5]);
+        assert_eq!(x.purchases,plan.len());
+        assert_eq!(a.balls+x.gathered,x.balls+x.hits+x.misses);
+        assert_eq!(u64::from(a.coins)+x.earned,x.coins+x.spent);
+        assert!(x.actions<=s.horizon().div_ceil(GAP));
+        // At an empty inventory even the oversized shovel can collect.
+        let a=start([0,5,0,5],0,0);
+        let x=simulate(a,&[],scenario(3,1).with_collect_policy(CollectPolicy::FullYield),42).unwrap();
+        assert_eq!((x.collects,x.balls),(1,5));
+    }
+
+    #[test]
+    fn full_yield_conservation_and_paired_replay(){
+        for levels in [[0;4],[0,5,0,5],[5,4,9,3],[9,4,9,4],CAPS]{
+            let cap=catalog::reference_effect(0,levels[0]).unwrap();
+            let plan:Vec<_>=(0..4).flat_map(|i|std::iter::repeat_n(i,(CAPS[i]-levels[i]) as usize)).collect();
+            for balls in [0,cap/2,cap]{
+                let a=start(levels,balls,100);
+                for interval in [3,5,15,60]{
+                    let s=scenario(interval,3600).with_collect_policy(CollectPolicy::FullYield);
+                    for seed in [0,42,u32::MAX]{
+                        let x=simulate(a,&plan,s,seed).unwrap();
+                        assert_eq!(x,simulate(a,&plan,s,seed).unwrap());
+                        assert_eq!(a.balls+x.gathered,x.balls+x.hits+x.misses);
+                        assert_eq!(u64::from(a.coins)+x.earned,x.coins+x.spent);
+                        assert_eq!(x.actions,x.hits+x.misses+x.collects+x.purchases as u32);
+                        assert!(x.actions<=s.horizon().div_ceil(GAP));
+                    }
+                }
+            }
+        }
+        let a=start([0;4],5,100);
+        for seed in [0,42,u32::MAX]{
+            let (mut purchased,mut first,mut sustained)=(None,None,None);
+            for h in 1..=240{
+                let s=scenario(3,h).with_collect_policy(CollectPolicy::FullYield);
+                let x=simulate(a,&[1],s,seed).unwrap();
+                let y=simulate(a,&[],s,seed).unwrap();
+                if x.purchases>0{purchased.get_or_insert(h-1);}
+                if purchased.is_some(){
+                    if x.coins>=y.coins{first.get_or_insert(h-1);sustained.get_or_insert(h-1);}
+                    else{sustained=None;}
+                }
+                let actual=payback_run(a,1,s,seed).unwrap();
+                assert_eq!((actual.purchased,actual.first_recovery,actual.sustained_recovery),(purchased,first,sustained));
+                assert_eq!((actual.bought_outcome,actual.baseline_outcome),(x,y));
+            }
+        }
     }
 
     #[test]

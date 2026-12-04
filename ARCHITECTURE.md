@@ -168,3 +168,7 @@ Account-local reference ShopEvidence and Endgame Coverage are in-memory only, re
 ### dev.12 planner resource policy
 
 Interactive strategy uses a deterministic profile selected before calculation using conservative action and candidate bounds; original search retained if it fits, otherwise reduced width, then three instead of four training seeds only if needed. All profiles use the full requested horizon, same scoring and 16 holdout seeds. No changes to scheduler, forecast or persistence. Profile selection is a pure function of already-keyed levels and scenario; cached results store actual width and sample count. See wasm/OPTIMIZER.md; CI pending.
+
+### dev.13 collection policy
+
+Scenario carries an explicit hypothetical rule, default AnySpace. FullYield checks available capacity against min(current shovel yield,current capacity) on every scheduling step. Planner Settings/key and original snapshot identify the rule; optimizer, forecast and paired payback share the selected Scenario. Endgame independent setting drives both projections; old one-step simulator unchanged. No automatic actions or persistence, same deadlines and action bounds. CI pending.

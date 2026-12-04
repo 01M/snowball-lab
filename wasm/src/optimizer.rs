@@ -463,6 +463,26 @@ mod tests {
     }
 
     #[test]
+    fn full_yield_search_keeps_budget_and_independent_replay(){
+        use crate::progression::CollectPolicy;
+        for (a,s) in [
+            (start([0,5,0,5],5,100),scenario(3,900)),
+            (start([9,4,9,4],10,0),scenario(5,3600)),
+            (start([0;4],0,0),scenario(3,43200)),
+        ]{
+            let full=s.with_collect_policy(CollectPolicy::FullYield);
+            assert_eq!(interactive_profile(a,s),interactive_profile(a,full));
+            let r=search_interactive(a,full,Objective::FastestMax).unwrap();
+            assert_eq!(r.held_out,measure(a,&r.plan,full,&HOLDOUT));
+            assert_eq!(r.held_out_baseline,measure(a,&[],full,&HOLDOUT));
+            assert_eq!(r.training,measure(a,&r.plan,full,&TRAIN[..r.training.samples as usize]));
+            assert!(r.training_actions+r.held_out_baseline.actions+
+                if r.plan.is_empty(){0}else{r.held_out.actions}<=action_bound(a,full));
+            if r.exhaustive_training{assert_eq!((r.plan,r.candidates),brute(a,full,Objective::FastestMax));}
+        }
+    }
+
+    #[test]
     fn fastest_prefix_uses_funding_but_final_ranking_never_does() {
         let a=Candidate{plan:vec![0],levels:[1,0,0,0],
             score:Aggregate{funded:4,censored_funding_seconds:40,deficit:0,

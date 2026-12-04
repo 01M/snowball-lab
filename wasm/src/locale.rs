@@ -8,6 +8,12 @@ impl Language{
 pub fn text(language:Language,value:&str)->&str{
     if language==Language::English{return value;}
     match value{
+        "Collect policy"=>"Правило сбора",
+        "Any space"=>"Любое место",
+        "Full yield"=>"Полная лопата",
+        "Collect whenever any space is available (legacy)."=>"Сбор при любом свободном месте (прежняя модель).",
+        "Collect when the full available shovel yield fits."=>"Сбор, когда помещается полный доступный объём лопаты.",
+        "Hypothetical scheduling rule; does not control game actions."=>"Допущение модели; не управляет игровыми действиями.",
         "Reduced search may find a weaker plan; full horizon and validation unchanged."=>"Сокращённый поиск может найти менее выгодный план; горизонт и контрольные прогоны не меняются.",
         "Shop balance differs from stats. Refresh stats and shop."=>"Баланс магазина отличается от статистики. Обновите статистику и магазин.",
         "Shop could not be verified. Refresh stats and shop."=>"Не удалось проверить магазин. Обновите статистику и магазин.",
@@ -864,6 +870,12 @@ mod tests{
             "Window ends at last receipt.",
             "Your rank unavailable until an own leaderboard response in this category is observed.",
             "Your upgrades",
+            "Collect policy",
+            "Any space",
+            "Full yield",
+            "Collect whenever any space is available (legacy).",
+            "Collect when the full available shovel yield fits.",
+            "Hypothetical scheduling rule; does not control game actions.",
             "Reduced search may find a weaker plan; full horizon and validation unchanged.",
             "Shop balance differs from stats. Refresh stats and shop.",
             "Shop could not be verified. Refresh stats and shop.",

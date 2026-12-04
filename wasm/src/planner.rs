@@ -6,16 +6,17 @@ use crate::economy::{Shop,OBSERVED_THROW_COOLDOWN,MAX_INTERVAL};
 use crate::forecast::{self,MaxForecast,PaybackForecast};
 use crate::history::Quote;
 use crate::optimizer::{self,Objective,SearchResult};
-use crate::progression::{self,PlanError,Scenario,Start};
+use crate::progression::{self,CollectPolicy,PlanError,Scenario,Start};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Settings {
     interval:u32,
     horizon_index:usize,
+    collect_policy:CollectPolicy,
 }
 impl Settings {
     pub const HORIZONS:[u32;6]=[900,1800,3600,10800,21600,43200];
-    pub const DEFAULT:Self=Self{interval:5,horizon_index:2};
+    pub const DEFAULT:Self=Self{interval:5,horizon_index:2,collect_policy:CollectPolicy::AnySpace};
     pub fn interval(self)->u32 { self.interval }
     pub fn horizon(self)->u32 { Self::HORIZONS[self.horizon_index] }
     pub fn adjust_interval(&mut self,delta:i32) {
@@ -26,8 +27,11 @@ impl Settings {
         self.horizon_index=self.horizon_index.saturating_add_signed(delta as isize)
             .min(Self::HORIZONS.len()-1);
     }
+    pub fn collect_policy(self)->CollectPolicy{self.collect_policy}
+    pub fn set_collect_policy(&mut self,policy:CollectPolicy){self.collect_policy=policy;}
     pub fn scenario(self)->Scenario {
         Scenario::new(self.interval(),self.horizon()).expect("validated controls")
+            .with_collect_policy(self.collect_policy)
     }
 }
 
@@ -423,6 +427,30 @@ mod tests {
         let drift=Context::from_evidence(scope,&t.view(),None,&[],short(),evidence,true).unwrap();
         let View::Outdated(r)=w.view(Some(&drift))else{panic!("missing frozen snapshot");};
         assert!(!r.context().saved_available());
+    }
+
+    #[test]
+    fn collection_policy_is_part_of_cache_and_forecast_identity(){
+        let t=tracker([9,4,9,4],10,4000);
+        let legacy=context(&t,42,1,short());
+        let mut settings=short();settings.set_collect_policy(CollectPolicy::FullYield);
+        let full=context(&t,42,1,settings);
+        assert_eq!(legacy.settings().collect_policy(),CollectPolicy::AnySpace);
+        assert_eq!(full.settings().scenario().collect_policy(),CollectPolicy::FullYield);
+        assert_eq!(strategy_bound(legacy),strategy_bound(full));
+        let mut w=Workspace::new();
+        w.calculate_interactive(legacy,Task::Strategy(Objective::FastestMax)).unwrap();
+        let View::Outdated(r)=w.view(Some(&full))else{panic!("policy must invalidate identity");};
+        assert_eq!(r.context().settings().collect_policy(),CollectPolicy::AnySpace);
+        assert_eq!(w.calculate_interactive(full,Task::MaxForecast),Err(RequestError::MissingMaxStrategy));
+        w.calculate_interactive(full,Task::Strategy(Objective::FastestMax)).unwrap();
+        w.calculate_interactive(full,Task::MaxForecast).unwrap();
+        w.calculate_interactive(full,Task::Payback(1)).unwrap();
+        let View::Current(r)=w.view(Some(&full))else{panic!("missing");};
+        let plan=&r.strategy(Objective::FastestMax).unwrap().plan;
+        assert_eq!(r.max_forecast().unwrap(),&forecast::time_to_max(full.start(),plan,settings.scenario()).unwrap());
+        assert_eq!(r.payback(1).unwrap(),&forecast::upgrade_payback(full.start(),1,settings.scenario()).unwrap());
+        assert_eq!(w.calculate_interactive(full,Task::Payback(1)),Ok(RunStatus::Reused));
     }
 
     #[test]

@@ -39,3 +39,5 @@ CI #89: 227/227, WASM 353,640 bytes. Repeated native action counts equal #87/#88
 CI #90: 229/229, WASM 371,276 bytes, zero WASM warnings. Native two unused-item warnings. New-account 1h search medians 12.54–16.82 ms; 12h max measured 74.8275 ms; action counts unchanged vs #87–89. Endgame host latency unmeasured. Audit gate coverage and required latency evidence: [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md).
 
 CI #91: 233/233, WASM 373,690 bytes, zero WASM warnings. Dev.12 keeps 8M action ceiling; tighter bound includes training and two held-out paths. Native harness now asserts actual work <= task bound, logs selected profile and includes 12h zero-start 3s/5s/60s. This is native evidence, not Phoenix latency. Historical benchmarks used original search; reduced-profile action counts intentionally change, so timing comparisons must identify profile. CI pending.
+
+CI #92: 236/236, WASM 375,604 bytes, zero WASM warnings. Dev.13 adds a full-yield comparison benchmark at zero-start/3s/12h with the existing 8M guard. No new automatic heavy computation. Policy changes may alter action counts and timings; distinguish policy in benchmark output. Host latency pending.
