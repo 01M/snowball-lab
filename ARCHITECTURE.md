@@ -53,7 +53,11 @@ See [planner integration contract](wasm/PLANNER.md). A pure workspace separates 
 
 ## 2.2.0-dev.8: strategy planner UI
 
-Economy adds Planner alongside legacy analysis. Local settings and one selected objective, explicit calculation guarded by current page/account and fresh reference-compatible context. Conservative 8M action bound includes training and both holdout paths, checked before computation. All presets remain selectable; combinations over the provisional synchronous gate are disabled, not silently truncated. Render original starting state for cached outdated results and current source metadata for matching results, with explicit last-redraw semantics. Gateway only clears invalid cache or observes drift; no automatic calculation or redraw. Two new native tests and extended EN/RU label coverage; CI and Phoenix pending.
+Economy adds Planner alongside legacy analysis. Local settings and one selected objective, explicit calculation guarded by current page/account and fresh reference-compatible context. Conservative 8M action bound includes training and both holdout paths, checked before computation. All presets remain selectable; combinations over the provisional synchronous gate are disabled, not silently truncated. Render original starting state for cached outdated results and current source metadata for matching results, with explicit last-redraw semantics. Gateway only clears invalid cache or observes drift; no automatic calculation or redraw. Two new native tests and extended EN/RU label coverage; CI #88 passed 225/225 and WASM. Phoenix pending.
+
+## 2.2.0-dev.9: forecast and payback UI
+
+Planner adds three internal panes with shared settings and workspace. MAX forecast requires the exact current FastestMax result, with navigation-only shortcut to that goal; never invokes search implicitly. Already MAX requires no forecast. Payback selects one next level and calculates only that pair of paths per seed. All-run reached counts and P10/P50/P90 preserve unresolved ranks, signed mean differences include all runs, conditional post-purchase recovery durations include only recovered runs, and isolated recovery is explicitly limited to horizon. Frozen snapshots keep original input/source metadata. Independent action bounds under the same provisional ceiling; current pane and selected upgrade checked on press. No storage or new host permissions. Two new native tests and label coverage; CI pending.
 
 ## Current Rust modules
 

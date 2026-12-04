@@ -1,6 +1,6 @@
 //! UI-independent, explicit-request economy workspace. Redraw/read paths
 //! never compute a search or forecast. No persistence or host operations.
-use crate::catalog::{CAPS,Remaining,RemainingError};
+use crate::catalog::{Remaining,RemainingError};
 use crate::core::TrackerView;
 use crate::economy::{Shop,OBSERVED_THROW_COOLDOWN,MAX_INTERVAL};
 use crate::forecast::{self,MaxForecast,PaybackForecast};
@@ -81,6 +81,38 @@ pub fn strategy_bound(c:Context)->u64 {
 }
 pub fn strategy_allowed(c:Context)->bool { strategy_bound(c)<=INTERACTIVE_ACTION_LIMIT }
 
+/// All interactive tasks are gated independently; forecasts never include
+/// an implicit search. The bound is conservative even for already MAX.
+pub fn task_bound(c:Context,task:Task)->u64 {
+    match task {
+        Task::Strategy(_)=>strategy_bound(c),
+        Task::MaxForecast|Task::Payback(_)=>{
+            let runs=forecast::SAMPLE_COUNT as u64*if matches!(task,Task::Payback(_)){2}else{1};
+            runs*u64::from(c.settings().horizon().div_ceil(crate::economy::GAP))
+        }
+    }
+}
+/// Current plan prerequisite, not satisfied by an outdated strategy.
+pub fn max_ready(w:&Workspace,c:&Context)->bool {
+    matches!(w.view(Some(c)),View::Current(r) if r.strategy(Objective::FastestMax).is_some())
+}
+/// Missing quantile means not reached in the common exclusive horizon.
+pub fn timing_values(t:forecast::TimingDistribution)->[Option<u32>;3] {
+    [t.p10,t.median,t.p90]
+}
+/// Means for presentation, never divide by zero or substitute a missing
+/// duration with zero. Signed deltas keep the negative direction.
+pub fn signed_mean(sum:i64,n:u32)->Option<f64> {
+    (n>0).then(||sum as f64/f64::from(n))
+}
+/// Rounded whole seconds among only the runs that recovered. No recovery
+/// is unavailable, rather than a zero-duration return.
+pub fn recovered_mean(sum:u64,reached:u32)->Option<u32> {
+    let n=u64::from(reached);
+    if n==0{return None;}
+    u32::try_from(sum/n+u64::from(sum%n>=n.div_ceil(2))).ok()
+}
+
 /// Reference prices and intended resulting levels, not executed purchases.
 pub fn plan_steps(start:Start,plan:&[usize])->Result<Vec<crate::catalog::Level>,PlanError> {
     progression::validate_plan(start,plan)?;
@@ -156,9 +188,12 @@ impl Workspace {
     pub fn calculate_strategy_interactive(&mut self,c:Context,o:Objective)
         ->Result<RunStatus,RequestError>
     {
+        self.calculate_interactive(c,Task::Strategy(o))
+    }
+    pub fn calculate_interactive(&mut self,c:Context,task:Task)->Result<RunStatus,RequestError>{
         self.observe(Some(&c));
-        if !strategy_allowed(c) { return Err(RequestError::InteractiveBudget); }
-        self.calculate(c,Task::Strategy(o))
+        if task_bound(c,task)>INTERACTIVE_ACTION_LIMIT { return Err(RequestError::InteractiveBudget); }
+        self.calculate(c,task)
     }
 
     /// The sole expensive entry point. The caller must revalidate the
@@ -211,6 +246,7 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::CAPS;
     use crate::core::{Stats,Tracker,Response};
     use crate::economy::Offer;
 
@@ -265,6 +301,47 @@ mod tests {
             vec![(0,9,513),(2,10,1718),(0,10,769)]);
         assert!(plan_steps(c.start(),&[]).unwrap().is_empty());
         assert_eq!(plan_steps(c.start(),&[0,0,0]),Err(PlanError::AboveCap{step:2}));
+    }
+
+    #[test]
+    fn forecast_tasks_are_independently_bounded_and_require_current_max() {
+        let t=tracker([9,4,9,4],10,4000);
+        let mut s=Settings::DEFAULT;s.adjust_horizon(99);
+        let c=context(&t,42,1,s);
+        assert_eq!(task_bound(c,Task::MaxForecast),1_382_400);
+        assert_eq!(task_bound(c,Task::Payback(1)),2_764_800);
+        let mut w=Workspace::new();
+        assert!(!max_ready(&w,&c));
+        assert_eq!(w.calculate_interactive(c,Task::MaxForecast),Err(RequestError::MissingMaxStrategy));
+        let short=context(&t,42,1,short());
+        w.calculate_interactive(short,Task::Strategy(Objective::FastestMax)).unwrap();
+        assert!(max_ready(&w,&short));assert!(!max_ready(&w,&c));
+        let RunStatus::Computed{actions}=w.calculate_interactive(short,Task::MaxForecast).unwrap()
+            else {panic!("expected forecast");};
+        assert!(actions<=task_bound(short,Task::MaxForecast));
+        let RunStatus::Computed{actions}=w.calculate_interactive(short,Task::Payback(1)).unwrap()
+            else {panic!("expected payback");};
+        assert!(actions<=task_bound(short,Task::Payback(1)));
+        assert_eq!(w.calculate_interactive(short,Task::MaxForecast),Ok(RunStatus::Reused));
+        assert_eq!(w.calculate_interactive(short,Task::Payback(1)),Ok(RunStatus::Reused));
+        assert!(max_ready(&w,&short));
+        let View::Current(r)=w.view(Some(&short))else{panic!("missing");};
+        assert!(r.max_forecast().is_some()&&r.payback(1).is_some());
+        assert!(r.payback(0).is_none());
+    }
+
+    #[test]
+    fn presentation_preserves_zero_censoring_and_signed_means() {
+        let t=forecast::TimingDistribution{samples:64,reached:32,p10:Some(0),median:Some(60),p90:None};
+        assert_eq!(timing_values(t),[Some(0),Some(60),None]);
+        assert_eq!(signed_mean(-64,64),Some(-1.0));
+        assert_eq!(signed_mean(0,64),Some(0.0));
+        assert_eq!(signed_mean(0,0),None);
+        assert_eq!(recovered_mean(0,0),None);
+        assert_eq!(recovered_mean(0,1),Some(0));
+        assert_eq!(recovered_mean(119,2),Some(60));
+        assert_eq!(recovered_mean(118,2),Some(59));
+        assert_eq!(recovered_mean(u64::MAX,1),None);
     }
 
     #[test]

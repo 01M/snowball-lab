@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.2.0-dev.8.
+//! Snowball Bot observation; local archive 2.2.0-dev.9.
 mod core;
 mod archive;
 mod board;
@@ -40,13 +40,15 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3 }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
 ];
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EconomySection { Shop, Compare, Simulation, Timing, Catalog, Planner }
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum PlannerPane { Strategy, Forecast, Payback }
 const ECONOMY_SECTIONS: [(Hook, EconomySection, &str);6] = [
     (Hook::EconomyShop, EconomySection::Shop, "Shop"),
     (Hook::EconomyCompare, EconomySection::Compare, "Comparison"),
@@ -147,6 +149,8 @@ thread_local! {
     static PLANNER: RefCell<planner::Workspace> = const { RefCell::new(planner::Workspace::new()) };
     static PLANNER_SETTINGS: Cell<planner::Settings> = const { Cell::new(planner::Settings::DEFAULT) };
     static PLANNER_OBJECTIVE: Cell<optimizer::Objective> = const { Cell::new(optimizer::Objective::Hits) };
+    static PLANNER_PANE: Cell<PlannerPane> = const { Cell::new(PlannerPane::Strategy) };
+    static PLANNER_PAYBACK: Cell<usize> = const { Cell::new(0) };
     static SHOP_STATUS: RefCell<&'static str> = const { RefCell::new("Waiting for shop") };
     static SUBS: RefCell<Vec<Subscription>> = const { RefCell::new(Vec::new()) };
 }
@@ -279,7 +283,7 @@ fn sync_account()->Option<u64>{
         TREND_CHART.set((PlotSize::Wide,false));BALANCE_CHART.set((PlotSize::Wide,true));BALANCE_SCOPE.set(Hook::BalanceAll);BOARD_DETAILS.set(false);DIAGNOSTIC_DETAILS.set(false);SESSION_DETAILS.set(false);ECONOMY_DETAILS.set(false);DIAGNOSTIC_SECTION.set(Hook::DiagnosticStatus);
         let mut navigation=LAST_SCREEN.get();navigation.reset();LAST_SCREEN.set(navigation);
         JOURNAL_PAGE.set(0);RANK_PAGE.set(0);ARCHIVE_PAGE.set(0);JOURNAL_FILTER.set(journal::EventFilter::All);ARCHIVE_THROWS.set(false);
-        TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());PLANNER_SETTINGS.set(planner::Settings::DEFAULT);PLANNER_OBJECTIVE.set(optimizer::Objective::Hits);SHOP_STATUS.set("Waiting for shop");*old=user;
+        TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());PLANNER_SETTINGS.set(planner::Settings::DEFAULT);PLANNER_OBJECTIVE.set(optimizer::Objective::Hits);PLANNER_PANE.set(PlannerPane::Strategy);PLANNER_PAYBACK.set(0);SHOP_STATUS.set("Waiting for shop");*old=user;
         let Some(me)=user else{SAVE_STATUS.set("Waiting for account");return;};
         load_history(me);
         load_extra_ranks(me);
@@ -287,7 +291,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.8: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.9: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -373,7 +377,7 @@ fn persist(me:u64,message:u64,time:u64){
         match storage::set(&key,&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
             Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.8: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.9: storage error: {e:?}"));}
         }
     });
 }
@@ -554,7 +558,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.2.0-dev.8: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.2.0-dev.9: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -689,7 +693,7 @@ fn observe(tag:Hook,payload:&Payload){
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
     planner_observe();
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.8: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.9: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -1138,16 +1142,94 @@ fn planner_result(root:&Node,c:planner::Context,r:&optimizer::SearchResult)->Res
     }
     Ok(())
 }
+fn planner_time(t:Option<u32>)->String{
+    match t{
+        Some(s)=>locale::precise_duration(PREFERENCES.get().language,u64::from(s)*1000),
+        None=>tr("Not reached").to_owned(),
+    }
+}
+fn planner_distribution_row(table:&Node,label:&str,t:forecast::TimingDistribution)->Result<(),String>{
+    cell(table,label,TextStyle::Body,None)?;
+    cell(table,&format!("{}/{}",t.reached,t.samples),TextStyle::Body,Some(ICE))?;
+    for v in planner::timing_values(t){
+        cell(table,&planner_time(v),TextStyle::Body,if v.is_some(){Some(ICE)}else{None})?;
+    }
+    Ok(())
+}
+fn planner_timing_table(root:&Node,rows:&[(&str,forecast::TimingDistribution)])->Result<(),String>{
+    let table=grid_node(5)?;
+    for label in ["EVENT","REACHED","P10","P50","P90"]{cell(&table,label,TextStyle::Label,None)?;}
+    for (label,t) in rows{planner_distribution_row(&table,label,*t)?;}
+    root.insert(&table,None);
+    text(root,"Times from scenario start; unreached runs remain in the denominator.",TextStyle::Muted,None)?;
+    text(root,"P10 / P50 / P90 are model outcome quantiles, not confidence intervals.",TextStyle::Muted,None)?;
+    Ok(())
+}
+fn planner_max_result(root:&Node,r:&planner::Results)->Result<(),String>{
+    let Some(f)=r.max_forecast()else{
+        text(root,"No MAX forecast for this snapshot.",TextStyle::Muted,None)?;return Ok(());
+    };
+    text(root,"Time to MAX",TextStyle::Heading,Some(ICE))?;
+    if !f.plan_can_reach_max{
+        text(root,"Selected plan cannot reach MAX: some levels are not included.",TextStyle::Body,Some(GOLD))?;
+        text(root,&lf!("Completed: {}/{} model runs","Завершено: {}/{} прогонов",f.timing.reached,f.timing.samples),TextStyle::Body,None)?;
+    }else{
+        planner_timing_table(root,&[("MAX reached",f.timing)])?;
+    }
+    text(root,&lf!("Horizon: {} · {} forecast runs","Горизонт: {} · {} прогнозных прогонов",display_span(u64::from(f.horizon)*1000),f.timing.samples),TextStyle::Muted,None)?;
+    text(root,"Fixed Fastest MAX plan; no new search or guaranteed completion.",TextStyle::Muted,None)?;
+    Ok(())
+}
+fn planner_payback_result(root:&Node,r:&planner::Results,index:usize)->Result<(),String>{
+    let Some(f)=r.payback(index)else{
+        text(root,"No payback calculation for this upgrade in this snapshot.",TextStyle::Muted,None)?;return Ok(());
+    };
+    let u=f.upgrade;
+    text(root,&lf!("{} · Lv {} · {} coins","{} · ур. {} · {} монет",tr(NAMES[u.index]),u.level,grouped(u128::from(u.cost))),TextStyle::Heading,Some(ICE))?;
+    text(root,&effect_change(u.index,u.from,u.to),TextStyle::Body,None)?;
+    planner_timing_table(root,&[("Purchase",f.purchase),("First recovery",f.first_recovery),
+        ("Sustained recovery",f.sustained_recovery)])?;
+    let mean=|sum:i64|planner::signed_mean(sum,f.purchase.samples)
+        .map(|x|decimal_ui(format!("{x:+.1}"))).unwrap_or_else(||"—".to_owned());
+    let coins=mean(f.ending_delta_sum);let hits=mean(f.hits_delta_sum);
+    grid(root,&[("Mean balance difference",&coins,if f.ending_delta_sum<0{GOLD}else{GREEN}),
+        ("Mean hit difference",&hits,if f.hits_delta_sum<0{GOLD}else{GREEN})])?;
+    text(root,&lf!("Positive / equal / negative final difference: {} / {} / {}","Итоговая разница + / = / −: {} / {} / {}",f.profitable,f.tied,f.unprofitable),TextStyle::Body,None)?;
+    if f.purchase.reached==0{text(root,"Upgrade not purchased in any model run.",TextStyle::Body,Some(GOLD))?;}
+    for (label,sum,n) in [
+        ("Mean time after purchase to first recovery",f.first_after_purchase_sum,f.first_recovery.reached),
+        ("Mean time after purchase to sustained recovery",f.sustained_after_purchase_sum,f.sustained_recovery.reached),
+    ]{
+        let value=planner::recovered_mean(sum,n).map(|s|planner_time(Some(s)))
+            .unwrap_or_else(||"—".to_owned());
+        text(root,&lf!("{}: {} ({} recovered runs)","{}: {} (прогонов с возвратом: {})",tr(label),value,n),TextStyle::Body,None)?;
+    }
+    text(root,"Recovery means are conditional on recovery, not all runs.",TextStyle::Muted,None)?;
+    text(root,"An equal ending balance may mean the upgrade was never purchased.",TextStyle::Muted,None)?;
+    text(root,"Sustained recovery means no later loss through this horizon, not forever.",TextStyle::Muted,None)?;
+    text(root,"One next-level purchase vs no purchases; price and saving time included.",TextStyle::Muted,None)?;
+    Ok(())
+}
 fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
     use optimizer::Objective;
     text(root,"Strategy planner",TextStyle::Heading,Some(ICE))?;
-    let objective=PLANNER_OBJECTIVE.get();
-    let controls=row()?;
-    for (tag,label,o) in [(Hook::PlannerHits,"Maximum hits",Objective::Hits),
-        (Hook::PlannerCoins,"Maximum coins",Objective::Coins),(Hook::PlannerMax,"Fastest MAX",Objective::FastestMax)]{
-        planner_button(&controls,tag,label,objective==o,false)?;
+    let pane=PLANNER_PANE.get();
+    let nav=row()?;
+    for (tag,label,p) in [(Hook::PlannerStrategyPane,"Strategy",PlannerPane::Strategy),
+        (Hook::PlannerForecastPane,"MAX forecast",PlannerPane::Forecast),
+        (Hook::PlannerPaybackPane,"Payback",PlannerPane::Payback)]{
+        planner_button(&nav,tag,label,pane==p,false)?;
     }
-    root.insert(&controls,None);
+    root.insert(&nav,None);
+    let objective=PLANNER_OBJECTIVE.get();
+    if pane==PlannerPane::Strategy{
+        let controls=row()?;
+        for (tag,label,o) in [(Hook::PlannerHits,"Maximum hits",Objective::Hits),
+            (Hook::PlannerCoins,"Maximum coins",Objective::Coins),(Hook::PlannerMax,"Fastest MAX",Objective::FastestMax)]{
+            planner_button(&controls,tag,label,objective==o,false)?;
+        }
+        root.insert(&controls,None);
+    }
     let s=PLANNER_SETTINGS.get();
     let controls=row()?;
     text(&controls,"Throw interval",TextStyle::Label,None)?;
@@ -1173,29 +1255,75 @@ fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
         }
     };
     PLANNER.with_borrow_mut(|w|w.observe(Some(&current)));
-    let allowed=planner::strategy_allowed(current);
-    planner_button(root,Hook::PlannerCalculate,"Calculate strategy",true,!allowed)?;
+    let index=PLANNER_PAYBACK.get();
+    let task=match pane{
+        PlannerPane::Strategy=>planner::Task::Strategy(objective),
+        PlannerPane::Forecast=>planner::Task::MaxForecast,
+        PlannerPane::Payback=>planner::Task::Payback(index),
+    };
+    let bound=planner::task_bound(current,task);
+    let allowed=bound<=planner::INTERACTIVE_ACTION_LIMIT;
+    match pane{
+        PlannerPane::Strategy=>planner_button(root,Hook::PlannerCalculate,"Calculate strategy",true,!allowed)?,
+        PlannerPane::Forecast=>{
+            let ready=PLANNER.with_borrow(|w|planner::max_ready(w,&current));
+            if current.remaining().count()==0{
+                text(root,"Current account already MAX.",TextStyle::Body,Some(GREEN))?;
+            }else if !ready{
+                text(root,"Calculate Fastest MAX for these exact inputs first.",TextStyle::Body,Some(GOLD))?;
+                planner_button(root,Hook::PlannerFindMax,"Open Fastest MAX strategy",false,false)?;
+            }
+            planner_button(root,Hook::PlannerForecastCalculate,"Calculate MAX forecast",true,!ready||!allowed||current.remaining().count()==0)?;
+        },
+        PlannerPane::Payback=>{
+            let controls=row()?;
+            for (i,tag) in [Hook::PlannerPayback0,Hook::PlannerPayback1,Hook::PlannerPayback2,Hook::PlannerPayback3].into_iter().enumerate(){
+                planner_button(&controls,tag,NAMES[i],index==i,false)?;
+            }
+            root.insert(&controls,None);
+            let maxed=current.remaining().levels[index]==0;
+            if maxed{text(root,"Selected upgrade already MAX.",TextStyle::Body,Some(GREEN))?;}
+            let tag=[Hook::PlannerPaybackCalculate0,Hook::PlannerPaybackCalculate1,Hook::PlannerPaybackCalculate2,Hook::PlannerPaybackCalculate3][index];
+            planner_button(root,tag,"Calculate payback",true,maxed||!allowed)?;
+        },
+    }
     if !allowed{text(root,"Choose a shorter horizon: synchronous work limit.",TextStyle::Body,Some(GOLD))?;}
     if ECONOMY_DETAILS.get(){
-        text(root,&lf!("Work bound: {} / {} simulated actions","Оценка нагрузки: {} / {} действий модели",grouped(u128::from(planner::strategy_bound(current))),grouped(u128::from(planner::INTERACTIVE_ACTION_LIMIT))),TextStyle::Muted,None)?;
+        text(root,&lf!("Work bound: {} / {} simulated actions","Оценка нагрузки: {} / {} действий модели",grouped(u128::from(bound)),grouped(u128::from(planner::INTERACTIVE_ACTION_LIMIT))),TextStyle::Muted,None)?;
         text(root,"Both cooldowns initially ready; network delay excluded.",TextStyle::Muted,None)?;
     }
     divider(root)?;
+    let render=|c:planner::Context,r:&planner::Results|->Result<(),String>{
+        match pane{
+            PlannerPane::Strategy=>{
+                if let Some(result)=r.strategy(objective){planner_result(root,c,result)}
+                else{text(root,"Planner has no calculation for this goal.",TextStyle::Muted,None)}
+            },
+            PlannerPane::Forecast=>{
+                if c.remaining().count()==0{text(root,"Current account already MAX.",TextStyle::Body,Some(GREEN))}
+                else{planner_max_result(root,r)}
+            },
+            PlannerPane::Payback=>planner_payback_result(root,r,index),
+        }
+    };
     PLANNER.with_borrow(|w|{
         match w.view(Some(&current)){
-            planner::View::Empty=>{planner_snapshot(root,current)?;text(root,"Planner has no calculation for this goal.",TextStyle::Muted,None)?;},
+            planner::View::Empty=>{planner_snapshot(root,current)?;text(root,match pane{
+                PlannerPane::Strategy=>"Planner has no calculation for this goal.",
+                PlannerPane::Forecast if current.remaining().count()==0=>"Current account already MAX.",
+                PlannerPane::Forecast=>"No MAX forecast for this snapshot.",
+                PlannerPane::Payback=>"No payback calculation for this upgrade in this snapshot.",
+            },TextStyle::Muted,None)?;},
             planner::View::Current(r)=>{
                 text(root,"Planner snapshot · matches at last redraw",TextStyle::Label,Some(ICE))?;
                 planner_snapshot(root,current)?;
-                if let Some(result)=r.strategy(objective){planner_result(root,current,result)?;}
-                else{text(root,"Planner has no calculation for this goal.",TextStyle::Muted,None)?;}
+                render(current,r)?;
             },
             planner::View::Outdated(r)=>{
                 text(root,"Planner snapshot · outdated",TextStyle::Heading,Some(GOLD))?;
                 text(root,"Planner input changed; calculate again for current data.",TextStyle::Muted,None)?;
                 planner_snapshot(root,r.context())?;
-                if let Some(result)=r.strategy(objective){planner_result(root,r.context(),result)?;}
-                else{text(root,"Planner has no calculation for this goal.",TextStyle::Muted,None)?;}
+                render(r.context(),r)?;
             }
         }
         Ok::<(),String>(())
@@ -1214,23 +1342,51 @@ fn planner_press(tag:Hook)->Result<(),String>{
     let mut s=PLANNER_SETTINGS.get();
     use optimizer::Objective;
     match tag{
-        Hook::PlannerHits=>PLANNER_OBJECTIVE.set(Objective::Hits),
-        Hook::PlannerCoins=>PLANNER_OBJECTIVE.set(Objective::Coins),
-        Hook::PlannerMax=>PLANNER_OBJECTIVE.set(Objective::FastestMax),
+        Hook::PlannerStrategyPane=>PLANNER_PANE.set(PlannerPane::Strategy),
+        Hook::PlannerForecastPane=>PLANNER_PANE.set(PlannerPane::Forecast),
+        Hook::PlannerPaybackPane=>PLANNER_PANE.set(PlannerPane::Payback),
+        Hook::PlannerFindMax if PLANNER_PANE.get()==PlannerPane::Forecast=>{
+            PLANNER_PANE.set(PlannerPane::Strategy);PLANNER_OBJECTIVE.set(Objective::FastestMax);
+        },
+        Hook::PlannerHits|Hook::PlannerCoins|Hook::PlannerMax if PLANNER_PANE.get()==PlannerPane::Strategy=>{
+            PLANNER_OBJECTIVE.set(match tag{Hook::PlannerHits=>Objective::Hits,Hook::PlannerCoins=>Objective::Coins,_=>Objective::FastestMax});
+        },
+        Hook::PlannerPayback0|Hook::PlannerPayback1|Hook::PlannerPayback2|Hook::PlannerPayback3 if PLANNER_PANE.get()==PlannerPane::Payback=>{
+            PLANNER_PAYBACK.set(match tag{Hook::PlannerPayback0=>0,Hook::PlannerPayback1=>1,Hook::PlannerPayback2=>2,_=>3});
+        },
         Hook::PlannerIntervalDown=>s.adjust_interval(-1),
         Hook::PlannerIntervalUp=>s.adjust_interval(1),
         Hook::PlannerHorizonDown=>s.adjust_horizon(-1),
         Hook::PlannerHorizonUp=>s.adjust_horizon(1),
         Hook::PlannerReset=>{s=planner::Settings::DEFAULT;PLANNER_OBJECTIVE.set(Objective::Hits);},
-        Hook::PlannerCalculate=>{
+        Hook::PlannerCalculate|Hook::PlannerForecastCalculate|Hook::PlannerPaybackCalculate0|Hook::PlannerPaybackCalculate1|Hook::PlannerPaybackCalculate2|Hook::PlannerPaybackCalculate3=>{
+            let task=match (PLANNER_PANE.get(),tag){
+                (PlannerPane::Strategy,Hook::PlannerCalculate)=>planner::Task::Strategy(PLANNER_OBJECTIVE.get()),
+                (PlannerPane::Forecast,Hook::PlannerForecastCalculate)=>planner::Task::MaxForecast,
+                (PlannerPane::Payback,tag)=>{
+                    let i=match tag{Hook::PlannerPaybackCalculate0=>0,Hook::PlannerPaybackCalculate1=>1,
+                        Hook::PlannerPaybackCalculate2=>2,Hook::PlannerPaybackCalculate3=>3,_=>return Ok(())};
+                    if i!=PLANNER_PAYBACK.get(){return Ok(());}
+                    planner::Task::Payback(i)
+                },
+                _=>return Ok(()),
+            };
             let c=TRACKER.with_borrow(|t|planner_context(&t.view()));
             match c{
                 Ok(c)=>{
-                    let result=PLANNER.with_borrow_mut(|w|w.calculate_strategy_interactive(c,PLANNER_OBJECTIVE.get()));
+                    if task==planner::Task::MaxForecast&&c.remaining().count()==0{return update(Hook::Economy);}
+                    if let planner::Task::Payback(i)=task{
+                        if c.remaining().levels[i]==0{return update(Hook::Economy);}
+                    }
+                    let result=PLANNER.with_borrow_mut(|w|match task{
+                        planner::Task::Strategy(o)=>w.calculate_strategy_interactive(c,o),
+                        _=>w.calculate_interactive(c,task),
+                    });
                     match result{
                         Ok(planner::RunStatus::Computed{actions})=>write(Level::Info,&format!("Snowball Lab: planner calculation actions={actions}")),
                         Ok(planner::RunStatus::Reused)=>{},
                         Err(planner::RequestError::InteractiveBudget)=>notify("Choose a shorter horizon: synchronous work limit."),
+                        Err(planner::RequestError::MissingMaxStrategy)=>notify("Calculate Fastest MAX for these exact inputs first."),
                         Err(_)=>notify("Planner calculation unavailable."),
                     }
                 },
@@ -1578,7 +1734,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.2.0-dev.8",&sunbird_version(),statuses);
+    let data=report.render("2.2.0-dev.9",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -2024,7 +2180,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.2.0-dev.8", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.2.0-dev.9", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -2228,15 +2384,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.2.0-dev.8",
-    version: "2.2.0-dev.8",
+    description: "Snowball Lab observer and offline economy; 2.2.0-dev.9",
+    version: "2.2.0-dev.9",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.2.0-dev.8".to_owned(),
+            label: "Snowball Lab 2.2.0-dev.9".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -2252,7 +2408,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.2.0-dev.8: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
+        write(Level::Info, "Snowball Lab 2.2.0-dev.9: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -2381,7 +2537,7 @@ impl Plugin for Preview {
                     update(Hook::Economy)
                 }
             },
-            (Hook::PlannerHits|Hook::PlannerCoins|Hook::PlannerMax|Hook::PlannerIntervalDown|Hook::PlannerIntervalUp|Hook::PlannerHorizonDown|Hook::PlannerHorizonUp|Hook::PlannerReset|Hook::PlannerCalculate,Event::Press)=>planner_press(tag),
+            (Hook::PlannerHits|Hook::PlannerCoins|Hook::PlannerMax|Hook::PlannerIntervalDown|Hook::PlannerIntervalUp|Hook::PlannerHorizonDown|Hook::PlannerHorizonUp|Hook::PlannerReset|Hook::PlannerCalculate|Hook::PlannerStrategyPane|Hook::PlannerForecastPane|Hook::PlannerPaybackPane|Hook::PlannerFindMax|Hook::PlannerForecastCalculate|Hook::PlannerPayback0|Hook::PlannerPayback1|Hook::PlannerPayback2|Hook::PlannerPayback3|Hook::PlannerPaybackCalculate0|Hook::PlannerPaybackCalculate1|Hook::PlannerPaybackCalculate2|Hook::PlannerPaybackCalculate3,Event::Press)=>planner_press(tag),
             (Hook::TimingAMinus | Hook::TimingAPlus | Hook::TimingBMinus | Hook::TimingBPlus | Hook::TimingCMinus | Hook::TimingCPlus | Hook::TimingReset, Event::Press) => {
                 let active=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy));
                 if !active||ECONOMY_SECTION.with_borrow(|s|*s!=EconomySection::Timing){Ok(())}else{
@@ -2399,7 +2555,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.8: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.9: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }
