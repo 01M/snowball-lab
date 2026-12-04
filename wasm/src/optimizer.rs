@@ -134,6 +134,21 @@ fn width_for(remaining: usize, scenario: Scenario) -> (usize,bool) {
     (width,false)
 }
 
+/// Conservative bound for one search, including both held-out evaluations.
+pub fn action_bound(start:Start,scenario:Scenario)->u64 {
+    let n=remaining_levels(start.levels());
+    let (width,exact)=width_for(n,scenario);
+    // Exact cases can use the number of ordered distinct items as a
+    // conservative upper bound; repeated upgrade types only reduce it.
+    let candidates=if exact {
+        let (mut count,mut layer)=(1usize,1usize);
+        for i in 0..n {layer*=n-i;count+=layer;}
+        count
+    }else{1+4*width*n};
+    let per_run=u64::from(scenario.horizon().div_ceil(GAP));
+    (candidates as u64*TRAIN.len() as u64+2*HOLDOUT.len() as u64)*per_run
+}
+
 /// Search the model's fixed save-for-next purchase sequences, not arbitrary
 /// adaptive gameplay. For FastestMax, prefer more completed training runs,
 /// then lower censored time. If none complete, the fallback minimizes the

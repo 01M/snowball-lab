@@ -49,7 +49,11 @@ See [endgame methodology](wasm/ENDGAME.md). A pure independent reference MAX pro
 
 ## 2.2.0-dev.7: explicit-request workspace
 
-See [planner integration contract](wasm/PLANNER.md). A pure workspace separates validated model inputs, rendering lookup and explicit single-task calculation. One account/epoch-scoped snapshot stores up to three objective results, one MAX forecast tied to the exact FastestMax sequence, and four payback results. Invalid evidence or scope change clears it; valid input drift yields only an explicitly outdated snapshot, with original inputs. New computation replaces the previous input snapshot; same-key requests reuse results. Fresh source metadata remains separate from numeric cache identity. No calculations from lookup, automatic actions, persistence, host callbacks or new UI call sites. Six new native tests plus separate optimized synthetic timing harness in CI; native and host latency acceptance still pending.
+See [planner integration contract](wasm/PLANNER.md). A pure workspace separates validated model inputs, rendering lookup and explicit single-task calculation. One account/epoch-scoped snapshot stores up to three objective results, one MAX forecast tied to the exact FastestMax sequence, and four payback results. Invalid evidence or scope change clears it; valid input drift yields only an explicitly outdated snapshot, with original inputs. New computation replaces the previous input snapshot; same-key requests reuse results. Fresh source metadata remains separate from numeric cache identity. No calculations from lookup, automatic actions, persistence, host callbacks or new UI call sites. Six new native tests; CI #87 passed 223/223 and native benchmark (see PERFORMANCE.md). Host latency acceptance still pending.
+
+## 2.2.0-dev.8: strategy planner UI
+
+Economy adds Planner alongside legacy analysis. Local settings and one selected objective, explicit calculation guarded by current page/account and fresh reference-compatible context. Conservative 8M action bound includes training and both holdout paths, checked before computation. All presets remain selectable; combinations over the provisional synchronous gate are disabled, not silently truncated. Render original starting state for cached outdated results and current source metadata for matching results, with explicit last-redraw semantics. Gateway only clears invalid cache or observes drift; no automatic calculation or redraw. Two new native tests and extended EN/RU label coverage; CI and Phoenix pending.
 
 ## Current Rust modules
 

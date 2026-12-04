@@ -70,9 +70,26 @@ pub enum Task {
     Payback(usize),
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum RequestError { MissingMaxStrategy, InvalidPlan(PlanError) }
+pub enum RequestError { MissingMaxStrategy, InvalidPlan(PlanError), InteractiveBudget }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum RunStatus { Reused, Computed{actions:u64} }
+
+/// Provisional synchronous UI ceiling; not a host latency guarantee.
+pub const INTERACTIVE_ACTION_LIMIT:u64=8_000_000;
+pub fn strategy_bound(c:Context)->u64 {
+    optimizer::action_bound(c.start(),c.settings().scenario())
+}
+pub fn strategy_allowed(c:Context)->bool { strategy_bound(c)<=INTERACTIVE_ACTION_LIMIT }
+
+/// Reference prices and intended resulting levels, not executed purchases.
+pub fn plan_steps(start:Start,plan:&[usize])->Result<Vec<crate::catalog::Level>,PlanError> {
+    progression::validate_plan(start,plan)?;
+    let mut levels=start.levels();
+    Ok(plan.iter().map(|&i|{
+        levels[i]+=1;
+        crate::catalog::reference(i,levels[i]).expect("validated plan")
+    }).collect())
+}
 
 fn slot(o:Objective)->usize {
     match o { Objective::Hits=>0,Objective::Coins=>1,Objective::FastestMax=>2 }
@@ -113,6 +130,7 @@ pub struct Workspace { last:Option<Results> }
 impl Workspace {
     pub const fn new()->Self { Self{last:None} }
     pub fn clear(&mut self) { self.last=None; }
+    pub fn has_snapshot(&self)->bool { self.last.is_some() }
 
     /// The host calls this on state transitions and account changes, even
     /// when Economy isn't visible. Invalid evidence clears the snapshot.
@@ -131,6 +149,16 @@ impl Workspace {
         let (Some(c),Some(old))=(context,self.last.as_ref()) else {return View::Empty;};
         if c.key.scope!=old.context.key.scope { return View::Empty; }
         if c.key==old.context.key { View::Current(old) } else { View::Outdated(old) }
+    }
+
+    /// UI gate before any search, including queued/disabled button presses.
+    /// No truncated plan is returned as a full search.
+    pub fn calculate_strategy_interactive(&mut self,c:Context,o:Objective)
+        ->Result<RunStatus,RequestError>
+    {
+        self.observe(Some(&c));
+        if !strategy_allowed(c) { return Err(RequestError::InteractiveBudget); }
+        self.calculate(c,Task::Strategy(o))
     }
 
     /// The sole expensive entry point. The caller must revalidate the
@@ -200,6 +228,43 @@ mod tests {
     }
     fn short()->Settings {
         let mut s=Settings::DEFAULT;s.adjust_horizon(-99);s
+    }
+
+    #[test]
+    fn interactive_bound_and_denied_request_preserve_snapshot() {
+        let t=tracker([0;4],0,0);
+        let short=context(&t,42,1,short());
+        let mut settings=Settings::DEFAULT;settings.adjust_horizon(99);
+        let long=context(&t,42,1,settings);
+        assert!(strategy_allowed(short));
+        assert!(strategy_allowed(context(&t,42,1,Settings::DEFAULT)));
+        assert!(!strategy_allowed(long));
+        let mut w=Workspace::new();
+        assert_eq!(w.calculate_strategy_interactive(long,Objective::Hits),
+            Err(RequestError::InteractiveBudget));
+        assert!(!w.has_snapshot());
+        let RunStatus::Computed{actions}=w.calculate_strategy_interactive(short,Objective::Hits)
+            .unwrap() else {panic!("expected calculation");};
+        assert!(actions<=strategy_bound(short));
+        assert_eq!(w.calculate_strategy_interactive(short,Objective::Hits),Ok(RunStatus::Reused));
+        assert_eq!(w.calculate_strategy_interactive(long,Objective::Coins),
+            Err(RequestError::InteractiveBudget));
+        assert!(matches!(w.view(Some(&long)),View::Outdated(_)));
+        let max=tracker(CAPS,35,0);
+        assert!(strategy_allowed(context(&max,42,1,settings)));
+        let near=tracker([9,4,9,4],10,0);
+        assert!(strategy_allowed(context(&near,42,1,settings)));
+    }
+
+    #[test]
+    fn ordered_steps_repeat_levels_and_reject_invalid_sequences() {
+        let t=tracker([8,5,9,5],5,0);
+        let c=context(&t,42,1,short());
+        let rows=plan_steps(c.start(),&[0,2,0]).unwrap();
+        assert_eq!(rows.iter().map(|r|(r.index,r.level,r.cost)).collect::<Vec<_>>(),
+            vec![(0,9,513),(2,10,1718),(0,10,769)]);
+        assert!(plan_steps(c.start(),&[]).unwrap().is_empty());
+        assert_eq!(plan_steps(c.start(),&[0,0,0]),Err(PlanError::AboveCap{step:2}));
     }
 
     #[test]
