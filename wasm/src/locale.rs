@@ -8,6 +8,11 @@ impl Language{
 pub fn text(language:Language,value:&str)->&str{
     if language==Language::English{return value;}
     match value{
+        "LEVEL / EFFECT"=>"УРОВЕНЬ / ЭФФЕКТ",
+        "PRICE / SOURCE"=>"ЦЕНА / ИСТОЧНИК",
+        "— = not reached by horizon. Times are from scenario start; all runs count."=>"— = не достигнуто за горизонт. Время от начала сценария; учтены все прогоны.",
+        "Retained receipts only; complete coverage is not verified."=>"Только сохранённые наблюдения; полнота не подтверждена.",
+        "Offline model · Refresh does not calculate."=>"Локальная модель · обновление не запускает расчёт.",
         "Maximize hits over the horizon; ending balance breaks ties."=>"Максимум попаданий за горизонт; при равенстве — больший конечный баланс.",
         "Maximize ending balance after upgrade costs, not gross earnings."=>"Максимум конечного баланса после расходов на улучшения, а не валового заработка.",
         "Prefer more MAX completions, then shorter time; if none complete, reduce the funding deficit."=>"Сначала больше достижений MAX, затем меньшее время; если MAX не достигнут, уменьшение недостающей суммы.",
@@ -617,6 +622,12 @@ pub fn signed_integer(language:Language,value:i64)->String{
 pub fn decimal(language:Language,value:String)->String{
     if language==Language::Russian{value.replace('.',",")}else{value}
 }
+/// Compact quantile cell. A missing rank is not a zero-second outcome;
+/// callers display an explicit legend for the dash.
+pub fn forecast_quantile(language:Language,seconds:Option<u32>)->String{
+    seconds.map(|s|precise_duration(language,u64::from(s)*1000))
+        .unwrap_or_else(||"—".to_owned())
+}
 pub fn precise_duration(language:Language,ms:u64)->String{
     let sec=ms/1000;
     if sec<3600{return duration(language,ms);}
@@ -886,6 +897,11 @@ mod tests{
             "Window ends at last receipt.",
             "Your rank unavailable until an own leaderboard response in this category is observed.",
             "Your upgrades",
+            "LEVEL / EFFECT",
+            "PRICE / SOURCE",
+            "— = not reached by horizon. Times are from scenario start; all runs count.",
+            "Retained receipts only; complete coverage is not verified.",
+            "Offline model · Refresh does not calculate.",
             "Maximize hits over the horizon; ending balance breaks ties.",
             "Maximize ending balance after upgrade costs, not gross earnings.",
             "Prefer more MAX completions, then shorter time; if none complete, reduce the funding deficit.",
@@ -1025,6 +1041,17 @@ mod tests{
         assert_eq!(effect_change(Language::Russian,1,4,5),"4 → 5 за сбор");
         assert_eq!(effect_change(Language::English,3,18,14),"18 → 14 s");
         assert_eq!(effect_change(Language::Russian,3,18,14),"18 → 14 с");
+    }
+    #[test]fn compact_quantile_keeps_missing_distinct_from_zero_in_both_languages(){
+        for language in [Language::English,Language::Russian]{
+            assert_eq!(forecast_quantile(language,None),"—");
+            assert_ne!(forecast_quantile(language,Some(0)),"—");
+            for seconds in [0,1,59,60,3599,3600,3661,43200]{
+                assert_eq!(forecast_quantile(language,Some(seconds)),precise_duration(language,u64::from(seconds)*1000));
+            }
+        }
+        assert_eq!(forecast_quantile(Language::English,Some(3661)),"1h 1m 1s");
+        assert_eq!(forecast_quantile(Language::Russian,Some(3661)),"1 ч 1 мин 1 с");
     }
     #[test]fn durations_effects_and_event_labels(){
         assert_eq!(duration(Language::Russian,3_661_000),"1 ч 1 мин");

@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.2.0-dev.14.
+//! Snowball Bot observation; local archive 2.2.0-dev.15.
 mod core;
 mod archive;
 mod board;
@@ -51,12 +51,12 @@ enum EconomySection { Shop, Compare, Simulation, Timing, Catalog, Planner, Endga
 enum PlannerPane { Strategy, Forecast, Payback }
 const ECONOMY_SECTIONS: [(Hook, EconomySection, &str);7] = [
     (Hook::EconomyShop, EconomySection::Shop, "Shop"),
-    (Hook::EconomyCompare, EconomySection::Compare, "Comparison"),
-    (Hook::EconomySimulation, EconomySection::Simulation, "Simulation"),
     (Hook::EconomyPlanner, EconomySection::Planner, "Planner"),
     (Hook::EconomyEndgame, EconomySection::Endgame, "Endgame"),
-    (Hook::EconomyTiming, EconomySection::Timing, "Timing"),
     (Hook::EconomyCatalog, EconomySection::Catalog, "Catalog"),
+    (Hook::EconomyCompare, EconomySection::Compare, "Comparison"),
+    (Hook::EconomySimulation, EconomySection::Simulation, "Simulation"),
+    (Hook::EconomyTiming, EconomySection::Timing, "Timing"),
 ];
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum BoardSection { Scores, Trends, History }
@@ -295,7 +295,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.14: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.15: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -393,7 +393,7 @@ fn persist(me:u64,message:u64,time:u64){
         match storage::set(&key,&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
             Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.14: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.15: storage error: {e:?}"));}
         }
     });
 }
@@ -574,7 +574,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.2.0-dev.14: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.2.0-dev.15: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -714,7 +714,7 @@ fn observe(tag:Hook,payload:&Payload){
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
     planner_observe();
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.14: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.15: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -1044,28 +1044,33 @@ fn catalog_view(root:&Node,t:&TrackerView)->Result<(),String>{
     if !ui_state::storage_count_known(status){
         text(root,"Saved catalog unavailable.",TextStyle::Muted,None)?;
     }
-    let table=grid_node(5)?;
-    for label in ["UPGRADE","LEVEL","EFFECT","PRICE (COINS)","SOURCE"]{cell(&table,label,TextStyle::Label,None)?;}
-    let mut previous=None;
-    for r in rows{
-        let v=r.value;
-        cell(&table,if previous==Some(v.index){""}else{tr(NAMES[v.index])},TextStyle::Body,Some(ICE))?;
-        previous=Some(v.index);
-        cell(&table,&v.level.to_string(),TextStyle::Body,None)?;
-        cell(&table,&effect_change(v.index,v.from,v.to),TextStyle::Body,None)?;
-        cell(&table,&v.cost.to_string(),TextStyle::Body,Some(GOLD))?;
-        let source=match r.source{
-            catalog::Source::Reference=>tr("Reference").to_owned(),
-            catalog::Source::MatchingShop=>tr("Matching shop").to_owned(),
-            catalog::Source::Saved{time}=>{
-                let stamp=utc(time);
-                lf!("Saved · {stamp}","Сохранено · {stamp}")
-            }
-        };
-        let source=if r.differs{lf!("{source} · differs","{source} · отличие")}else{source};
-        cell(&table,&source,TextStyle::Muted,if r.differs{Some(GOLD)}else{None})?;
+    for index in 0..4{
+        if index>0{divider(root)?;}
+        text(root,NAMES[index],TextStyle::Heading,Some(ICE))?;
+        let table=grid_node(2)?;
+        for label in ["LEVEL / EFFECT","PRICE / SOURCE"]{cell(&table,label,TextStyle::Label,None)?;}
+        for r in rows.iter().filter(|r|r.value.index==index){
+            let v=r.value;
+            let effect=compact_column()?;
+            text(&effect,&lf!("Lv {}","Ур. {}",v.level),TextStyle::Body,Some(ICE))?;
+            text(&effect,&effect_change(v.index,v.from,v.to),TextStyle::Body,None)?;
+            table.insert(&effect,None);
+            let price=compact_column()?;
+            text(&price,&lf!("{} coins","{} монет",grouped(u128::from(v.cost))),TextStyle::Body,Some(GOLD))?;
+            let source=match r.source{
+                catalog::Source::Reference=>tr("Reference").to_owned(),
+                catalog::Source::MatchingShop=>tr("Matching shop").to_owned(),
+                catalog::Source::Saved{time}=>{
+                    let stamp=utc(time);
+                    lf!("Saved · {stamp}","Сохранено · {stamp}")
+                }
+            };
+            let source=if r.differs{lf!("{source} · differs","{source} · отличие")}else{source};
+            text(&price,&source,TextStyle::Muted,if r.differs{Some(GOLD)}else{None})?;
+            table.insert(&price,None);
+        }
+        root.insert(&table,None);
     }
-    root.insert(&table,None);
     text(root,"Matching shop first, then saved quotes, then reference. Prices may change.",TextStyle::Muted,None)?;
     if ECONOMY_DETAILS.get(){
         text(root,"Saved times are receipts, not purchases. Reference rows are not live offers or journal entries.",TextStyle::Muted,None)?;
@@ -1137,11 +1142,33 @@ fn collect_policy_controls(root:&Node,policy:progression::CollectPolicy,any:Hook
         CollectPolicy::AnySpace=>"Collect whenever any space is available (legacy).",
         CollectPolicy::FullYield=>"Collect when the full available shovel yield fits.",
     },TextStyle::Muted,None)?;
-    text(root,"Hypothetical scheduling rule; does not control game actions.",TextStyle::Muted,None)
+    Ok(())
+}
+/// Same compact, wrapping stepper groups in Planner and Endgame. Each
+/// button keeps its original hook and independent boundary condition.
+fn scenario_stepper(parent:&Node,label:&str,value:&str,down:Hook,up:Hook,min:bool,max:bool)->Result<(),String>{
+    let group=compact_column()?;
+    text(&group,label,TextStyle::Label,None)?;
+    let controls=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
+    planner_button(&controls,down,"−",false,min)?;
+    text(&controls,value,TextStyle::Body,Some(ICE))?;
+    planner_button(&controls,up,"+",false,max)?;
+    group.insert(&controls,None);
+    parent.insert(&group,None);
+    Ok(())
+}
+fn scenario_controls(root:&Node,interval:u32,horizon:u32,interval_down:Hook,interval_up:Hook,
+    horizon_down:Hook,horizon_up:Hook,min_horizon:u32,max_horizon:u32)->Result<(),String>{
+    let controls=row()?;
+    scenario_stepper(&controls,"Throw interval",&lf!("{}s","{} с",interval),
+        interval_down,interval_up,interval<=OBSERVED_THROW_COOLDOWN,interval>=MAX_INTERVAL)?;
+    scenario_stepper(&controls,"Planning horizon",&display_span(u64::from(horizon)*1000),
+        horizon_down,horizon_up,horizon==min_horizon,horizon==max_horizon)?;
+    root.insert(&controls,None);
+    Ok(())
 }
 fn planner_snapshot(root:&Node,c:planner::Context)->Result<(),String>{
     let start=c.start();let s=c.settings();let levels=start.levels();
-    text(root,"Planner reference snapshot",TextStyle::Label,None)?;
     let line=format!("{} · {} · {} · {}",levels[0],levels[1],levels[2],levels[3]);
     text(root,&lf!("Levels (pockets / shovel / aim / mittens): {line}","Уровни (карманы / лопата / меткость / варежки): {line}"),TextStyle::Body,Some(ICE))?;
     text(root,&lf!("Balance: {} · Snowballs: {}","Баланс: {} · Снежки: {}",grouped(u128::from(start.coins())),start.balls()),TextStyle::Body,None)?;
@@ -1179,7 +1206,6 @@ fn planner_plan_summary(root:&Node,c:planner::Context,r:&optimizer::SearchResult
 fn planner_result(root:&Node,c:planner::Context,r:&optimizer::SearchResult)->Result<(),String>{
     use optimizer::Objective;
     let a=r.held_out;let b=r.held_out_baseline;
-    text(root,planner_goal_description(r.objective),TextStyle::Body,None)?;
     let mean=|sum:u64,n:u32|decimal_ui(format!("{:.1}",sum as f64/f64::from(n.max(1))));
     let table=grid_node(3)?;
     for label in ["MODEL","PLAN","NO PURCHASES"]{cell(&table,label,TextStyle::Label,None)?;}
@@ -1251,20 +1277,21 @@ fn planner_time(t:Option<u32>)->String{
         None=>tr("Not reached").to_owned(),
     }
 }
-fn planner_distribution_row(table:&Node,label:&str,t:forecast::TimingDistribution)->Result<(),String>{
-    cell(table,label,TextStyle::Body,None)?;
-    cell(table,&format!("{}/{}",t.reached,t.samples),TextStyle::Body,Some(ICE))?;
-    for v in planner::timing_values(t){
-        cell(table,&planner_time(v),TextStyle::Body,if v.is_some(){Some(ICE)}else{None})?;
-    }
-    Ok(())
-}
 fn planner_timing_table(root:&Node,rows:&[(&str,forecast::TimingDistribution)])->Result<(),String>{
-    let table=grid_node(5)?;
-    for label in ["EVENT","REACHED","P10","P50","P90"]{cell(&table,label,TextStyle::Label,None)?;}
-    for (label,t) in rows{planner_distribution_row(&table,label,*t)?;}
-    root.insert(&table,None);
-    text(root,"Times from scenario start; unreached runs remain in the denominator.",TextStyle::Muted,None)?;
+    let language=PREFERENCES.get().language;
+    for (label,t) in rows{
+        let block=compact_column()?;
+        text(&block,label,TextStyle::Body,Some(ICE))?;
+        text(&block,&lf!("Reached: {}/{} runs","Достигли: {}/{} прогонов",t.reached,t.samples),TextStyle::Muted,None)?;
+        let table=grid_node(3)?;
+        for label in ["P10","P50","P90"]{cell(&table,label,TextStyle::Label,None)?;}
+        for v in planner::timing_values(*t){
+            cell(&table,&locale::forecast_quantile(language,v),TextStyle::Body,if v.is_some(){Some(ICE)}else{None})?;
+        }
+        block.insert(&table,None);
+        root.insert(&block,None);
+    }
+    text(root,"— = not reached by horizon. Times are from scenario start; all runs count.",TextStyle::Muted,None)?;
     text(root,"P10 / P50 / P90 are model outcome quantiles, not confidence intervals.",TextStyle::Muted,None)?;
     Ok(())
 }
@@ -1321,6 +1348,7 @@ fn planner_payback_result(root:&Node,r:&planner::Results,index:usize)->Result<()
 fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
     use optimizer::Objective;
     text(root,"Strategy planner",TextStyle::Heading,Some(ICE))?;
+    text(root,"Hypothetical scheduling rule; does not control game actions.",TextStyle::Muted,None)?;
     let pane=PLANNER_PANE.get();
     let nav=row()?;
     for (tag,label,p) in [(Hook::PlannerStrategyPane,"Strategy",PlannerPane::Strategy),
@@ -1340,21 +1368,11 @@ fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
         text(root,planner_goal_description(objective),TextStyle::Muted,None)?;
     }
     let s=PLANNER_SETTINGS.get();
-    let controls=row()?;
-    text(&controls,"Throw interval",TextStyle::Label,None)?;
-    planner_button(&controls,Hook::PlannerIntervalDown,"−",false,s.interval()<=OBSERVED_THROW_COOLDOWN)?;
-    text(&controls,&lf!("{}s","{} с",s.interval()),TextStyle::Body,Some(ICE))?;
-    planner_button(&controls,Hook::PlannerIntervalUp,"+",false,s.interval()>=MAX_INTERVAL)?;
-    root.insert(&controls,None);
-    let controls=row()?;
-    text(&controls,"Planning horizon",TextStyle::Label,None)?;
-    planner_button(&controls,Hook::PlannerHorizonDown,"−",false,s.horizon()==planner::Settings::HORIZONS[0])?;
-    text(&controls,&display_span(u64::from(s.horizon())*1000),TextStyle::Body,Some(ICE))?;
-    planner_button(&controls,Hook::PlannerHorizonUp,"+",false,s.horizon()==planner::Settings::HORIZONS[5])?;
-    root.insert(&controls,None);
+    scenario_controls(root,s.interval(),s.horizon(),Hook::PlannerIntervalDown,Hook::PlannerIntervalUp,
+        Hook::PlannerHorizonDown,Hook::PlannerHorizonUp,planner::Settings::HORIZONS[0],planner::Settings::HORIZONS[5])?;
     collect_policy_controls(root,s.collect_policy(),Hook::PlannerCollectAny,Hook::PlannerCollectFull)?;
     planner_button(root,Hook::PlannerReset,"Reset planner",false,s==planner::Settings::DEFAULT&&objective==Objective::Hits)?;
-    text(root,"Planner results are frozen; Refresh checks local state without calculating.",TextStyle::Muted,None)?;
+    text(root,"Offline model · Refresh does not calculate.",TextStyle::Muted,None)?;
     let current=match planner_context(t){
         Ok(c)=>c,
         Err(e)=>{
@@ -1405,9 +1423,9 @@ fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
         },
     }
     if !allowed{text(root,"Choose a shorter horizon: synchronous work limit.",TextStyle::Body,Some(GOLD))?;}
+    text(root,"Both cooldowns initially ready; network delay excluded.",TextStyle::Muted,None)?;
     if ECONOMY_DETAILS.get(){
         text(root,&lf!("Work bound: {} / {} simulated actions","Оценка нагрузки: {} / {} действий модели",grouped(u128::from(bound)),grouped(u128::from(planner::INTERACTIVE_ACTION_LIMIT))),TextStyle::Muted,None)?;
-        text(root,"Both cooldowns initially ready; network delay excluded.",TextStyle::Muted,None)?;
     }
     divider(root)?;
     let render=|c:planner::Context,r:&planner::Results|->Result<(),String>{
@@ -1425,7 +1443,7 @@ fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
     };
     PLANNER.with_borrow(|w|{
         match w.view(Some(&current)){
-            planner::View::Empty=>{planner_snapshot(root,current)?;text(root,match pane{
+            planner::View::Empty=>{text(root,"Planner reference snapshot",TextStyle::Label,None)?;planner_snapshot(root,current)?;text(root,match pane{
                 PlannerPane::Strategy=>"Planner has no calculation for this goal.",
                 PlannerPane::Forecast if current.remaining().count()==0=>"Current account already MAX.",
                 PlannerPane::Forecast=>"No MAX forecast for this snapshot.",
@@ -1569,19 +1587,21 @@ fn endgame_comparison(root:&Node,c:endgame::Comparison)->Result<(),String>{
     text(root,&lf!("From {} to {}","С {} до {}",utc(o.first_ms),utc(o.last_ms)),TextStyle::Muted,None)?;
     text(root,&lf!("Last receipt: {}","Последнее наблюдение: {}",receipt_label(o.last_ms,now())),TextStyle::Muted,None)?;
     text(root,"Receipt span includes pauses; not active play time.",TextStyle::Muted,None)?;
-    text(root,"Retained receipts only; missing activity is not reconstructed.",TextStyle::Muted,None)?;
-    text(root,"Complete event coverage is not verified.",TextStyle::Muted,None)?;
-    let table=grid_node(4)?;
-    for label in ["PER HOUR","OBSERVED","MODEL","RATIO"]{cell(&table,label,TextStyle::Label,None)?;}
+    text(root,"Retained receipts only; complete coverage is not verified.",TextStyle::Muted,None)?;
+    if ECONOMY_DETAILS.get(){text(root,"Retained receipts only; missing activity is not reconstructed.",TextStyle::Muted,None)?;}
+    let table=grid_node(3)?;
+    for label in ["PER HOUR","OBSERVED","MODEL"]{cell(&table,label,TextStyle::Label,None)?;}
     for (label,a,b,r) in [
         ("Throws",o.throws_per_hour(),p.throws_per_hour(),c.throw_rate_pct),
         ("Hits",o.hits_per_hour(),p.hits_per_hour(),c.hit_rate_pct_of_model),
         ("Gross coins",o.coins_per_hour(),p.coins_per_hour(),c.coin_rate_pct),
     ]{
         cell(&table,label,TextStyle::Body,None)?;
-        cell(&table,&endgame_number(a),TextStyle::Body,Some(ICE))?;
+        let actual=metric_column()?;
+        text(&actual,&endgame_number(a),TextStyle::Body,Some(ICE))?;
+        text(&actual,&lf!("{}% of model","{}% от модели",endgame_number(r)),TextStyle::Muted,None)?;
+        table.insert(&actual,None);
         cell(&table,&endgame_number(b),TextStyle::Body,None)?;
-        cell(&table,&format!("{}%",endgame_number(r)),TextStyle::Body,None)?;
     }
     root.insert(&table,None);
     text(root,&lf!("Observed accuracy: {}% · {} hits / {} misses","Наблюдаемая точность: {}% · {} попад. / {} пром.",endgame_number(o.hit_rate_pct()),o.hits,o.misses),TextStyle::Body,None)?;
@@ -1598,29 +1618,16 @@ fn endgame_comparison(root:&Node,c:endgame::Comparison)->Result<(),String>{
 }
 fn endgame_view(root:&Node,t:&TrackerView)->Result<(),String>{
     text(root,"Endgame analytics",TextStyle::Heading,Some(ICE))?;
+    text(root,"Hypothetical scheduling rule; does not control game actions.",TextStyle::Muted,None)?;
     text(root,&lf!("Hypothetical reference MAX · {}","Справочный сценарий MAX · {}",catalog::REFERENCE_DATE),TextStyle::Label,None)?;
     let effects:[u32;4]=std::array::from_fn(|i|catalog::reference_effect(i,catalog::CAPS[i]).expect("reference MAX"));
     grid(root,&[("Capacity",&effects[0].to_string(),ICE),("Per collect",&effects[1].to_string(),ICE),
         ("Hit chance",&format!("{}%",effects[2]),GREEN),("Collect cooldown",&lf!("{}s","{} с",effects[3]),ICE)])?;
     let s=ENDGAME_SETTINGS.get();
-    let controls=row()?;
-    text(&controls,"Throw interval",TextStyle::Label,None)?;
-    planner_button(&controls,Hook::EndgameIntervalDown,"−",false,s.interval()<=OBSERVED_THROW_COOLDOWN)?;
-    text(&controls,&lf!("{}s","{} с",s.interval()),TextStyle::Body,Some(ICE))?;
-    planner_button(&controls,Hook::EndgameIntervalUp,"+",false,s.interval()>=MAX_INTERVAL)?;
-    root.insert(&controls,None);
-    let controls=row()?;
-    text(&controls,"Planning horizon",TextStyle::Label,None)?;
-    planner_button(&controls,Hook::EndgameHorizonDown,"−",false,s.horizon()==endgame::Settings::HORIZONS[0])?;
-    text(&controls,&display_span(u64::from(s.horizon())*1000),TextStyle::Body,Some(ICE))?;
-    planner_button(&controls,Hook::EndgameHorizonUp,"+",false,s.horizon()==endgame::Settings::HORIZONS[5])?;
-    root.insert(&controls,None);
-    let controls=row()?;
-    text(&controls,"Starting snowballs",TextStyle::Label,None)?;
-    planner_button(&controls,Hook::EndgameBallsDown,"−",false,s.balls()==0)?;
-    text(&controls,&format!("{} / {}",s.balls(),effects[0]),TextStyle::Body,Some(ICE))?;
-    planner_button(&controls,Hook::EndgameBallsUp,"+",false,s.balls()==effects[0])?;
-    root.insert(&controls,None);
+    scenario_controls(root,s.interval(),s.horizon(),Hook::EndgameIntervalDown,Hook::EndgameIntervalUp,
+        Hook::EndgameHorizonDown,Hook::EndgameHorizonUp,endgame::Settings::HORIZONS[0],endgame::Settings::HORIZONS[5])?;
+    scenario_stepper(root,"Starting snowballs",&format!("{} / {}",s.balls(),effects[0]),
+        Hook::EndgameBallsDown,Hook::EndgameBallsUp,s.balls()==0,s.balls()==effects[0])?;
     let controls=row()?;
     planner_button(&controls,Hook::EndgameEmpty,"Empty inventory",false,s.balls()==0)?;
     planner_button(&controls,Hook::EndgameFull,"Full inventory",false,s.balls()==effects[0])?;
@@ -2014,7 +2021,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.2.0-dev.14",&sunbird_version(),statuses);
+    let data=report.render("2.2.0-dev.15",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -2276,9 +2283,20 @@ fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
         },
         Hook::Economy=>{
             let section=ECONOMY_SECTION.with_borrow(|s|*s);
-            for (tag,s,label) in ECONOMY_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
-            nav.insert(&node(Hook::EconomyDetails,button(if ECONOMY_DETAILS.get(){"Hide methodology"}else{"Show methodology"},ECONOMY_DETAILS.get()))?,None);
+            // All existing section hooks remain visible and reachable.
+            // Separate core workflows from reference/legacy tools.
+            for &(tag,s,label) in &ECONOMY_SECTIONS[..3]{
+                nav.insert(&node(tag,button(label,s==section))?,None);
+            }
             root.insert(&nav,None);
+            let tools=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
+            for &(tag,s,label) in &ECONOMY_SECTIONS[3..]{
+                tools.insert(&node(tag,button(label,s==section))?,None);
+            }
+            root.insert(&tools,None);
+            let details=row()?;
+            details.insert(&node(Hook::EconomyDetails,button(if ECONOMY_DETAILS.get(){"Hide methodology"}else{"Show methodology"},ECONOMY_DETAILS.get()))?,None);
+            root.insert(&details,None);
         },
         Hook::Diagnostics=>{
             for (tag,label) in DIAGNOSTIC_SECTIONS{nav.insert(&node(tag,button(label,DIAGNOSTIC_SECTION.get()==tag))?,None);}
@@ -2460,7 +2478,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.2.0-dev.14", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.2.0-dev.15", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -2664,15 +2682,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.2.0-dev.14",
-    version: "2.2.0-dev.14",
+    description: "Snowball Lab observer and offline economy; 2.2.0-dev.15",
+    version: "2.2.0-dev.15",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.2.0-dev.14".to_owned(),
+            label: "Snowball Lab 2.2.0-dev.15".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -2688,7 +2706,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.2.0-dev.14: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
+        write(Level::Info, "Snowball Lab 2.2.0-dev.15: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -2836,7 +2854,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.14: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.15: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

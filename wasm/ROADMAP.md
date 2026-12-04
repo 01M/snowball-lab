@@ -24,7 +24,7 @@ The complete [reference economy](../GAME_MECHANICS.md) now supports multi-level 
 | 4 | Search policies for hits, ending balance and time to MAX; stop-investing option, independent validation against exhaustive small cases and held-out seeds | dev.4 CI #84 passed 201/201 and WASM; native/host latency and wider search-quality assessment pending |
 | 5 | Time-to-MAX distributions and upgrade payback; no false precision or guaranteed rank forecast | dev.5 CI #85 passed 209/209 and WASM; UI deferred |
 | 6 | Endgame estimates and actual observed rate comparison | dev.6 CI #86 passed 217/217 and WASM |
-| 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | In progress: dev.7 CI #87 passed 223/223 and native timing; dev.8 CI #88 passed 225/225 and WASM; dev.9 CI #89 passed 227/227; dev.10 CI #90 passed 229/229; dev.11 audit ledger recorded; E01/E04/E06 CI #91 passed 233/233; dev.12 E02 CI #92 passed 236/236; dev.13 E03 CI #93 passed 243/243; dev.14 E05 strategy interpretation and frozen MAX source complete, CI/host pending |
+| 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | In progress: dev.7 CI #87 passed 223/223 and native timing; dev.8 CI #88 passed 225/225 and WASM; dev.9 CI #89 passed 227/227; dev.10 CI #90 passed 229/229; dev.11 audit ledger recorded; E01/E04/E06 CI #91 passed 233/233; dev.12 E02 CI #92 passed 236/236; dev.13 E03 CI #93 passed 243/243; dev.14 E05 CI #94 passed 246/246; dev.15 E07 layout source complete, CI/host pending |
 
 ### Stage 7 integration sequence
 
@@ -36,7 +36,8 @@ The complete [reference economy](../GAME_MECHANICS.md) now supports multi-level 
 - dev.12: E02 deterministic tighter bound and reduced search profile, all supported horizons fit 8M; CI #92 passed 236/236.
 - dev.13: E03 explicitly selectable hypothetical collection rule; legacy default retained, both new model families use selected rule consistently. CI/host pending.
 - dev.14: E05 explicit goal/fallback/plan coverage, conditional completion mean and distinct frozen MAX request for same-level/settings balance/inventory drift; CI/host pending.
-- Then: E08 performance evidence, bilingual/narrow-window polish (E07), documentation and regression review (E09), host acceptance (E10). Further dev builds as needed. Do not tag or publish without approval. See [integration contract](PLANNER.md).
+- dev.15: E07 grouped navigation, compact scenario controls, narrow catalog/forecast/Endgame layouts. CI and actual bilingual Phoenix layout acceptance pending.
+- Then: E08 performance evidence, documentation and regression review (E09), host acceptance (E10). Further dev builds as needed. Do not tag or publish without approval. See [integration contract](PLANNER.md).
 
 There are only 4,356 level combinations but many distinct paths, balances, inventories and cooldown states. A level tuple alone is not a sufficient simulation state. Do not enumerate all purchase permutations or label a bounded heuristic globally optimal. Keep the existing 2.1.2 one-step simulator as a regression baseline. Select deterministic limits and compare search quality before choosing UI defaults. Reference prices never become valid purchase evidence; observed changes must not silently extrapolate into future levels. Update in place; stable release/distribution stay untouched during development.
 

@@ -15,3 +15,5 @@ If no journal, incompatible stats, mismatched account, discontinuous transitions
 Dev.11: personal comparison additionally requires no known failed accepted-entry retention in the live segment and no latched incompatible shop. New segment or account may establish a new eligible sample. Always display incomplete coverage caveat and separate storage status; successful in-memory retention is not proof of disk persistence. The independent hypothetical projection remains available. CI pending.
 
 Dev.13 adds independent AnySpace (default) / FullYield control. FullYield collects when min(yield,capacity) slots are free. The same chosen rule is applied to theoretical projection and comparison reference, never inferred as the observed player's actual rule. No extra simulation on redraw, and all prior work bounds hold. No changes to retained evidence. CI pending.
+
+Dev.15 presentation: shared wrapping cadence/horizon controls and matching inventory stepper, three-column hourly comparison with ratio below observed value; retains receipt timestamps, caveats, storage status and model rule. CI/host pending.

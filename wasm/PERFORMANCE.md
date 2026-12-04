@@ -43,3 +43,5 @@ CI #91: 233/233, WASM 373,690 bytes, zero WASM warnings. Dev.12 keeps 8M action 
 CI #92: 236/236, WASM 375,604 bytes, zero WASM warnings. Dev.13 adds a full-yield comparison benchmark at zero-start/3s/12h with the existing 8M guard. No new automatic heavy computation. Policy changes may alter action counts and timings; distinguish policy in benchmark output. Host latency pending.
 
 CI #93: 243/243, WASM 377,868 bytes, zero WASM warnings. Dev.14 frozen MAX task retains existing forecast bound (1,382,400 actions maximum); no additional search or automatic computation. Host latency pending.
+
+CI #94: 246/246, WASM 386,576 bytes, zero WASM warnings. Dev.15 layout-only changes preserve model work bounds. Host latency and real rendering remain unmeasured.

@@ -176,3 +176,7 @@ Scenario carries an explicit hypothetical rule, default AnySpace. FullYield chec
 ### dev.14 strategy interpretation
 
 Presentation helpers distinguish partial planned purchase scope, cost, conditional actual MAX completion time and funding-deficit fallback from full completion. Separate explicit frozen forecast path revalidates active pane/account and current evidence, requires identical levels/settings and a retained outdated scope, uses original context and plan without mutation except forecast slot. Same budget/seed set; current exact-key calculation remains unchanged. CI pending.
+
+### dev.15 Economy layout
+
+Existing seven section hooks remain reachable; primary and additional rows wrap independently. Shared scenario stepper presentation, grouped catalog and compact quantile/rate comparison blocks retain source and outcome semantics. No model, cache, storage or action dispatch changes. Actual host wrapping/scroll/EN-RU acceptance pending.

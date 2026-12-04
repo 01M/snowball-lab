@@ -23,3 +23,5 @@ Eight new native tests: censor-aware quantiles; partial, complete, already-maxed
 Dev.13: the selected collection policy in Scenario applies unchanged to the fixed MAX plan and both paired payback paths; no cross-policy comparisons disguised as isolated upgrade effects. Planner snapshot labels the policy. AnySpace default retains prior results. CI pending.
 
 Dev.14: a separate explicit frozen MAX request evaluates the retained original Start/plan/Scenario only when current validated same-account and same-epoch context has unchanged levels/settings and differs by balance/inventory. Current forecast exact-key prerequisite unchanged. Changed settings/levels or invalid evidence cannot authorize frozen calculation. No reselection, no rebasing, and no new seed set. Current and frozen results retain their labels and source metadata. CI pending.
+
+Dev.15 presentation only: per-event label and reached count above three quantile columns; dash indicates not reached by horizon, all runs count, and zero seconds remains distinct. No change to distribution or samples. CI/host pending.
