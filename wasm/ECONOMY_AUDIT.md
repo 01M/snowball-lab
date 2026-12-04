@@ -55,3 +55,7 @@ All-zero account at 12h: 21,513,600 conservative actions, over 8M. At 1h it is 6
 4. Actual Phoenix verification and release evidence (E08/E10), including non-MAX test path and exact artifact identity. No publish until explicit approval.
 
 No production code changed by the audit itself. No additional permissions, transport, persistence schema, stable release/distribution or automation-branch changes are proposed.
+
+## dev.11 evidence hardening
+
+E01/E04/E06 source fixes (CI and host acceptance pending): account-local ShopEvidence latch blocks reference-based account estimates after explicitly incompatible or unverified shop; distinguish balance mismatch from reference effect/price/cap conflicts. Only a later observed compatible shop or account reset clears it; dropping legacy quote, ordinary stats refresh, or cache invalidation does not. Existing purchase quote and Tracker paths unchanged. Planner snapshot stores history availability separately from numeric identity, uses fresh metadata for current and frozen metadata for outdated results. Endgame Coverage latch records failure to retain an accepted journal entry in current segment; success does not erase it. A new verified segment/account starts independently. Storage write failure with retained in-memory row is not a missing receipt; storage status is visible and no durability claim. Always disclose incomplete coverage. Four new tests; no storage migration. Remaining findings E02/E03/E05/E07–E10 open. Runtime version dev.11.

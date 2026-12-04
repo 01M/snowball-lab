@@ -116,7 +116,32 @@ pub enum RemainingError {
     Caps,
     Effects,
     ShopMismatch,
+    ShopBalanceMismatch,
+    ShopNeedsStats,
     RemainingConflict { index: usize, level: u32 },
+}
+
+/// Account-local evidence latch for the new reference models only.
+/// Never turns an observed shop into purchase evidence. A discarded or
+/// replaced SHOP slot cannot hide a known mismatch; only a newly observed
+/// compatible quote or an account reset clears it.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct ShopEvidence { blocked:Option<RemainingError> }
+impl ShopEvidence {
+    pub const fn new()->Self{Self{blocked:None}}
+    pub fn check(self)->Result<(),RemainingError>{
+        self.blocked.map_or(Ok(()),Err)
+    }
+    pub fn observe(&mut self,stats:Option<&Stats>,shop:&Shop){
+        self.blocked=match stats{
+            None=>Some(RemainingError::ShopNeedsStats),
+            Some(s)=>match remaining(s,Some(shop),&[]){
+                Err(e)=>Some(e),
+                Ok(_) if shop.coins!=s.coins=>Some(RemainingError::ShopBalanceMismatch),
+                Ok(_)=>None,
+            }
+        };
+    }
 }
 
 /// A full-path estimate against the dated reference. A changed remaining

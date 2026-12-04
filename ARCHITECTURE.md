@@ -160,3 +160,7 @@ Remove duplicate version banner from every screen and use small gaps in wrapping
 
 Secondary navigation is created as a sibling before the scroll host using Node.insert(child,before), and replaced alongside each body; failed body construction removes obsolete secondary actions. This does not guarantee sticky controls in a short outer modal. Same account/epoch guards remain. Journal totals merge only when cumulative and retained event counts match; empty current review stays compact, archive unchanged. Four-column metric layouts, fractional rank bars, precise window durations, per-event colors and within-page segment separators, single catalog table, model baseline ending balance delta, and separate catalog/rank storage counts. No model or storage/export changes. Remaining: verify layout and clipping; archive activity filter, richer distribution charts, and full localization/diagnostic details polish deferred until actual host review. No animation merge.
 
+
+### dev.11 evidence hardening
+
+Account-local reference ShopEvidence and Endgame Coverage are in-memory only, reset on account transition. A conflicting/unverified own shop cannot disappear as optional absent evidence when legacy SHOP is discarded; only later compatible shop clears the gate. Planner records saved-history availability outside numeric cache identity. Known failed accepted journal retention blocks personal comparison for that segment; no claims of complete coverage or disk durability. Independent hypothetical Endgame unchanged. See wasm/ECONOMY_AUDIT.md; CI pending.

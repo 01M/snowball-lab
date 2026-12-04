@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.2.0-dev.10.
+//! Snowball Bot observation; local archive 2.2.0-dev.11.
 mod core;
 mod archive;
 mod board;
@@ -135,6 +135,7 @@ thread_local! {
     static BOARD_STATUS: RefCell<[&'static str;3]> = const { RefCell::new(["Not loaded";3]) };
     static BOARD_REJECTED: RefCell<u32> = const { RefCell::new(0) };
     static JOURNAL: RefCell<Option<Journal>> = const { RefCell::new(None) };
+    static JOURNAL_COVERAGE: Cell<endgame::Coverage> = const { Cell::new(endgame::Coverage::new()) };
     static JOURNAL_STATUS: RefCell<&'static str> = const { RefCell::new("Waiting for account") };
     static SESSION_SECTION: RefCell<SessionSection> = const { RefCell::new(SessionSection::Review) };
     static HISTORY: RefCell<Option<History>> = const { RefCell::new(None) };
@@ -144,6 +145,7 @@ thread_local! {
     static EXTRA_RANK: RefCell<[Option<History>;2]> = const { RefCell::new([None,None]) };
     static EXTRA_RANK_STATUS: RefCell<[&'static str;2]> = const { RefCell::new(["Waiting for account";2]) };
     static SHOP: RefCell<Option<Shop>> = const { RefCell::new(None) };
+    static SHOP_EVIDENCE: Cell<catalog::ShopEvidence> = const { Cell::new(catalog::ShopEvidence::new()) };
     static ECONOMY_SECTION: RefCell<EconomySection> = const { RefCell::new(EconomySection::Shop) };
     static TIMING: RefCell<Timing> = const { RefCell::new(Timing::DEFAULT) };
     static MODEL_CACHE: RefCell<Option<ModelCache>> = const { RefCell::new(None) };
@@ -285,7 +287,7 @@ fn sync_account()->Option<u64>{
         TREND_CHART.set((PlotSize::Wide,false));BALANCE_CHART.set((PlotSize::Wide,true));BALANCE_SCOPE.set(Hook::BalanceAll);BOARD_DETAILS.set(false);DIAGNOSTIC_DETAILS.set(false);SESSION_DETAILS.set(false);ECONOMY_DETAILS.set(false);DIAGNOSTIC_SECTION.set(Hook::DiagnosticStatus);
         let mut navigation=LAST_SCREEN.get();navigation.reset();LAST_SCREEN.set(navigation);
         JOURNAL_PAGE.set(0);RANK_PAGE.set(0);ARCHIVE_PAGE.set(0);JOURNAL_FILTER.set(journal::EventFilter::All);ARCHIVE_THROWS.set(false);
-        TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());PLANNER_SETTINGS.set(planner::Settings::DEFAULT);PLANNER_OBJECTIVE.set(optimizer::Objective::Hits);PLANNER_PANE.set(PlannerPane::Strategy);PLANNER_PAYBACK.set(0);ENDGAME_SETTINGS.set(endgame::Settings::DEFAULT);SHOP_STATUS.set("Waiting for shop");*old=user;
+        TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_COVERAGE.set(endgame::Coverage::new());JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);SHOP_EVIDENCE.set(catalog::ShopEvidence::new());ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());PLANNER_SETTINGS.set(planner::Settings::DEFAULT);PLANNER_OBJECTIVE.set(optimizer::Objective::Hits);PLANNER_PANE.set(PlannerPane::Strategy);PLANNER_PAYBACK.set(0);ENDGAME_SETTINGS.set(endgame::Settings::DEFAULT);SHOP_STATUS.set("Waiting for shop");*old=user;
         let Some(me)=user else{SAVE_STATUS.set("Waiting for account");return;};
         load_history(me);
         load_extra_ranks(me);
@@ -293,7 +295,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.10: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.11: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -316,25 +318,37 @@ fn load_journal(me:u64){
     }
 }
 fn persist_journal(me:u64,event:journal::Event,outcome:&str,message:u64,time:u64){
-    let entry=TRACKER.with_borrow(|t|journal::Entry::accepted(t,event,outcome,message,time));
-    let Some(entry)=entry else{return;};
-    JOURNAL.with_borrow_mut(|slot|{
-        let Some(j)=slot.as_mut() else{return;};
+    let (entry,segment)=TRACKER.with_borrow(|t|(journal::Entry::accepted(t,event,outcome,message,time),t.segment));
+    let Some(entry)=entry else{
+        if matches!(outcome,"stats accepted"|"event accepted"|"cooldown; unchanged"|"empty; unchanged"){
+            note_journal_retention(segment,false);
+        }
+        return;
+    };
+    let retained=JOURNAL.with_borrow_mut(|slot|{
+        let Some(j)=slot.as_mut() else{return false;};
         let initial_missing=JOURNAL_STATUS.with_borrow(|s|ui_state::needs_initial_storage_check(s));
         let key=journal_key(me);
         if initial_missing&&storage_key_present(&key){
-            *slot=None;JOURNAL_STATUS.set("Storage changed; reload required");return;
+            *slot=None;JOURNAL_STATUS.set("Storage changed; reload required");return false;
         }
         if j.account!=me||!j.push(entry){
             if !initial_missing{JOURNAL_STATUS.set("Journal rejected entry (order, validity or counter overflow)");}
-            return;
+            return false;
         }
         match storage::set(&key,&j.encode()){
             Ok(())=>JOURNAL_STATUS.set("Journal write queued by host"),
-            Err(_) if initial_missing=>{*slot=None;JOURNAL_STATUS.set("Initial write uncertain; reload required");},
+            Err(_) if initial_missing=>{*slot=None;JOURNAL_STATUS.set("Initial write uncertain; reload required");return false;},
             Err(_)=>JOURNAL_STATUS.set("Journal storage error; disk not confirmed"),
         }
+        true // retained in memory, NOT confirmed on disk
     });
+    note_journal_retention(segment,retained);
+}
+fn note_journal_retention(segment:u64,retained:bool){
+    let mut coverage=JOURNAL_COVERAGE.get();
+    coverage.record(segment,retained);
+    JOURNAL_COVERAGE.set(coverage);
 }
 fn history_key(me:u64)->String{format!("snowball-observations-v1-{me}")}
 fn load_history(me:u64){
@@ -379,7 +393,7 @@ fn persist(me:u64,message:u64,time:u64){
         match storage::set(&key,&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
             Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.10: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.11: storage error: {e:?}"));}
         }
     });
 }
@@ -560,7 +574,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.2.0-dev.10: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.2.0-dev.11: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -670,6 +684,11 @@ fn observe(tag:Hook,payload:&Payload){
     }
     if outcome=="shop observed; not imported" {
         if let Some(q)=quote{
+            // The legacy quote slot still follows the original validation
+            // rules. The reference models retain a separate conflict latch.
+            let mut evidence=SHOP_EVIDENCE.get();
+            TRACKER.with_borrow(|t|evidence.observe(t.state.as_ref().filter(|_|t.stale.is_none()),&q));
+            SHOP_EVIDENCE.set(evidence);
             let valid=TRACKER.with_borrow(|t|t.stale.is_none()&&t.state.as_ref().is_some_and(|s|q.input(s).is_some()&&q.coins==s.coins));
             if valid{update_history(me,|h|h.observe_shop(&q,message,now()));}
             SHOP.set(if valid{Some(q)}else{None});
@@ -695,7 +714,7 @@ fn observe(tag:Hook,payload:&Payload){
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
     planner_observe();
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.10: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.11: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -952,10 +971,11 @@ fn remaining_view(root:&Node,t:&TrackerView)->Result<(),String>{
         return Ok(());
     };
     let q=SHOP.with_borrow(Clone::clone);
-    let result=HISTORY.with_borrow(|h|{
-        let quotes=h.as_ref().map(|h|h.quotes.as_slice()).unwrap_or(&[]);
+    let result=SHOP_EVIDENCE.get().check().and_then(|_|HISTORY.with_borrow(|h|{
+        let account=ACCOUNT.with_borrow(|a|*a);
+        let quotes=h.as_ref().filter(|h|Some(h.account)==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
         catalog::remaining(s,q.as_ref(),quotes)
-    });
+    }));
     let r=match result{
         Ok(r)=>r,
         Err(e)=>{
@@ -963,6 +983,8 @@ fn remaining_view(root:&Node,t:&TrackerView)->Result<(),String>{
                 catalog::RemainingError::Caps=>tr("Upgrade caps differ from reference.").to_owned(),
                 catalog::RemainingError::Effects=>tr("Current effects differ from reference.").to_owned(),
                 catalog::RemainingError::ShopMismatch=>tr("Shop no longer matches stats. Refresh both.").to_owned(),
+            catalog::RemainingError::ShopBalanceMismatch=>tr("Shop balance differs from stats. Refresh stats and shop.").to_owned(),
+            catalog::RemainingError::ShopNeedsStats=>tr("Shop could not be verified. Refresh stats and shop.").to_owned(),
                 catalog::RemainingError::RemainingConflict{index,level}=>lf!(
                     "{} Lv {} differs from reference.","{} ур. {} отличается от справочника.",tr(NAMES[index]),level),
             };
@@ -1061,7 +1083,10 @@ fn planner_context(t:&TrackerView)->Result<planner::Context,planner::ContextErro
     let scope=planner::Scope{account,epoch:ACTION_EPOCH.get().account};
     SHOP.with_borrow(|q|HISTORY.with_borrow(|h|{
         let quotes=h.as_ref().filter(|h|h.account==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
-        planner::Context::from_observed(scope,t,q.as_ref(),quotes,PLANNER_SETTINGS.get())
+        let saved_available=h.as_ref().is_some_and(|h|h.account==account)&&
+            ui_state::storage_count_known(HISTORY_STATUS.with_borrow(|s|*s));
+        planner::Context::from_evidence(scope,t,q.as_ref(),quotes,PLANNER_SETTINGS.get(),
+            SHOP_EVIDENCE.get(),saved_available)
     }))
 }
 // No new heavy work or automatic redraw on gateway events. Discard invalid
@@ -1080,6 +1105,8 @@ fn planner_reason(e:planner::ContextError)->String{
             catalog::RemainingError::Caps=>tr("Upgrade caps differ from reference.").to_owned(),
             catalog::RemainingError::Effects=>tr("Current effects differ from reference.").to_owned(),
             catalog::RemainingError::ShopMismatch=>tr("Shop no longer matches stats. Refresh both.").to_owned(),
+            catalog::RemainingError::ShopBalanceMismatch=>tr("Shop balance differs from stats. Refresh stats and shop.").to_owned(),
+            catalog::RemainingError::ShopNeedsStats=>tr("Shop could not be verified. Refresh stats and shop.").to_owned(),
             catalog::RemainingError::RemainingConflict{index,level}=>lf!(
                 "{} Lv {} differs from reference.","{} ур. {} отличается от справочника.",tr(NAMES[index]),level),
         }
@@ -1100,6 +1127,7 @@ fn planner_snapshot(root:&Node,c:planner::Context)->Result<(),String>{
     let r=c.remaining();
     text(root,&lf!("{} reference · {} saved · {} matching shop","{} справочных · {} сохранённых · {} из магазина",r.reference_count,r.saved_count,r.shop_count),TextStyle::Muted,None)?;
     if !r.shovel_checked{text(root,"Shovel yield assumed from level; no matching shop.",TextStyle::Muted,None)?;}
+    if !c.saved_available(){text(root,"Saved catalog unavailable; reference estimate may miss changes.",TextStyle::Muted,Some(GOLD))?;}
     Ok(())
 }
 fn planner_result(root:&Node,c:planner::Context,r:&optimizer::SearchResult)->Result<(),String>{
@@ -1411,7 +1439,8 @@ fn endgame_observation(interval:u32)->Result<endgame::Comparison,endgame::Observ
     let account=ACCOUNT.with_borrow(|a|*a).ok_or(endgame::ObservationError::NoFreshStats)?;
     let observed=TRACKER.with_borrow(|t|SHOP.with_borrow(|q|HISTORY.with_borrow(|h|{
         let quotes=h.as_ref().filter(|h|h.account==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
-        JOURNAL.with_borrow(|j|endgame::observe_max(account,t,j.as_ref(),q.as_ref(),quotes))
+        JOURNAL.with_borrow(|j|endgame::observe_with_evidence(account,t,j.as_ref(),q.as_ref(),quotes,
+            SHOP_EVIDENCE.get(),JOURNAL_COVERAGE.get()))
     })))?;
     endgame::compare(observed,interval)
 }
@@ -1423,6 +1452,7 @@ fn endgame_reason(e:endgame::ObservationError)->String{
         ReferenceConflict(e)=>planner_reason(planner::ContextError::Reference(e)),
         NoJournal=>tr("Personal journal unavailable.").to_owned(),
         WrongAccount|InconsistentJournal=>tr("Retained observations do not match verified state.").to_owned(),
+        JournalGap=>tr("Known journal retention gap in this segment; personal comparison unavailable.").to_owned(),
         InsufficientSample=>lf!("Need at least {} accepted throws and {}s of eligible receipts.","Нужно не менее {} принятых бросков и {} с подходящих наблюдений.",endgame::MIN_THROWS,endgame::MIN_SPAN_MS/1000),
         InvalidInterval=>tr("Invalid throw interval.").to_owned(),
     }
@@ -1435,6 +1465,8 @@ fn endgame_comparison(root:&Node,c:endgame::Comparison)->Result<(),String>{
     text(root,&lf!("From {} to {}","С {} до {}",utc(o.first_ms),utc(o.last_ms)),TextStyle::Muted,None)?;
     text(root,&lf!("Last receipt: {}","Последнее наблюдение: {}",receipt_label(o.last_ms,now())),TextStyle::Muted,None)?;
     text(root,"Receipt span includes pauses; not active play time.",TextStyle::Muted,None)?;
+    text(root,"Retained receipts only; missing activity is not reconstructed.",TextStyle::Muted,None)?;
+    text(root,"Complete event coverage is not verified.",TextStyle::Muted,None)?;
     let table=grid_node(4)?;
     for label in ["PER HOUR","OBSERVED","MODEL","RATIO"]{cell(&table,label,TextStyle::Label,None)?;}
     for (label,a,b,r) in [
@@ -1456,7 +1488,6 @@ fn endgame_comparison(root:&Node,c:endgame::Comparison)->Result<(),String>{
     if ECONOMY_DETAILS.get(){
         text(root,&lf!("Cooldown responses: throw {} · collect {} · empty {}","Ответы: кулдаун броска {} · сбора {} · пусто {}",o.throw_cooldowns,o.collect_cooldowns,o.empty),TextStyle::Body,None)?;
         text(root,&lf!("Largest receipt gap: {} · ending snowballs: {}","Наибольший разрыв наблюдений: {} · снежков в конце: {}",display_span(o.longest_receipt_gap_ms),o.ending_balls),TextStyle::Muted,None)?;
-        text(root,"Retained receipts only; missing activity is not reconstructed.",TextStyle::Muted,None)?;
     }
     Ok(())
 }
@@ -1512,6 +1543,8 @@ fn endgame_view(root:&Node,t:&TrackerView)->Result<(),String>{
             text(root,"Reference projection does not require personal history.",TextStyle::Muted,None)?;
         },
     }
+    let (status,warning)=ui_state::storage_display(JOURNAL_STATUS.with_borrow(|s|*s));
+    text(root,&lf!("Journal storage: {}","Хранилище журнала: {}",tr(status)),TextStyle::Muted,if warning{Some(GOLD)}else{None})?;
     text(root,"Refresh updates the local snapshot; no automatic game actions.",TextStyle::Muted,None)?;
     Ok(())
 }
@@ -1872,7 +1905,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.2.0-dev.10",&sunbird_version(),statuses);
+    let data=report.render("2.2.0-dev.11",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -2318,7 +2351,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.2.0-dev.10", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.2.0-dev.11", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
@@ -2522,15 +2555,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.2.0-dev.10",
-    version: "2.2.0-dev.10",
+    description: "Snowball Lab observer and offline economy; 2.2.0-dev.11",
+    version: "2.2.0-dev.11",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.2.0-dev.10".to_owned(),
+            label: "Snowball Lab 2.2.0-dev.11".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -2546,7 +2579,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.2.0-dev.10: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
+        write(Level::Info, "Snowball Lab 2.2.0-dev.11: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -2694,7 +2727,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.10: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.11: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

@@ -8,6 +8,11 @@ impl Language{
 pub fn text(language:Language,value:&str)->&str{
     if language==Language::English{return value;}
     match value{
+        "Shop balance differs from stats. Refresh stats and shop."=>"Баланс магазина отличается от статистики. Обновите статистику и магазин.",
+        "Shop could not be verified. Refresh stats and shop."=>"Не удалось проверить магазин. Обновите статистику и магазин.",
+        "Saved catalog unavailable; reference estimate may miss changes."=>"Сохранённый каталог недоступен; справочный расчёт может не учитывать изменения.",
+        "Known journal retention gap in this segment; personal comparison unavailable."=>"Известен пропуск записи в этом сегменте; личное сравнение недоступно.",
+        "Complete event coverage is not verified."=>"Полнота наблюдений не подтверждена.",
         "Endgame"=>"Эндгейм",
         "Endgame analytics"=>"Аналитика MAX",
         "Snapshot starts at MAX."=>"В исходном снимке уже MAX.",
@@ -858,6 +863,11 @@ mod tests{
             "Window ends at last receipt.",
             "Your rank unavailable until an own leaderboard response in this category is observed.",
             "Your upgrades",
+            "Shop balance differs from stats. Refresh stats and shop.",
+            "Shop could not be verified. Refresh stats and shop.",
+            "Saved catalog unavailable; reference estimate may miss changes.",
+            "Known journal retention gap in this segment; personal comparison unavailable.",
+            "Complete event coverage is not verified.",
             "Endgame",
             "Endgame analytics",
             "Snapshot starts at MAX.",

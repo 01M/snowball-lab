@@ -90,8 +90,23 @@ pub enum ObservationError {
     NoJournal,
     WrongAccount,
     InconsistentJournal,
+    JournalGap,
     InsufficientSample,
     InvalidInterval,
+}
+/// In-memory only: a known failed retention in the current live segment
+/// cannot be forgotten by the next successful append. New verified
+/// segments are independent. This cannot detect unseen gateway events.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct Coverage { lost_segment:Option<u64> }
+impl Coverage {
+    pub const fn new()->Self{Self{lost_segment:None}}
+    pub fn record(&mut self,segment:u64,retained:bool){
+        if segment!=0&&!retained{self.lost_segment=Some(segment);}
+    }
+    pub fn check(self,segment:u64)->Result<(),ObservationError>{
+        if self.lost_segment==Some(segment){Err(ObservationError::JournalGap)}else{Ok(())}
+    }
 }
 pub const MAX_WINDOW_MS:u64=3_600_000;
 pub const MIN_SPAN_MS:u64=60_000;
@@ -223,6 +238,17 @@ pub fn observe_max(account:u64,t:&Tracker,journal:Option<&Journal>,
     Ok(out)
 }
 
+/// Host entry: separate reference conflict and known journal retention
+/// failure from an ordinary insufficient sample. No disk durability claim.
+pub fn observe_with_evidence(account:u64,t:&Tracker,journal:Option<&Journal>,
+    shop:Option<&Shop>,saved:&[Quote],evidence:catalog::ShopEvidence,coverage:Coverage)
+    ->Result<Observed,ObservationError>
+{
+    if t.state.is_none()||t.stale.is_some()||t.segment==0{return Err(ObservationError::NoFreshStats);}
+    evidence.check().map_err(ObservationError::ReferenceConflict)?;
+    coverage.check(t.segment)?;
+    observe_max(account,t,journal,shop,saved)
+}
 pub fn compare(observed:Observed,interval:u32)->Result<Comparison,ObservationError> {
     use ObservationError::*;
     if !(OBSERVED_THROW_COOLDOWN..=MAX_INTERVAL).contains(&interval) {
@@ -267,6 +293,41 @@ mod tests {
                 outcome,id,1000+(i+1)*6000).unwrap()));
         }
         (t,j)
+    }
+
+    #[test]
+    fn known_neutral_receipt_loss_is_not_hidden_by_later_success(){
+        let (mut t,j)=fixture();
+        let mut coverage=Coverage::new();
+        let evidence=catalog::ShopEvidence::new();
+        assert!(observe_with_evidence(42,&t,Some(&j),None,&[],evidence,coverage).is_ok());
+        // A missing state-neutral receipt need not affect inventory/balance.
+        coverage.record(t.segment,false);
+        coverage.record(t.segment,true);
+        assert!(observe_max(42,&t,Some(&j),None,&[]).is_ok());
+        assert_eq!(observe_with_evidence(42,&t,Some(&j),None,&[],evidence,coverage),
+            Err(ObservationError::JournalGap));
+        let old=t.segment;let mut next=t.state.clone().unwrap();next.coins+=1;
+        t.apply(14,14,Response::Stats(next));
+        assert_ne!(t.segment,old);
+        assert_eq!(coverage.check(t.segment),Ok(()));
+        assert_eq!(coverage.check(old),Err(ObservationError::JournalGap));
+        assert_eq!(Coverage::new().check(old),Ok(()));
+        assert!(reference_max(35,5,3600).is_some());
+    }
+
+    #[test]
+    fn known_shop_mismatch_blocks_personal_not_hypothetical_projection(){
+        let (t,j)=fixture();
+        let mut evidence=catalog::ShopEvidence::new();
+        let s=t.state.as_ref().unwrap();
+        let mut q=Shop{coins:s.coins,levels:s.upgrades,current:[35,7,90,10],offers:vec![]};
+        evidence.observe(Some(s),&q);
+        assert_eq!(observe_with_evidence(42,&t,Some(&j),None,&[],evidence,Coverage::new()),
+            Err(ObservationError::ReferenceConflict(RemainingError::Effects)));
+        assert!(reference_max(35,5,3600).is_some());
+        q.current[1]=6;evidence.observe(Some(s),&q);
+        assert!(observe_with_evidence(42,&t,Some(&j),Some(&q),&[],evidence,Coverage::new()).is_ok());
     }
 
     #[test]

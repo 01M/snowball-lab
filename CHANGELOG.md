@@ -12,7 +12,8 @@
 - dev.8: bilingual Strategy Planner in Economy, explicit one-objective calculation, original snapshot inputs, holdout vs no-purchase comparison, ordered purchase levels and prices, provisional 8M conservative synchronous work gate (all horizon presets retained, expensive combinations disabled). Current account/epoch and reference gate rechecked on press; invalidate on stale evidence, no gateway computation/redraw. Two new native tests and extended localization test; CI #88 passed 225/225 and WASM (338,651 bytes). No storage or outgoing actions.
 - dev.9: Planner Strategy/MAX forecast/Payback panes with shared settings and cache; exact-current Fastest MAX prerequisite, independent single-upgrade payback tasks, all-run quantiles and reached counts, signed ending balance/hit differences, conditional post-purchase recovery means, explicit partial plan and already-MAX states. Independent bounded requests and pane/upgrade dispatch checks. Two new native tests and extended EN/RU coverage; CI #89 passed 227/227 and WASM (353,640 bytes). No automatic calculations, storage or outgoing actions.
 - dev.10: bilingual Endgame reference MAX projection independent of account/history, separate bounded cadence/horizon/inventory controls and explicit copy from verified MAX. Optional observed rates vs same-span reference, last receipt, sample and gap metadata, unavailable reasons. Two new native tests and extended labels; CI #90 passed 229/229 and WASM (371,276 bytes), zero WASM warnings. Bounded redraw-only work, no storage/transport changes.
-- dev.11 audit ledger recorded against dev.10; runtime version unchanged. See [ECONOMY_AUDIT.md](wasm/ECONOMY_AUDIT.md) for prioritized open findings and release gates.
+- dev.11 audit ledger recorded against dev.10; runtime version unchanged at audit. See [ECONOMY_AUDIT.md](wasm/ECONOMY_AUDIT.md) for prioritized open findings and release gates.
+- dev.11 evidence hardening: retain explicit shop conflict independently of legacy quote slot, disclose saved-history availability in planner snapshots, latch known journal retention loss per segment and always qualify personal comparison. Four native tests, CI pending. No changes to purchase reconciliation, storage format or math.
 
 ## 2.1.2 — Two Channels, One Game
 
@@ -429,3 +430,4 @@
 - Compact native panel; remove redundant Close action.
 - Preserve 0.6 offline what-if model and storage schema.
 - Initial repository baseline. Earlier ZIP releases are not reconstructed as Git history.
+

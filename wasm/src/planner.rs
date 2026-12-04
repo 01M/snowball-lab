@@ -1,6 +1,6 @@
 //! UI-independent, explicit-request economy workspace. Redraw/read paths
 //! never compute a search or forecast. No persistence or host operations.
-use crate::catalog::{Remaining,RemainingError};
+use crate::catalog::{Remaining,RemainingError,ShopEvidence};
 use crate::core::TrackerView;
 use crate::economy::{Shop,OBSERVED_THROW_COOLDOWN,MAX_INTERVAL};
 use crate::forecast::{self,MaxForecast,PaybackForecast};
@@ -45,7 +45,7 @@ pub enum ContextError { NoAccount, NoFreshStats, Reference(RemainingError) }
 /// Obtain anew from the currently scoped tracker and current shop/history
 /// on every read/explicit request. No stored quote becomes purchase evidence.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct Context { key:Key, remaining:Remaining }
+pub struct Context { key:Key, remaining:Remaining, saved_available:bool }
 impl Context {
     pub fn from_observed(scope:Scope,t:&TrackerView,shop:Option<&Shop>,
         saved:&[Quote],settings:Settings)->Result<Self,ContextError>
@@ -55,8 +55,21 @@ impl Context {
             .ok_or(ContextError::NoFreshStats)?;
         let (start,remaining)=Start::from_observed(s,shop,saved)
             .map_err(ContextError::Reference)?;
-        Ok(Self{key:Key{scope,start,settings},remaining})
+        Ok(Self{key:Key{scope,start,settings},remaining,saved_available:true})
     }
+    /// Host must pass the account-local mismatch latch and real history
+    /// availability. An empty slice alone cannot establish availability.
+    pub fn from_evidence(scope:Scope,t:&TrackerView,shop:Option<&Shop>,
+        saved:&[Quote],settings:Settings,evidence:ShopEvidence,saved_available:bool)
+        ->Result<Self,ContextError>
+    {
+        if scope.account==0{return Err(ContextError::NoAccount);}
+        if t.state.is_none()||t.stale.is_some(){return Err(ContextError::NoFreshStats);}
+        evidence.check().map_err(ContextError::Reference)?;
+        let mut c=Self::from_observed(scope,t,shop,saved,settings)?;
+        c.saved_available=saved_available;Ok(c)
+    }
+    pub fn saved_available(self)->bool{self.saved_available}
     pub fn start(self)->Start { self.key.start }
     pub fn settings(self)->Settings { self.key.settings }
     pub fn remaining(self)->Remaining { self.remaining }
@@ -344,6 +357,63 @@ mod tests {
         assert_eq!(recovered_mean(119,2),Some(60));
         assert_eq!(recovered_mean(118,2),Some(59));
         assert_eq!(recovered_mean(u64::MAX,1),None);
+    }
+
+    #[test]
+    fn discarded_shop_conflict_blocks_new_calculation_until_matching_evidence(){
+        let mut t=tracker([9,5,10,5],5,769);
+        let scope=Scope{account:42,epoch:1};
+        let settings=short();
+        let mut evidence=ShopEvidence::new();
+        let mut q=Shop{coins:769,levels:[(9,10),(5,5),(10,10),(5,5)],
+            current:[32,6,90,10],offers:vec![Offer{index:0,value:35,cost:769}]};
+        let mut w=Workspace::new();
+        let c=Context::from_evidence(scope,&t.view(),None,&[],settings,evidence,false).unwrap();
+        assert!(!c.saved_available());
+        w.calculate_interactive(c,Task::Payback(0)).unwrap();
+        q.coins=768;
+        evidence.observe(t.state.as_ref(),&q);
+        assert_eq!(evidence.check(),Err(RemainingError::ShopBalanceMismatch));
+        // Host discards this quote, but the next redraw and press still fail.
+        let blocked=Context::from_evidence(scope,&t.view(),None,&[],settings,evidence,false);
+        assert_eq!(blocked,Err(ContextError::Reference(RemainingError::ShopBalanceMismatch)));
+        w.observe(blocked.ok().as_ref());assert!(!w.has_snapshot());
+        let fresh=t.state.clone().unwrap();t.apply(2,2,Response::Stats(fresh));
+        assert_eq!(Context::from_evidence(scope,&t.view(),None,&[],settings,evidence,true),
+            Err(ContextError::Reference(RemainingError::ShopBalanceMismatch)));
+        q.coins=769;q.current[0]=33;
+        evidence.observe(t.state.as_ref(),&q);
+        assert_eq!(evidence.check(),Err(RemainingError::ShopMismatch));
+        q.current[0]=32;
+        evidence.observe(None,&q);
+        assert_eq!(evidence.check(),Err(RemainingError::ShopNeedsStats));
+        assert_eq!(ShopEvidence::new().check(),Ok(()));
+        q.current[1]=7;
+        evidence.observe(t.state.as_ref(),&q);
+        assert_eq!(evidence.check(),Err(RemainingError::Effects));
+        q.current[1]=6;q.offers[0].cost=770;
+        evidence.observe(t.state.as_ref(),&q);
+        assert_eq!(evidence.check(),Err(RemainingError::RemainingConflict{index:0,level:10}));
+        q.offers[0].cost=769;evidence.observe(t.state.as_ref(),&q);
+        let recovered=Context::from_evidence(scope,&t.view(),Some(&q),&[],settings,evidence,true).unwrap();
+        assert!(recovered.saved_available());
+        assert!(matches!(w.calculate_interactive(recovered,Task::Payback(0)),Ok(RunStatus::Computed{..})));
+    }
+
+    #[test]
+    fn snapshot_keeps_history_availability_when_inputs_drift(){
+        let mut t=tracker([9,5,10,5],5,769);
+        let scope=Scope{account:42,epoch:1};
+        let evidence=ShopEvidence::new();
+        let c=Context::from_evidence(scope,&t.view(),None,&[],short(),evidence,false).unwrap();
+        let mut w=Workspace::new();w.calculate(c,Task::Payback(0)).unwrap();
+        let same=Context::from_evidence(scope,&t.view(),None,&[],short(),evidence,true).unwrap();
+        assert!(matches!(w.view(Some(&same)),View::Current(_)));
+        assert!(same.saved_available());
+        t.apply(2,2,Response::Throw{hit:true,reward:10,left:4});
+        let drift=Context::from_evidence(scope,&t.view(),None,&[],short(),evidence,true).unwrap();
+        let View::Outdated(r)=w.view(Some(&drift))else{panic!("missing frozen snapshot");};
+        assert!(!r.context().saved_available());
     }
 
     #[test]
