@@ -1,4 +1,4 @@
-//! Snowball Bot observation; local archive 2.2.0-dev.15.
+//! Snowball Bot observation; local archive 2.2.0-dev.16.
 mod core;
 mod archive;
 mod board;
@@ -15,6 +15,7 @@ mod storage_codec;
 mod ui_state;
 mod locale;
 mod chart_text;
+mod performance;
 use locale::Language;
 use crate::journal::{Journal,BalanceWindow,BalanceCoverage};
 use crate::history::{History,Rank,display_rank,clear_exact_live};
@@ -40,7 +41,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -150,6 +151,8 @@ thread_local! {
     static TIMING: RefCell<Timing> = const { RefCell::new(Timing::DEFAULT) };
     static MODEL_CACHE: RefCell<Option<ModelCache>> = const { RefCell::new(None) };
     static PLANNER: RefCell<planner::Workspace> = const { RefCell::new(planner::Workspace::new()) };
+    static PERF_ENABLED: Cell<bool> = const { Cell::new(false) };
+    static PERF: RefCell<performance::Report> = const { RefCell::new(performance::Report::new()) };
     static PLANNER_SETTINGS: Cell<planner::Settings> = const { Cell::new(planner::Settings::DEFAULT) };
     static PLANNER_OBJECTIVE: Cell<optimizer::Objective> = const { Cell::new(optimizer::Objective::Hits) };
     static PLANNER_PANE: Cell<PlannerPane> = const { Cell::new(PlannerPane::Strategy) };
@@ -282,6 +285,7 @@ fn sync_account()->Option<u64>{
         let mut epoch=ACTION_EPOCH.get();epoch.account_changed();ACTION_EPOCH.set(epoch);
         UPDATE_IGNORED.set(0);UPDATE_UNCERTAIN.set(0);UPDATE_ROUTED.set(0);
         OWNER_VERIFIED.set(0);OWNER_FOREIGN.set(0);OWNER_UNVERIFIED.set(0);RESTORED_SKIPPED.set(0);
+        PERF_ENABLED.set(false);PERF.set(performance::Report::new());
         FRESHNESS.set(ui_state::Freshness::default());
         OBSERVATION_SPAN.set(ui_state::ObservationSpan::default());
         TREND_CHART.set((PlotSize::Wide,false));BALANCE_CHART.set((PlotSize::Wide,true));BALANCE_SCOPE.set(Hook::BalanceAll);BOARD_DETAILS.set(false);DIAGNOSTIC_DETAILS.set(false);SESSION_DETAILS.set(false);ECONOMY_DETAILS.set(false);DIAGNOSTIC_SECTION.set(Hook::DiagnosticStatus);
@@ -295,7 +299,7 @@ fn sync_account()->Option<u64>{
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
                 Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.15: archive validation failed; original preserved");}
+                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,"Snowball 2.2.0-dev.16: archive validation failed; original preserved");}
             },
             None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
         }
@@ -393,7 +397,7 @@ fn persist(me:u64,message:u64,time:u64){
         match storage::set(&key,&a.encode()){
             Ok(())=>SAVE_STATUS.set("Write queued by host"),
             Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.15: storage error: {e:?}"));}
+            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball 2.2.0-dev.16: storage error: {e:?}"));}
         }
     });
 }
@@ -574,7 +578,7 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 Ok(s)=>Response::Stats(s),
                 Err(field)=>{
                     // Fixed schema labels only, not account IDs, raw messages or personal values.
-                    write(Level::Warn,&format!("Snowball 2.2.0-dev.15: invalid stats field: {field}"));
+                    write(Level::Warn,&format!("Snowball 2.2.0-dev.16: invalid stats field: {field}"));
                     Response::Invalid(field)
                 }
             }
@@ -714,7 +718,7 @@ fn observe(tag:Hook,payload:&Payload){
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
     planner_observe();
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.15: {command}: {outcome}"));}
+    if outcome!="duplicate" {write(Level::Info,&format!("Snowball 2.2.0-dev.16: {command}: {outcome}"));}
 }
 fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
@@ -1096,10 +1100,32 @@ fn planner_context(t:&TrackerView)->Result<planner::Context,planner::ContextErro
 }
 // No new heavy work or automatic redraw on gateway events. Discard invalid
 // evidence even with the panel closed; retain valid same-account snapshots.
+fn perf_begin()->Option<(u64,u64)>{
+    PERF_ENABLED.get().then(||(now(),ACTION_EPOCH.get().account))
+}
+fn perf_end(ticket:Option<(u64,u64)>,metric:performance::Metric,ok:bool,actions:u64){
+    if let Some((start,epoch))=ticket{
+        if PERF_ENABLED.get()&&epoch==ACTION_EPOCH.get().account{
+            let end=now();
+            PERF.with_borrow_mut(|r|r.record(metric,start,end,ok,actions));
+        }
+    }
+}
+fn perf_task(ticket:Option<(u64,u64)>,task:planner::Task,result:&Result<planner::RunStatus,planner::RequestError>,frozen:bool){
+    use performance::Metric;
+    let reused=matches!(result,Ok(planner::RunStatus::Reused));
+    let metric=if frozen{if reused{Metric::FrozenCache}else{Metric::Frozen}}
+        else{Metric::task(task,reused)};
+    let actions=match result{Ok(planner::RunStatus::Computed{actions})=>*actions,_=>0};
+    perf_end(ticket,metric,result.is_ok(),actions);
+}
 fn planner_observe(){
     if !PLANNER.with_borrow(|w|w.has_snapshot()){return;}
+    let ticket=perf_begin();
     let c=TRACKER.with_borrow(|t|planner_context(&t.view())).ok();
     PLANNER.with_borrow_mut(|w|w.observe(c.as_ref()));
+    // A revalidation that clears invalid evidence still completed its work.
+    perf_end(ticket,performance::Metric::Revalidate,true,0);
 }
 fn planner_reason(e:planner::ContextError)->String{
     use planner::ContextError::*;
@@ -1504,7 +1530,9 @@ fn planner_press(tag:Hook)->Result<(),String>{
         Hook::PlannerReset=>{s=planner::Settings::DEFAULT;PLANNER_OBJECTIVE.set(Objective::Hits);},
         Hook::PlannerFrozenMaxCalculate if PLANNER_PANE.get()==PlannerPane::Forecast=>{
             let current=TRACKER.with_borrow(|t|planner_context(&t.view())).ok();
+            let ticket=perf_begin();
             let result=PLANNER.with_borrow_mut(|w|w.calculate_frozen_max(current.as_ref()));
+            perf_task(ticket,planner::Task::MaxForecast,&result,true);
             match result{
                 Ok(planner::RunStatus::Computed{actions})=>write(Level::Info,&format!("Snowball Lab: frozen MAX calculation actions={actions}")),
                 Ok(planner::RunStatus::Reused)=>{},
@@ -1531,10 +1559,12 @@ fn planner_press(tag:Hook)->Result<(),String>{
                     if let planner::Task::Payback(i)=task{
                         if c.remaining().levels[i]==0{return update(Hook::Economy);}
                     }
+                    let ticket=perf_begin();
                     let result=PLANNER.with_borrow_mut(|w|match task{
                         planner::Task::Strategy(o)=>w.calculate_strategy_interactive(c,o),
                         _=>w.calculate_interactive(c,task),
                     });
+                    perf_task(ticket,task,&result,false);
                     match result{
                         Ok(planner::RunStatus::Computed{actions})=>write(Level::Info,&format!("Snowball Lab: planner calculation actions={actions}")),
                         Ok(planner::RunStatus::Reused)=>{},
@@ -1635,7 +1665,9 @@ fn endgame_view(root:&Node,t:&TrackerView)->Result<(),String>{
     planner_button(&controls,Hook::EndgameReset,"Reset endgame",false,s==endgame::Settings::DEFAULT)?;
     root.insert(&controls,None);
     collect_policy_controls(root,s.collect_policy(),Hook::EndgameCollectAny,Hook::EndgameCollectFull)?;
+    let ticket=perf_begin();
     let p=s.project();
+    perf_end(ticket,performance::Metric::EndgameProjection,true,u64::from(p.actions));
     divider(root)?;
     text(root,&lf!("Projected totals · {}","Расчётные итоги · {}",display_span(u64::from(p.horizon)*1000)),TextStyle::Heading,Some(ICE))?;
     grid(root,&[("Throws",&grouped(u128::from(p.throws)),ICE),
@@ -1648,7 +1680,10 @@ fn endgame_view(root:&Node,t:&TrackerView)->Result<(),String>{
     text(root,"Expected rewards, not guaranteed results.",TextStyle::Muted,None)?;
     if ECONOMY_DETAILS.get(){text(root,&lf!("Modeled actions: {} · No purchases","Действий модели: {} · Без покупок",p.actions),TextStyle::Muted,None)?;}
     divider(root)?;
-    match endgame_observation(s.interval(),s.collect_policy()){
+    let ticket=perf_begin();
+    let observed=endgame_observation(s.interval(),s.collect_policy());
+    perf_end(ticket,performance::Metric::EndgameCompare,observed.is_ok(),observed.as_ref().map_or(0,|c|u64::from(c.reference.actions)));
+    match observed{
         Ok(c)=>endgame_comparison(root,c)?,
         Err(e)=>{
             text(root,"Observed MAX activity",TextStyle::Heading,Some(ICE))?;
@@ -2005,6 +2040,10 @@ fn journal_view(root:&Node)->Result<(),String>{
 fn copy_diagnostics()->Result<(),String>{
     let account=sync_account();
     if DIAGNOSTIC_SECTION.get()==Hook::DiagnosticSettings||!PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()&&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account)){return Ok(());}
+    if DIAGNOSTIC_SECTION.get()==Hook::DiagnosticPerformance{
+        let data=PERF.with_borrow(|r|r.render("2.2.0-dev.16",&sunbird_version(),PERF_ENABLED.get()));
+        copy(&data);notify("Redacted diagnostics copy requested");return Ok(());
+    }
     let t=TRACKER.with_borrow(|t|t.view());
     let board_counts=BOARD.with_borrow(|b|std::array::from_fn(|i|b[i].as_ref().map_or(0,|b|b.rows.len())));
     let rank_counts=Metric::ALL.map(rank_count);
@@ -2021,7 +2060,7 @@ fn copy_diagnostics()->Result<(),String>{
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
-    let data=report.render("2.2.0-dev.15",&sunbird_version(),statuses);
+    let data=report.render("2.2.0-dev.16",&sunbird_version(),statuses);
     copy(&data);notify("Redacted diagnostics copy requested");
     Ok(())
 }
@@ -2111,7 +2150,7 @@ fn archive_view(root:&Node,archive:Option<&Archive>,save_status:&str)->Result<()
         }else{text(root,save_status,TextStyle::Muted,None)?;text(root,"Saved observation segments unavailable.",TextStyle::Muted,None)?;}
     Ok(())
 }
-const DIAGNOSTIC_SECTIONS:[(Hook,&str);3]=[(Hook::DiagnosticStatus,"Status"),(Hook::DiagnosticStorage,"Storage"),(Hook::DiagnosticSettings,"Settings")];
+const DIAGNOSTIC_SECTIONS:[(Hook,&str);4]=[(Hook::DiagnosticStatus,"Status"),(Hook::DiagnosticStorage,"Storage"),(Hook::DiagnosticPerformance,"Performance"),(Hook::DiagnosticSettings,"Settings")];
 fn diagnostic_storage_statuses()->[&'static str;8]{
     let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
     [SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
@@ -2240,6 +2279,66 @@ fn settings_view(root:&Node)->Result<(),String>{
         text(root,"Reset: English, Composer on, Ctrl+Alt+9, shortcut off. Game history is untouched.",TextStyle::Muted,None)?;
     Ok(())
 }
+fn performance_view(root:&Node)->Result<(),String>{
+    let enabled=PERF_ENABLED.get();
+    text(root,"Economy performance",TextStyle::Heading,Some(ICE))?;
+    text(root,"Opt-in local measurements; cleared on account change or reload.",TextStyle::Muted,None)?;
+    let controls=row()?;
+    planner_button(&controls,Hook::PerfToggle,if enabled{"Disable measurements"}else{"Enable measurements"},enabled,false)?;
+    planner_button(&controls,Hook::PerfReset,"Reset measurements",false,false)?;
+    root.insert(&controls,None);
+    text(root,"Guest timings only; host clock has millisecond resolution and may jump.",TextStyle::Muted,None)?;
+    text(root,"Zero means below clock resolution; backward samples and unsuccessful requests are counted separately.",TextStyle::Muted,None)?;
+    text(root,"Tree construction excludes host layout and visible frame latency.",TextStyle::Muted,None)?;
+    divider(root)?;
+    text(root,"Isolated synthetic probes",TextStyle::Heading,Some(ICE))?;
+    text(root,"One task per press; may briefly block UI. No live account or game actions.",TextStyle::Muted,None)?;
+    text(root,"Fixed new-player fixture; strategy = Fastest MAX; 1h at 5s or 12h at 3s. MAX uses a fixed full plan, not a search.",TextStyle::Muted,None)?;
+    let controls=row()?;
+    for (tag,label) in [(Hook::PerfHour,"Strategy 1h"),(Hook::PerfLong,"Strategy 12h"),(Hook::PerfForecast,"Fixed MAX 12h"),(Hook::PerfPayback,"Payback 12h")]{
+        planner_button(&controls,tag,label,false,!enabled)?;
+    }
+    root.insert(&controls,None);
+    divider(root)?;
+    PERF.with_borrow(|report|{
+        if !performance::Metric::ALL.into_iter().any(|m|report.sample(m).present()){
+            text(root,"No measurements yet.",TextStyle::Muted,None)?;
+        }
+        for m in performance::Metric::ALL{
+            let v=report.sample(m);
+            if !v.present(){continue;}
+            text(root,m.label(),TextStyle::Body,Some(ICE))?;
+            let mean=v.mean().map(|n|decimal_ui(format!("{n:.2}"))).unwrap_or_else(||"—".to_owned());
+            let max=if v.count==0{"—".to_owned()}else{v.max_ms.to_string()};
+            text(root,&lf!("Samples: {} · Mean: {} ms · Max: {} ms","Замеры: {} · Среднее: {} мс · Макс.: {} мс",v.count,mean,max),TextStyle::Muted,None)?;
+            text(root,&lf!("Zero: {} · Clock reversed: {} · Unsuccessful: {}","Нулевые: {} · Часы назад: {} · Неуспешные: {}",v.zero,v.reversed,v.unsuccessful),TextStyle::Muted,None)?;
+            if v.max_actions>0{text(root,&lf!("Max simulated actions: {}","Макс. действий модели: {}",grouped(u128::from(v.max_actions))),TextStyle::Muted,None)?;}
+        }
+        Ok::<(),String>(())
+    })?;
+    text(root,"Copy diagnostics exports timing aggregates, not account values.",TextStyle::Muted,None)?;
+    Ok(())
+}
+fn performance_press(tag:Hook)->Result<(),String>{
+    if !diagnostics_active()||DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticPerformance{return Ok(());}
+    match tag{
+        Hook::PerfToggle=>PERF_ENABLED.set(!PERF_ENABLED.get()),
+        Hook::PerfReset=>PERF.set(performance::Report::new()),
+        _ if !PERF_ENABLED.get()=>return Ok(()),
+        _=>{
+            let probe=match tag{
+                Hook::PerfHour=>performance::Probe::Hour,
+                Hook::PerfLong=>performance::Probe::Long,
+                Hook::PerfForecast=>performance::Probe::Forecast,
+                Hook::PerfPayback=>performance::Probe::Payback,
+                _=>return Ok(()),
+            };
+            let ok=PERF.with_borrow_mut(|report|performance::run_probe(probe,now,report));
+            if !ok{notify("Synthetic probe unsuccessful.");}
+        }
+    }
+    update(Hook::Diagnostics)
+}
 fn diagnostics_view(root:&Node,t:&TrackerView)->Result<(),String>{
 
     if DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticSettings&&DIAGNOSTIC_DETAILS.get(){
@@ -2247,6 +2346,7 @@ fn diagnostics_view(root:&Node,t:&TrackerView)->Result<(),String>{
     }
     match DIAGNOSTIC_SECTION.get(){
         Hook::DiagnosticStorage=>diagnostics_storage_view(root),
+        Hook::DiagnosticPerformance=>performance_view(root),
         Hook::DiagnosticSettings=>settings_view(root),
         _=>diagnostics_status_view(root,t),
     }
@@ -2473,20 +2573,25 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     // The host exposes no viewport query: a very short window may still scroll
     // the outer modal. Use a fixed, conservative body height.
     let body_host=node(Hook::Static,Component::Scroll(Scroll{max_height:Some(520),columns:1}))?;
-    let body = content(screen)?;
-    let secondary=secondary_navigation(screen)?;
+    let (body,secondary)=build_screen(screen)?;
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
-    let mounted = open_page("Snowball Lab · 2.2.0-dev.15", &root).map_err(|e| e.name().to_owned())?;
+    let mounted = open_page("Snowball Lab · 2.2.0-dev.16", &root).map_err(|e| e.name().to_owned())?;
     PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
     remember_screen(screen);
     Ok(())
 }
+fn build_screen(screen:Hook)->Result<(Node,Option<Node>),String>{
+    let ticket=if screen==Hook::Economy{perf_begin()}else{None};
+    let result=content(screen).and_then(|body|Ok((body,secondary_navigation(screen)?)));
+    perf_end(ticket,performance::Metric::EconomyTree,result.is_ok(),0);
+    result
+}
 fn update(screen: Hook) -> Result<(), String> {
     PAGE.with_borrow_mut(|page| {
         let Some(p) = page.as_mut() else { return Ok(()); };
-        let next=match content(screen).and_then(|body|Ok((body,secondary_navigation(screen)?))){
+        let next=match build_screen(screen){
             Ok(next)=>next,
             Err(e)=>{
                 // Subview preferences or account may already have changed.
@@ -2682,15 +2787,15 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy; 2.2.0-dev.15",
-    version: "2.2.0-dev.15",
+    description: "Snowball Lab observer and offline economy; 2.2.0-dev.16",
+    version: "2.2.0-dev.16",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
         load_board();
         let header = node(Hook::Header, Component::Button(Button {
-            label: "Snowball Lab 2.2.0-dev.15".to_owned(),
+            label: "Snowball Lab 2.2.0-dev.16".to_owned(),
             icon: Some(Icon::Mana("PanelOpen".to_owned())),
             style: ButtonStyle::Icon, active: false, disabled: false,
         }))?;
@@ -2706,7 +2811,7 @@ impl Plugin for Preview {
         SUBS.set(subs);
         load_preferences();
         reconcile_composer();
-        write(Level::Info, "Snowball Lab 2.2.0-dev.15: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
+        write(Level::Info, "Snowball Lab 2.2.0-dev.16: gateway subscriptions active (2 channels, 4 subscriptions); run self /stats");
         Ok(())
     }
     async fn gateway_event(tag: Hook,payload:&Payload){
@@ -2731,9 +2836,10 @@ impl Plugin for Preview {
             (Hook::ShortcutSeven,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Seven),
             (Hook::ShortcutEight,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Eight),
             (Hook::ShortcutNine,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Nine),
-            (Hook::DiagnosticStatus|Hook::DiagnosticStorage|Hook::DiagnosticSettings,Event::Press)=>{
+            (Hook::DiagnosticStatus|Hook::DiagnosticStorage|Hook::DiagnosticSettings|Hook::DiagnosticPerformance,Event::Press)=>{
                 if diagnostics_active(){DIAGNOSTIC_SECTION.set(tag);update(Hook::Diagnostics)}else{Ok(())}
             },
+            (Hook::PerfToggle|Hook::PerfReset|Hook::PerfHour|Hook::PerfLong|Hook::PerfForecast|Hook::PerfPayback,Event::Press)=>performance_press(tag),
             (Hook::PreferencesReset,Event::Press)=>preferences_reset(),
             (Hook::LanguageEnglish,Event::Press)=>select_language(Language::English),
             (Hook::LanguageRussian,Event::Press)=>select_language(Language::Russian),
@@ -2854,7 +2960,7 @@ impl Plugin for Preview {
         }};
         if let Err(e) = result {
             UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
-            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.15: {e}"));
+            write(Level::Warn, &format!("Snowball Lab 2.2.0-dev.16: {e}"));
             notify("Snowball Lab UI error; press Refresh or reopen the panel");
         }
     }

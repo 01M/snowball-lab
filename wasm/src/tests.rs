@@ -14,3 +14,4 @@ mod storage_codec;
 mod ui_state;
 mod locale;
 mod chart_text;
+mod performance;

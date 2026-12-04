@@ -180,3 +180,7 @@ Presentation helpers distinguish partial planned purchase scope, cost, condition
 ### dev.15 Economy layout
 
 Existing seven section hooks remain reachable; primary and additional rows wrap independently. Shared scenario stepper presentation, grouped catalog and compact quantile/rate comparison blocks retain source and outcome semantics. No model, cache, storage or action dispatch changes. Actual host wrapping/scroll/EN-RU acceptance pending.
+
+### dev.16 performance diagnostics
+
+Opt-in session-only fixed-slot timing aggregates; host.now wall milliseconds, no paint/monotonic claim. Measure actual planner cold/reuse, frozen, revalidation, Economy tree construction, Endgame projection/comparison. Explicit synthetic probes use a local fixture/workspace, same guard, fixed-plan forecast, no game operations or persistence. Copy from Performance exports only aggregate timing/work/error counts. Account change resets/turns off measurement. See wasm/PERFORMANCE.md; CI and host evidence pending.
