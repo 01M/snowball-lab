@@ -18,7 +18,8 @@
 - dev.13: E03 explicitly selectable AnySpace/FullYield collection policy in Planner and Endgame, propagated consistently through search, holdout, MAX and paired payback. Legacy default and old Simulation/Comparison unchanged; policy included in snapshot identity. Seven new native tests (including the full fixed-effect comparison matrix) and EN/RU labels; CI #93 passed 243/243 and WASM (377,868 bytes).
 - dev.14: E05 explicit goal, plan coverage/cost, completed-only MAX mean, fallback and holdout warning; separate bounded frozen MAX forecast for same-level/settings inventory/balance drift, no rebasing/search. Three native tests and EN/RU labels; CI #94 passed 246/246 and WASM (386,576 bytes).
 - dev.15: E07 grouped visible Economy navigation, shared wrapping scenario steppers, upgrade-grouped two-column catalog, three-column event quantiles and observed/model comparison. Retain all essential warnings and evidence. One locale regression test; CI #95 passed 247/247 and WASM (387,176 bytes); Phoenix layout acceptance pending.
-- dev.16: E08 opt-in local aggregate guest timing diagnostics and explicitly triggered isolated synthetic probes; same action budget, no account or storage mutation. Three native tests; CI and actual host measurements pending.
+- dev.16: E08 opt-in local aggregate guest timing diagnostics and explicitly triggered isolated synthetic probes; same action budget, no account or storage mutation. Three native tests; CI #96 passed 250/250 and WASM (398,894 bytes); actual host measurements pending.
+- dev.17: E09 pre-release documentation and build hygiene; Cargo-derived runtime version with SDK metadata guard, native warning gate, dated reference-table consistency test, shared host-version allowlist for performance exports, both native benchmark harnesses in CI and unified [candidate acceptance checklist](wasm/RELEASE_VALIDATION.md). Two native tests; CI/host pending.
 
 ## 2.1.2 — Two Channels, One Game
 

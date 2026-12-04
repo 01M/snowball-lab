@@ -2,6 +2,8 @@
 
 Audit date: 2026-12-04. Reviewed runtime baseline: main `4a7f2ccf8f6f9470c9790d3434ef78112ecf66e4` (2.2.0-dev.10), compared with tag v2.1.2. This is a source review and independent model cross-check, not a Phoenix acceptance test. Audit-only commit does not change runtime version or publish anything.
 
+For current resolution and host gates use [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md). The baseline and findings below are historical audit evidence, not an assertion that all issues remain present.
+
 ## Verified baseline
 
 - CI #90, run 47256785274, job 144785942746: 229/229 native tests, 0 failures, 0.50s; optimized WASM 371,276 bytes; artifact upload succeeded. Zero WASM compiler warnings; native test harness emitted two unused-item warnings (REFERENCE_DATE, Start::balls/coins). No independent artifact download or live host execution in this audit.
@@ -19,7 +21,7 @@ Reimplemented the reviewed fixed-plan scheduler, documented reference constants 
 - Compared no-buy vs the one remaining upgrade in 1,296 objective cases: each upgrade one below cap, other upgrades MAX; horizons 15m/30m/1h; cadence 3/5/10/15/30/60s; inventory 0/5/30; balance 0, half next price (floored), or full next price; Hits/Coins. No selected plan with worse held-out primary objective found in this sample. This does not rule out overfitting; four training seeds and 16 holdout seeds are still small, and larger cross-state comparisons remain open.
 - Prior historical account fixture [5,5,9,3], 18 balls, 6301 coins: FastestMax completes all 16 held-out runs at 14s (eight purchases spaced by assumed 2s gap). It is a historical input fixture, not current account data.
 
-## Open findings and ordered resolution
+## Original findings and ordered resolution (dev.10 baseline)
 
 | ID | Priority | Finding | Required resolution/evidence |
 | --- | --- | --- | --- |
@@ -81,3 +83,7 @@ CI #94 passed 246/246 (2.18s), WASM 386,576 bytes, zero WASM warnings. E05 CI ac
 CI #95 passed 247/247 (1.97s), WASM 387,176 bytes, zero WASM warnings. E07 source/CI accepted; actual layout remains pending. Pinned SDK 3c0869fe wit/types.wit exposes only host.now (Unix milliseconds); wit/ui.wit batches visible changes until guest call returns. Opt-in timing therefore measures guest operations, not frame latency; zero samples below resolution and backwards/unsuccessful counts are explicit; forward clock jumps cannot be distinguished. Fixed aggregate slots, no raw samples, storage or account values in exports. Disabled by default, reset/disabled on account change or reload. Separate cold/cache tasks, frozen MAX, gateway revalidation (only while workspace exists), Economy body/secondary tree construction, Endgame projection and comparison. Explicit independent synthetic new-player probes, one task per press: Fastest MAX 1h/5s or 12h/3s + 1000 cached requests, fixed full plan MAX forecast (not optimized), shovel payback. Existing bounds unchanged; no live workspace mutation. Three native tests, CI pending. E08 remains open until actual host measurements and acceptance; E09/E10 open.
 
 Empty and failure-only timing categories distinguish unavailable durations from measured zero ticks. CI triggers now include bench_planner.rs changes.
+
+## dev.17 E09 pre-release cleanup
+
+CI #96 passed 250/250 (1.71s), optimized WASM 398,894 bytes, zero WASM warnings; two native unused-item warnings. E08 instrumentation passes CI; actual Phoenix performance remains open. E09: current vs historical docs separated, stale 2.1.2 build instructions corrected, runtime version labels derived from Cargo with checked literal SDK metadata, native tests deny warnings (no new suppression); use existing Start accessors in tests and test date/all 30 documented catalog prices/effects against the checked-in reference. Performance export shares existing host version allowlist, with adversarial-string regression. Both legacy and new native benchmarks run in CI, reference-table/harness changes trigger checks. Two additional tests (252 expected), CI pending. Active E01–E10 acceptance ledger and exact candidate protocol: RELEASE_VALIDATION.md. No broad refactor, model behavior, real gameplay commands, storage schema, stable release/distribution or automation changes. Host validation and release-specific artifact/notice review still required.

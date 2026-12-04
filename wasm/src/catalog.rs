@@ -216,6 +216,40 @@ mod tests {
     }
 
     #[test]
+    fn documented_reference_snapshot_matches_every_embedded_level(){
+        // Native repository test only; never embedded into the guest.
+        let doc=include_str!("../../GAME_MECHANICS.md");
+        assert!(doc.contains(&format!("**Reference snapshot: {REFERENCE_DATE} · 30/30 upgrade levels documented.**")));
+        let table=doc.split("## Upgrade catalog").nth(1).unwrap()
+            .split("\n## ").next().unwrap();
+        let mut count=0;
+        let mut levels=0;
+        for line in table.lines().filter(|l|l.starts_with('|')){
+            let cells:Vec<_>=line.split('|').skip(1).take(5).map(str::trim).collect();
+            let Ok(level)=cells[0].parse::<u32>()else{continue;};
+            levels+=1;
+            assert_eq!(level,levels);
+            assert_eq!(cells.len(),5);
+            for (index,cell) in cells[1..].iter().enumerate(){
+                match reference(index,level){
+                    None=>assert_eq!(*cell,"—"),
+                    Some(v)=>{
+                        let (cost,effect)=cell.split_once(" / ").expect("documented price/effect");
+                        let effect=effect.trim_end_matches('%').trim_end_matches('s');
+                        assert_eq!(cost.parse::<u32>().unwrap(),v.cost);
+                        assert_eq!(effect.parse::<u32>().unwrap(),v.to);
+                        count+=1;
+                    }
+                }
+            }
+        }
+        assert_eq!((levels,count),(10,30));
+        assert!(doc.contains("**Full upgrade cost: 8,533 coins from level zero (30 purchases).**"));
+        let sum:u32=(0..4).flat_map(|i|(1..=CAPS[i]).map(move |n|reference(i,n).unwrap().cost)).sum();
+        assert_eq!(sum,8533);
+    }
+
+    #[test]
     fn remaining_matches_full_purchase_series_and_sources() {
         let (q,s)=fixture();
         let saved=[quote(0,7,23,26,228,2),quote(0,4,14,17,99,3)];

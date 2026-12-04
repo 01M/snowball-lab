@@ -1,16 +1,16 @@
 # 2.1 release evidence ledger
 
-**Current status: v2.1.1 published as Latest; automatic distribution succeeded (2026-12-02).** This is a chronological evidence ledger, not an active backlog. Earlier unchecked items describe the state of their named development iteration; later evidence may supersede them. Genuine untested cases remain untested.
+**Historical stable release evidence.** v2.1.2 was published as Latest on 2026-12-03; see section 30. The current 2.2.0 candidate and all active gates are in [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md). Earlier unchecked items describe their named development iteration; later evidence may supersede them, but genuinely untested cases remain untested.
 
-| Current release gate | Evidence |
+| Stable v2.1.2 gate | Recorded evidence (section 30) |
 | --- | --- |
-| Native tests and WASM | 173/173; matching push and tag build digest (sections 25–26) |
-| Third-party notices | Version-specific bundle generated, reviewed and attached; not legal certification (sections 27–28) |
-| Publication and distribution | Latest release and automatic binary update verified (section 28) |
-| Live host checks | Sampled 2.1.0 checks passed; repeat 2.1.1 smoke test omitted by user decision |
-| Future release description | Duplicate title removed from published 2.1.1; workflow fix committed, CI #9 passed, next real draft not yet exercised |
+| Native tests and WASM | 176/176 push and tag; identical size, different binary digests |
+| Third-party notices | Version-specific bundle reported generated; published metadata matches |
+| Publication and distribution | Latest release and automatic binary update verified |
+| Live host checks | Push candidate reported working, shared channels confirmed; exact published binary repeat check omitted by user decision |
+| Release description | Draft title/body separation verified |
 
-See [ROADMAP.md](ROADMAP.md) for deferred work. Sections 1–3 refer to dev.23 unless stated otherwise. Historical development evidence and its uncertainties are retained below.
+Sections 1–3 refer to dev.23 unless stated otherwise. Historical development evidence and its uncertainties are retained below.
 
 ## 1. Build and static verification
 

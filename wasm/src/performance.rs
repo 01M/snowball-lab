@@ -68,8 +68,9 @@ impl Report {
     pub fn record(&mut self,m:Metric,start:u64,end:u64,ok:bool,actions:u64){
         self.rows[m as usize].record(start,end,ok,actions);
     }
-    pub fn render(&self,version:&str,host:&str,enabled:bool)->String{
+    pub fn render(&self,version:&'static str,host:&str,enabled:bool)->String{
         use std::fmt::Write;
+        let host=crate::ui_state::host_version_label(host);
         let mut s=format!("Snowball Lab {version} | host {host}\nperformance enabled={enabled}\nclock=host.now unix milliseconds; nonmonotonic; zero=below resolution; guest only\n");
         for m in Metric::ALL{
             let v=self.sample(m);
@@ -158,6 +159,16 @@ mod tests{
         assert!(!s.contains("Payback cold"));
         r.record(Metric::Payback,10,20,false,0);
         assert!(r.render("test","host",true).contains("Payback cold: n=0 mean_ms=n/a last_ms=n/a max_ms=n/a"));
+    }
+    #[test]fn performance_export_uses_existing_host_version_allowlist(){
+        let r=Report::new();
+        let good="2026.12.03.0002-9337630";
+        assert!(r.render("test",good,true).contains(good));
+        for bad in ["C:\\Users\\private","123456789012345678","host\naccount: secret","2026.12.03.0002-9337630\nsecret"]{
+            let report=r.render("test",bad,false);
+            assert!(report.contains("host unrecognized"));
+            assert!(!report.contains(bad));
+        }
     }
     #[test]fn all_metrics_unique_and_task_cache_separate(){
         for (i,m) in Metric::ALL.into_iter().enumerate(){assert_eq!(m as usize,i);}

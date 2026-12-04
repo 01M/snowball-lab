@@ -448,8 +448,8 @@ mod tests {
             collected:670,chance:86,cooldown:18,upgrades:[(5,10),(5,5),(9,10),(3,5)]};
         let (a,r)=Start::from_observed(&s,None,&[]).unwrap();
         assert_eq!(a.levels(),[5,5,9,3]);
-        assert_eq!(a.balls,18);
-        assert_eq!(a.coins,6301);
+        assert_eq!(a.balls(),18);
+        assert_eq!(a.coins(),6301);
         assert!(!r.shovel_checked);
         let mut q=Shop{coins:s.coins,levels:s.upgrades,current:[20,6,86,18],
             offers:vec![Offer{index:0,value:23,cost:152},Offer{index:2,value:90,cost:1718},

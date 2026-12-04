@@ -104,6 +104,8 @@ Want to explore the source, build the plugin yourself or understand how its numb
 - [Roadmap and deferred work](wasm/ROADMAP.md)
 - [Historical experiments](experiments/README.md)
 
+> **Development:** main is preparing the unreleased Economy Update (2.2.0). The feature table and installation links above describe stable v2.1.2, not development builds. See [current validation status](wasm/RELEASE_VALIDATION.md) for the candidate and outstanding Phoenix checks.
+
 The historical, unmaintained [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available as a separate legacy implementation.
 
 ## License

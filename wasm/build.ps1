@@ -8,6 +8,19 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $commit = '3c0869fec4353e1dd46355c78f9b515c9eb0ffda'
+# Validate package identity and SDK literal before copying sources.
+$cargoText = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Cargo.toml') -Raw
+$sourceText = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'src/lib.rs') -Raw
+$cargoVersion = [regex]::Match($cargoText, '(?m)^version[ \t]*=[ \t]*"([^"]+)"[ \t]*\r?$')
+$package = [regex]::Match($cargoText, '(?m)^name[ \t]*=[ \t]*"([^"]+)"[ \t]*\r?$')
+$pluginMeta = [regex]::Match($sourceText, '(?s)#\[sunbird_sdk::plugin\((.*?)\)\]')
+$pluginVersion = [regex]::Match($pluginMeta.Groups[1].Value, '(?m)^[ \t]*version:[ \t]*"([^"]+)",[ \t]*\r?$')
+if (-not $cargoVersion.Success -or -not $pluginVersion.Success -or
+    -not $package.Success -or $package.Groups[1].Value -cne 'snowball-lab' -or
+    $cargoVersion.Groups[1].Value -cne $pluginVersion.Groups[1].Value) {
+    throw 'Package identity or SDK plugin version does not match Cargo.toml.'
+}
+Write-Host "Verified package metadata: snowball-lab $($cargoVersion.Groups[1].Value)"
 foreach ($tool in @('git','rustup','cargo','wasm-opt')) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "Missing prerequisite: $tool" }
 }

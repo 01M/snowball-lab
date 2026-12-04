@@ -1,0 +1,70 @@
+# 2.2.0 Economy Update — active release validation
+
+This is the single active candidate checklist. Historical evidence remains in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md) and [CHANGELOG.md](../CHANGELOG.md). Do not treat implementation, native CI, guest timings and actual Phoenix acceptance as interchangeable. No tag or publication has been authorized.
+
+## Candidate status
+
+| Item | Evidence |
+| --- | --- |
+| Stable | v2.1.2, published 2026-12-03; distribution ref cb7e78e38d65389a71a96d1540a5d9d276330 |
+| Latest verified development build | dev.16, commit f28b679d381262141d2140e99c532b9d9872d088, [CI #96](https://github.com/01M/snowball-lab/actions/runs/47429026326), job 145377116089 |
+| dev.16 tests | 250/250, 1.71s; WASM 398,894 bytes, zero guest warnings; native two unused-item warnings |
+| Next candidate | dev.17 cleanup, 252 expected tests; CI pending. Record exact commit/run/component SHA-256 after CI. |
+| Current host evidence for 2.2.0 | None; do not assume earlier v2.1.2 acceptance covers Economy Update. |
+| Runtime scope | Passive observer, gateway grant only; no new dependencies, storage format changes, gameplay requests or automated purchases. |
+
+## Audit resolution and acceptance gates
+
+| ID | Source / CI evidence | Remaining acceptance |
+| --- | --- | --- |
+| E01 | dev.11 #91, shop conflict latch | Verify compatible shop and ordinary drift on host; rare conflict fixture remains native unless safely reproducible. |
+| E02 | dev.12 #92, bounded long horizons | Actual guest timing, reduced-profile UI, no implicit compute. |
+| E03 | dev.13 #93, 24,948-case native matrix | Both policy controls and labels; legacy unchanged. |
+| E04 | dev.11 #91, history availability metadata | Source labels and unavailable-history presentation; no destructive test. |
+| E05 | dev.14 #94, partial/fallback and frozen forecast | Non-MAX current/frozen UI if genuine test account is available; native coverage otherwise remains a disclosed gap. |
+| E06 | dev.11 #91, retention gap and coverage caveat | Personal Endgame with eligible MAX sample and honest unavailable states. |
+| E07 | dev.15 #95, grouped compact UI | Both languages in actual Phoenix, normal/narrow/short windows, all sections. |
+| E08 | dev.16 #96, instrumentation | Actual timing report and external responsiveness checks; evaluate budget before release. |
+| E09 | dev.17 source, CI pending | Warning-free native suite, both harnesses, consistent docs, final source review. |
+| E10 | Protocol below | Exact candidate, real host regression and release artifact acceptance. |
+
+## A. Build and artifact identity (required before installation)
+
+- [ ] Record clean main commit, CI run/job, Rust/SDK pin, expected version and exact artifact file hash. Confirm native 252 expected tests, both optimized benchmark assertion suites, optimized WASM and checksum verification. Inspect warnings and compare action counts for unchanged cases.
+- [ ] Download the **snowball-wasm** artifact from that exact successful CI run. Extract to a new directory. Compare SHA256SUMS.txt to Get-FileHash -Algorithm SHA256 on snowball-lab.wasm (not the uploaded ZIP digest). Record byte count. If mismatch, stop.
+- [ ] Record Phoenix/Sunbird version, machine (PC/VM, CPU/RAM), window size and build hash. Close Phoenix normally; back up active plugin storage and keep the stable installer binary. Do not delete, reset or overwrite history as a test. Keep plugin identity snowball-lab. Install candidate locally, not from stable URL. Check header/version and Diagnostics; capture redacted counts and storage status before and after.
+- [ ] Confirm latest stable release and distribution are unchanged. No tag, draft, publish or stable URL update during candidate testing.
+
+## B. First host smoke pass (required)
+
+- [ ] Open from channel header; inspect five main screens, Refresh, close/reopen, normal restart. Historical data remains available and does not become live state until verified self /stats. Check no new UI or storage errors. Use the same account; no fake stats or injected events.
+- [ ] Observe manual self /stats and supported normal gameplay in each of the two allowed game channels (collect, throw hit/miss as naturally observed, normal refusal when encountered; no forced repeated commands). Confirm one account and shared stats/boards; no duplicate journal entry when the same message is routed again. Do not force a purchase on an already MAX account.
+- [ ] Overview: inventory, balance, counters, effects and accuracy. Leaderboard: Hits/Coins/Pelted, score/history/trends, chart modes, period and pagination, own rank labels. Session: review, analytics, journal filters, balance charts and paging; retained JSON/CSV export omits snowflakes. If SVG becomes blank use Text fallback, record behavior.
+- [ ] Diagnostics Status/Storage/Settings: language, optional Composer/shortcut controls, aggregate copy and storage status. Verify toggling language does not reset unrelated game data. Avoid changing unrelated preferences solely for testing; restore any explicitly changed test preference.
+- [ ] Ordinary reload: storage counts and recent entries preserved, no automatic game requests, queued writes not claimed durable. If regression or crash, stop, record and use preserved backup only with informed approval. Restoring backup loses later observations.
+
+## C. Economy host acceptance (required; mark inapplicable separately)
+
+- [ ] No fresh stats: reference Catalog and hypothetical Endgame remain available; account-dependent Planner and personal Endgame clearly unavailable. After verified self /stats and /upgrade: compare levels, known prices/effects, source and remaining cost, metadata and warnings; reference prices not purchase authority.
+- [ ] All seven sections reachable (Shop, Planner, Endgame, Catalog, Comparison, Simulation, Timing); no clipping or stuck scroll in EN and RU, normal/narrow/short windows. Check both row groups and methodology, stepper boundaries, reset, controls with disabled actions. Inspect grouped catalog, quantile blocks and observed/model ratio.
+- [ ] Actual MAX account: zero remaining cost, no eligible payback or unnecessary forecast; strategy no-buy/MAX-at-zero semantics. Endgame 1h/12h, inventory empty/full/copy current, both policies and cadence 3s/5s/60s. At 1h/3s/35 balls, AnySpace 1080 throws/360 collects; FullYield 1137/189. With no valid observation sample show reason; with >=10 accepted throws and >=60s eligible receipt span, inspect same-span model rates, counts, timestamp and coverage caveats.
+- [ ] Genuine compatible non-MAX test account **only if available**: cold strategy for each objective, long horizon/reduced mode, current result reuse, change settings/policy and confirm outdated original snapshot, exact-key forecast, isolated payback, partial/no-completion states, balance/inventory drift -> separate frozen MAX, changed levels/settings -> block frozen request. Confirm new calculation replaces old slots. No fabricated live stats or storage edits. If no such account, record unavailable and review explicit acceptance/targeted read-only fixture before publishing; synthetic timing probes test computation, not non-MAX UI.
+- [ ] Account change only if safely available; confirm no cross-account results, stale actions blocked, restored history never treated as fresh. Rare invalid-shop, rollback, neutral loss and partial responses have native fixtures. Do not manufacture real host corruption; record what was not exercised. A blocked or unverified case is not a pass.
+
+## D. Performance and stability (required)
+
+- [ ] Follow [PERFORMANCE.md](PERFORMANCE.md) protocol: enable/reset Performance, run separate synthetic 1h/12h Fastest MAX, fixed MAX and payback (three repetitions each), copy aggregate report. Inspect time, actions, cache batch and failed/clock-reversed counts; no synthetic changes to live journal/levels/balance. Probes may briefly block UI; stop on unresponsiveness.
+- [ ] Measure ordinary Economy redraw/Endgame, retained-workspace gateway revalidation and cache reuse, repeat open/close in legacy screens. Compare actual frame responsiveness with guest tree times; record native/guest/frame results separately. Investigate repeated >16ms tree/revalidation or >250ms heavy guest sample, visible stalls, errors or memory growth across repeated idle comparisons. Targets provisional, not proven guarantees. No-snapshot gateway path is skipped, not timed.
+- [ ] Disable measurements, confirm counts stop, reset clears; inspect redacted export and absence of raw data. Restart and confirm disabled. Record time resolution limitations (zero tick, wall clock), environment and any skipped checks.
+- [ ] Verify ordinary history continuity and no increased UI errors after test session. Record pre/post counts, not raw storage or personal logs.
+
+## E. Release decision (not authorized yet)
+
+- [ ] Review all failures, exact candidate evidence and any explicitly accepted deferrals; close mandatory host gates or fix and rebuild. Repeat targeted checks after changes.
+- [ ] Only after explicit authorization: prepare stable 2.2.0 metadata and release notes; CI, matching tag, draft build. Obtain exact draft WASM/checksum and test that binary, not a similar-size earlier candidate. Different binary digest requires separate evidence; do not assume reproducibility. Review actual guest package list and generate matching release-specific third-party notices and source ZIP. Keep existing stable version intact until publication approved.
+- [ ] Explicit approval for final publication, then manual publish as Latest and verify distribution blob/asset checksum and stable URL. No auto-publication by development CI.
+
+### Evidence to return after each test block
+
+Record candidate version/commit/hash/run, environment, test IDs or sections, expected vs actual observations, pass/fail/unavailable/not run, redacted diagnostic report and screenshots of actual layout when useful. Never include private raw account storage or tokens. A host failure is a blocker to investigate, not an instruction to erase data. All unchecked items are open until actual evidence is recorded.
+

@@ -1,6 +1,6 @@
 # Snowball Lab — roadmap and deferred work
 
-**Status (2026-12-03): v2.1.2 stable; v2.2.0 Economy Update in development.** The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
+**Status: v2.1.2 stable; v2.2.0-dev.17 pre-release cleanup in development.** See [current release validation](RELEASE_VALIDATION.md) for active gates. The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
 
 ## Delivered in the 2.1 series
 
@@ -14,6 +14,8 @@ Native CI passed 173/173 for 2.1.1. The preceding 2.1.0 had sampled Phoenix upgr
 
 ## Active 2.2.0 milestone — Economy Update
 
+Stage rows 1–6 below are historical implementation milestones; deferred UI entries describe their named dev builds. All planned functionality has UI source as of dev.10. Current acceptance status is tracked separately in RELEASE_VALIDATION.md.
+
 The complete [reference economy](../GAME_MECHANICS.md) now supports multi-level planning. Keep reference data, account observations and hypothetical simulations distinct. No new grants, outgoing actions, storage schema changes or automatic purchases.
 
 | Stage | Scope | Status |
@@ -24,7 +26,7 @@ The complete [reference economy](../GAME_MECHANICS.md) now supports multi-level 
 | 4 | Search policies for hits, ending balance and time to MAX; stop-investing option, independent validation against exhaustive small cases and held-out seeds | dev.4 CI #84 passed 201/201 and WASM; native/host latency and wider search-quality assessment pending |
 | 5 | Time-to-MAX distributions and upgrade payback; no false precision or guaranteed rank forecast | dev.5 CI #85 passed 209/209 and WASM; UI deferred |
 | 6 | Endgame estimates and actual observed rate comparison | dev.6 CI #86 passed 217/217 and WASM |
-| 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | In progress: dev.7 CI #87 passed 223/223 and native timing; dev.8 CI #88 passed 225/225 and WASM; dev.9 CI #89 passed 227/227; dev.10 CI #90 passed 229/229; dev.11 audit ledger recorded; E01/E04/E06 CI #91 passed 233/233; dev.12 E02 CI #92 passed 236/236; dev.13 E03 CI #93 passed 243/243; dev.14 E05 CI #94 passed 246/246; dev.15 E07 CI #95 passed 247/247; dev.16 E08 performance instrumentation source complete, CI/host pending |
+| 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | In progress: dev.7 CI #87 passed 223/223 and native timing; dev.8 CI #88 passed 225/225 and WASM; dev.9 CI #89 passed 227/227; dev.10 CI #90 passed 229/229; dev.11 audit ledger recorded; E01/E04/E06 CI #91 passed 233/233; dev.12 E02 CI #92 passed 236/236; dev.13 E03 CI #93 passed 243/243; dev.14 E05 CI #94 passed 246/246; dev.15 E07 CI #95 passed 247/247; dev.16 E08 CI #96 passed 250/250; dev.17 E09 pre-release cleanup source complete, CI/host pending |
 
 ### Stage 7 integration sequence
 
@@ -34,11 +36,12 @@ The complete [reference economy](../GAME_MECHANICS.md) now supports multi-level 
 - dev.10: independent Endgame reference controls, receipt-span comparison with explicit evidence limits; no heavy automatic tasks.
 - dev.11 audit: [Economy audit ledger](ECONOMY_AUDIT.md), open findings ordered by evidence correctness, resource policy, UX and host/release gates. Audit only; runtime remains dev.10.
 - dev.12: E02 deterministic tighter bound and reduced search profile, all supported horizons fit 8M; CI #92 passed 236/236.
-- dev.13: E03 explicitly selectable hypothetical collection rule; legacy default retained, both new model families use selected rule consistently. CI/host pending.
-- dev.14: E05 explicit goal/fallback/plan coverage, conditional completion mean and distinct frozen MAX request for same-level/settings balance/inventory drift; CI/host pending.
-- dev.15: E07 grouped navigation, compact scenario controls, narrow catalog/forecast/Endgame layouts. CI and actual bilingual Phoenix layout acceptance pending.
-- dev.16: E08 opt-in guest timing aggregates and isolated synthetic probes, CI and measured Phoenix acceptance pending.
-- Then: documentation and regression review (E09), host acceptance (E10), including E07/E08. Further dev builds as needed. Do not tag or publish without approval. See [integration contract](PLANNER.md).
+- dev.13: E03 explicitly selectable hypothetical collection rule; legacy default retained, both new model families use selected rule consistently. CI #93 passed 243/243.
+- dev.14: E05 explicit goal/fallback/plan coverage, conditional completion mean and distinct frozen MAX request for same-level/settings balance/inventory drift; CI #94 passed 246/246.
+- dev.15: E07 grouped navigation, compact scenario controls, narrow catalog/forecast/Endgame layouts. CI #95 passed 247/247; actual bilingual Phoenix layout acceptance pending.
+- dev.16: E08 opt-in guest timing aggregates and isolated synthetic probes, CI #96 passed 250/250; measured Phoenix acceptance pending.
+- dev.17: E09 current documentation, build metadata, native warning gate, reference-table regression, export hygiene, unified acceptance protocol; CI pending.
+- Then: host acceptance (E10), including E07/E08; further targeted fixes only as needed. [Current checklist](RELEASE_VALIDATION.md). Do not tag or publish without approval. See [integration contract](PLANNER.md).
 
 There are only 4,356 level combinations but many distinct paths, balances, inventories and cooldown states. A level tuple alone is not a sufficient simulation state. Do not enumerate all purchase permutations or label a bounded heuristic globally optimal. Keep the existing 2.1.2 one-step simulator as a regression baseline. Select deterministic limits and compare search quality before choosing UI defaults. Reference prices never become valid purchase evidence; observed changes must not silently extrapolate into future levels. Update in place; stable release/distribution stay untouched during development.
 
