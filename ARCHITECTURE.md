@@ -172,3 +172,7 @@ Interactive strategy uses a deterministic profile selected before calculation us
 ### dev.13 collection policy
 
 Scenario carries an explicit hypothetical rule, default AnySpace. FullYield checks available capacity against min(current shovel yield,current capacity) on every scheduling step. Planner Settings/key and original snapshot identify the rule; optimizer, forecast and paired payback share the selected Scenario. Endgame independent setting drives both projections; old one-step simulator unchanged. No automatic actions or persistence, same deadlines and action bounds. CI pending.
+
+### dev.14 strategy interpretation
+
+Presentation helpers distinguish partial planned purchase scope, cost, conditional actual MAX completion time and funding-deficit fallback from full completion. Separate explicit frozen forecast path revalidates active pane/account and current evidence, requires identical levels/settings and a retained outdated scope, uses original context and plan without mutation except forecast slot. Same budget/seed set; current exact-key calculation remains unchanged. CI pending.

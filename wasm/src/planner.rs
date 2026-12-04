@@ -87,7 +87,7 @@ pub enum Task {
     Payback(usize),
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum RequestError { MissingMaxStrategy, InvalidPlan(PlanError), InteractiveBudget }
+pub enum RequestError { MissingMaxStrategy, InvalidPlan(PlanError), InteractiveBudget, FrozenUnavailable }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum RunStatus { Reused, Computed{actions:u64} }
 
@@ -116,6 +116,38 @@ pub fn task_bound(c:Context,task:Task)->u64 {
 pub fn max_ready(w:&Workspace,c:&Context)->bool {
     matches!(w.view(Some(c)),View::Current(r) if r.strategy(Objective::FastestMax).is_some())
 }
+/// Frozen forecasts are only offered for ordinary inventory/balance drift,
+/// not changed levels, controls, account epoch or invalid evidence. The
+/// caller must obtain a fresh validated context before using this predicate.
+pub fn frozen_max_ready(w:&Workspace,c:&Context)->bool {
+    matches!(w.view(Some(c)),View::Outdated(r)
+        if r.context.key.settings==c.key.settings
+        && r.context.start().levels()==c.start().levels()
+        && r.strategy(Objective::FastestMax).is_some())
+}
+
+/// Conditional mean of actual completions, recovered from the ranking sum.
+/// Never display the artificial horizon penalties as completion times.
+pub fn completed_mean(a:optimizer::Aggregate,horizon:u32)->Option<u32>{
+    if a.completed==0||a.completed>a.samples||horizon==0{return None;}
+    let penalty=u64::from(a.samples-a.completed)*u64::from(horizon);
+    let sum=a.censored_max_seconds.checked_sub(penalty)?;
+    if sum>=u64::from(a.completed)*u64::from(horizon){return None;}
+    recovered_mean(sum,a.completed)
+}
+
+/// A primary-goal warning based only on evaluation, never a reselection.
+pub fn validation_weaker(r:&SearchResult)->bool{
+    let (a,b)=(r.held_out,r.held_out_baseline);
+    if a.samples==0||a.samples!=b.samples{return false;}
+    match r.objective{
+        Objective::Hits=>a.hits<b.hits,
+        Objective::Coins=>a.coins<b.coins,
+        Objective::FastestMax=>a.completed<b.completed||
+            (a.completed==b.completed&&if a.completed==0{a.deficit>b.deficit}
+                else{a.censored_max_seconds>b.censored_max_seconds}),
+    }
+}
 /// Missing quantile means not reached in the common exclusive horizon.
 pub fn timing_values(t:forecast::TimingDistribution)->[Option<u32>;3] {
     [t.p10,t.median,t.p90]
@@ -141,6 +173,15 @@ pub fn plan_steps(start:Start,plan:&[usize])->Result<Vec<crate::catalog::Level>,
         levels[i]+=1;
         crate::catalog::reference(i,levels[i]).expect("validated plan")
     }).collect())
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct PlanSummary {pub planned:usize,pub omitted:usize,pub planned_cost:u64}
+pub fn plan_summary(start:Start,plan:&[usize])->Result<PlanSummary,PlanError>{
+    let steps=plan_steps(start,plan)?;
+    let remaining:usize=(0..4).map(|i|(crate::catalog::CAPS[i]-start.levels()[i]) as usize).sum();
+    Ok(PlanSummary{planned:steps.len(),omitted:remaining-steps.len(),
+        planned_cost:steps.iter().map(|s|u64::from(s.cost)).sum()})
 }
 
 fn slot(o:Objective)->usize {
@@ -218,7 +259,27 @@ impl Workspace {
         self.calculate(c,task)
     }
 
-    /// The sole expensive entry point. The caller must revalidate the
+    /// Separate explicit request against the retained original snapshot.
+    /// No rebasing, replacement, metadata refresh or implicit strategy search.
+    /// None means invalid evidence; observe() clears the snapshot first.
+    pub fn calculate_frozen_max(&mut self,current:Option<&Context>)->Result<RunStatus,RequestError>{
+        self.observe(current);
+        let c=current.ok_or(RequestError::FrozenUnavailable)?;
+        if !frozen_max_ready(self,c){return Err(RequestError::FrozenUnavailable);}
+        let r=self.last.as_mut().expect("checked frozen snapshot");
+        let original=r.context;
+        if task_bound(original,Task::MaxForecast)>INTERACTIVE_ACTION_LIMIT{
+            return Err(RequestError::InteractiveBudget);
+        }
+        if r.max.is_some(){return Ok(RunStatus::Reused);}
+        let plan=&r.strategy(Objective::FastestMax).expect("checked strategy").plan;
+        let result=forecast::time_to_max(original.start(),plan,original.settings().scenario())
+            .map_err(RequestError::InvalidPlan)?;
+        r.max=Some(result);
+        Ok(RunStatus::Computed{actions:result.actions})
+    }
+
+    /// The normal explicit calculation entry point. The caller must revalidate the
     /// current context and active page/account epoch at the explicit press.
     /// Invalid requests do not start a search or replace a valid snapshot.
     pub fn calculate(&mut self,c:Context,task:Task)->Result<RunStatus,RequestError> {
@@ -451,6 +512,104 @@ mod tests {
         assert_eq!(r.max_forecast().unwrap(),&forecast::time_to_max(full.start(),plan,settings.scenario()).unwrap());
         assert_eq!(r.payback(1).unwrap(),&forecast::upgrade_payback(full.start(),1,settings.scenario()).unwrap());
         assert_eq!(w.calculate_interactive(full,Task::Payback(1)),Ok(RunStatus::Reused));
+    }
+
+    #[test]
+    fn frozen_max_forecast_preserves_original_snapshot_and_other_slots(){
+        let mut t=tracker([9,5,10,5],5,769);
+        let c=context(&t,42,1,short());
+        let mut w=Workspace::new();
+        w.calculate_interactive(c,Task::Strategy(Objective::FastestMax)).unwrap();
+        w.calculate_interactive(c,Task::Payback(0)).unwrap();
+        let View::Current(r)=w.view(Some(&c))else{panic!("missing");};
+        let plan=r.strategy(Objective::FastestMax).unwrap().clone();
+        let payback=*r.payback(0).unwrap();
+        t.apply(2,2,Response::Throw{hit:true,reward:10,left:4});
+        let live=context(&t,42,1,short());
+        assert!(frozen_max_ready(&w,&live));
+        assert!(!max_ready(&w,&live));
+        assert_eq!(w.calculate_interactive(live,Task::MaxForecast),Err(RequestError::MissingMaxStrategy));
+        let RunStatus::Computed{actions}=w.calculate_frozen_max(Some(&live)).unwrap()
+            else{panic!("expected forecast");};
+        assert!(actions<=task_bound(c,Task::MaxForecast));
+        let View::Outdated(r)=w.view(Some(&live))else{panic!("must remain outdated");};
+        assert_eq!(r.context(),c);
+        assert_eq!(r.strategy(Objective::FastestMax),Some(&plan));
+        assert_eq!(r.payback(0),Some(&payback));
+        assert_eq!(r.max_forecast(),Some(&forecast::time_to_max(c.start(),&plan.plan,c.settings().scenario()).unwrap()));
+        assert_eq!(w.calculate_frozen_max(Some(&live)),Ok(RunStatus::Reused));
+        assert_eq!(w.calculate_frozen_max(Some(&c)),Err(RequestError::FrozenUnavailable));
+    }
+
+    #[test]
+    fn frozen_max_rejects_changed_settings_levels_scope_and_invalid_evidence(){
+        let t=tracker([9,4,9,4],5,4000);
+        let c=context(&t,42,1,short());
+        let mut w=Workspace::new();
+        w.calculate_interactive(c,Task::Strategy(Objective::FastestMax)).unwrap();
+        let live=tracker([9,4,9,4],4,4010);
+        let changed_levels=tracker([10,4,9,4],4,4010);
+        let mut settings=short();settings.adjust_interval(1);
+        let mut policy=short();policy.set_collect_policy(CollectPolicy::FullYield);
+        for bad in [context(&live,42,1,settings),context(&live,42,1,policy),
+                    context(&live,42,1,Settings::DEFAULT),context(&changed_levels,42,1,short())]{
+            assert!(!frozen_max_ready(&w,&bad));
+            assert_eq!(w.calculate_frozen_max(Some(&bad)),Err(RequestError::FrozenUnavailable));
+            assert!(w.has_snapshot());
+        }
+        let other=context(&live,43,1,short());
+        assert_eq!(w.calculate_frozen_max(Some(&other)),Err(RequestError::FrozenUnavailable));
+        assert!(!w.has_snapshot());
+        w.calculate_interactive(c,Task::Strategy(Objective::FastestMax)).unwrap();
+        let epoch=context(&live,42,2,short());
+        assert_eq!(w.calculate_frozen_max(Some(&epoch)),Err(RequestError::FrozenUnavailable));
+        assert!(!w.has_snapshot());
+        w.calculate_interactive(c,Task::Strategy(Objective::FastestMax)).unwrap();
+        assert_eq!(w.calculate_frozen_max(None),Err(RequestError::FrozenUnavailable));
+        assert!(!w.has_snapshot());
+        w.calculate_interactive(c,Task::Payback(0)).unwrap();
+        let live=context(&live,42,1,short());
+        assert!(!frozen_max_ready(&w,&live));
+        assert_eq!(w.calculate_frozen_max(Some(&live)),Err(RequestError::FrozenUnavailable));
+    }
+
+    #[test]
+    fn plan_summary_and_completion_means_do_not_turn_censoring_into_time(){
+        let a=tracker([8,5,9,5],5,0);
+        let c=context(&a,42,1,short());
+        assert_eq!(plan_summary(c.start(),&[0,2]).unwrap(),
+            PlanSummary{planned:2,omitted:1,planned_cost:2231});
+        assert_eq!(plan_summary(c.start(),&[0,2,0]).unwrap(),
+            PlanSummary{planned:3,omitted:0,planned_cost:3000});
+        assert!(plan_summary(c.start(),&[0,0,0]).is_err());
+        let mut w=Workspace::new();
+        w.calculate_interactive(c,Task::Strategy(Objective::FastestMax)).unwrap();
+        let View::Current(r)=w.view(Some(&c))else{panic!("missing");};
+        let mut result=r.strategy(Objective::FastestMax).unwrap().clone();
+        let mut a=result.held_out;
+        a.samples=4;a.completed=2;a.censored_max_seconds=2*900+60+120;
+        assert_eq!(completed_mean(a,900),Some(90));
+        a.completed=0;a.censored_max_seconds=3600;
+        assert_eq!(completed_mean(a,900),None);
+        a.completed=4;a.censored_max_seconds=0;
+        assert_eq!(completed_mean(a,900),Some(0));
+        a.completed=5;assert_eq!(completed_mean(a,900),None);
+        a.completed=2;a.censored_max_seconds=100;
+        assert_eq!(completed_mean(a,900),None);
+        result.held_out=result.held_out_baseline;
+        assert!(!validation_weaker(&result));
+        result.objective=Objective::Hits;
+        result.held_out.hits=0;result.held_out_baseline.hits=1;
+        assert!(validation_weaker(&result));
+        result.objective=Objective::Coins;
+        result.held_out.coins=0;result.held_out_baseline.coins=1;
+        assert!(validation_weaker(&result));
+        result.objective=Objective::FastestMax;
+        result.held_out.completed=0;result.held_out_baseline.completed=1;
+        assert!(validation_weaker(&result));
+        result.held_out_baseline.completed=0;
+        result.held_out.deficit=2;result.held_out_baseline.deficit=1;
+        assert!(validation_weaker(&result));
     }
 
     #[test]
