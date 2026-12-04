@@ -19,6 +19,8 @@ const EXACT_REMAINING: usize = 4;
 /// Upper bound per objective, excluding two fixed held-out evaluations.
 /// This bounds simulated actions, not wall-clock or host latency.
 pub const TRAIN_ACTION_BUDGET: u64 = 24_000_000;
+/// Provisional synchronous ceiling including both held-out evaluations.
+pub const INTERACTIVE_ACTION_LIMIT:u64=8_000_000;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Objective { Hits, Coins, FastestMax }
@@ -67,6 +69,8 @@ pub struct SearchResult {
     pub held_out_baseline: Aggregate,
     /// Exact only over fixed valid sequences and the finite TRAIN sample.
     pub exhaustive_training: bool,
+    /// A narrower beam and/or fewer training seeds than the original search.
+    pub reduced_search: bool,
     pub beam_width: usize,
     pub candidates: u32,
     pub training_actions: u64,
@@ -134,21 +138,76 @@ fn width_for(remaining: usize, scenario: Scenario) -> (usize,bool) {
     (width,false)
 }
 
-/// Conservative bound for one search, including both held-out evaluations.
-pub fn action_bound(start:Start,scenario:Scenario)->u64 {
-    let n=remaining_levels(start.levels());
-    let (width,exact)=width_for(n,scenario);
-    // Exact cases can use the number of ordered distinct items as a
-    // conservative upper bound; repeated upgrade types only reduce it.
-    let candidates=if exact {
-        let (mut count,mut layer)=(1usize,1usize);
-        for i in 0..n {layer*=n-i;count+=layer;}
-        count
-    }else{1+4*width*n};
-    let per_run=u64::from(scenario.horizon().div_ceil(GAP));
-    (candidates as u64*TRAIN.len() as u64+2*HOLDOUT.len() as u64)*per_run
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct SearchProfile {
+    pub beam_width:usize,
+    pub training_samples:usize,
+    pub reduced:bool,
+    pub action_bound:u64,
+    exact:bool,
 }
 
+/// Each throw consumes one ball, each collect adds at least one, and
+/// purchases never add balls. The inventory is bounded by reference MAX.
+/// Neither a purchase nor a collect shortens an existing throw deadline;
+/// a collect deadline is set using at least the minimum reference cooldown.
+/// All actions also obey GAP, so take the tighter of these independent bounds.
+fn per_run_bound(n:usize,scenario:Scenario)->u64 {
+    let h=scenario.horizon();
+    let capacity=crate::catalog::reference_effect(0,CAPS[0]).expect("reference capacity");
+    let cooldown=crate::catalog::reference_effect(3,CAPS[3]).expect("reference cooldown");
+    let throws=h.div_ceil(scenario.interval());
+    let collects=h.div_ceil(cooldown).min(throws+capacity);
+    u64::from(h.div_ceil(GAP)).min(u64::from(throws)+u64::from(collects)+n as u64)
+}
+
+fn candidate_bound(n:usize,width:usize,exact:bool)->u64 {
+    if exact {
+        // Treat each remaining purchase as distinct, an upper bound on
+        // all valid ordered prefixes even when upgrade types repeat.
+        let (mut count,mut layer)=(1u64,1u64);
+        for i in 0..n {layer*=(n-i) as u64;count+=layer;}
+        count
+    }else{
+        // At depth d each surviving prefix has at most min(4,n-d)
+        // children. Root also fits this bound although its width is one.
+        1+width as u64*(0..n).map(|d|4.min(n-d) as u64).sum::<u64>()
+    }
+}
+
+fn profile_for(n:usize,scenario:Scenario)->Option<SearchProfile> {
+    let (original,exact)=width_for(n,scenario);
+    let per_run=per_run_bound(n,scenario);
+    // Keep every original search that fits the tighter bound. Otherwise
+    // prefer all four training seeds at a smaller width. Only if width
+    // one cannot fit, use the first three fixed training seeds. All
+    // candidates still run through the entire requested horizon.
+    for samples in [TRAIN.len(),TRAIN.len()-1] {
+        let minimum=if exact{original}else{1};
+        for width in (minimum..=original).rev() {
+            if exact&&samples!=TRAIN.len(){continue;}
+            let bound=(candidate_bound(n,width,exact)*samples as u64+
+                2*HOLDOUT.len() as u64)*per_run;
+            if bound<=INTERACTIVE_ACTION_LIMIT {
+                return Some(SearchProfile{beam_width:width,training_samples:samples,
+                    reduced:width!=original||samples!=TRAIN.len(),action_bound:bound,exact});
+            }
+        }
+    }
+    None
+}
+
+pub fn interactive_profile(start:Start,scenario:Scenario)->Option<SearchProfile>{
+    profile_for(remaining_levels(start.levels()),scenario)
+}
+/// Bound for the selected deterministic interactive profile, including
+/// both full held-out evaluations. A future unsupported combination fails closed.
+pub fn action_bound(start:Start,scenario:Scenario)->u64 {
+    interactive_profile(start,scenario).map_or(u64::MAX,|p|p.action_bound)
+}
+
+/// Preserve the original noninteractive reference search for regression
+/// comparisons; interactive execution reuses it whenever no reduction is needed.
 /// Search the model's fixed save-for-next purchase sequences, not arbitrary
 /// adaptive gameplay. For FastestMax, prefer more completed training runs,
 /// then lower censored time. If none complete, the fallback minimizes the
@@ -157,7 +216,25 @@ pub fn action_bound(start:Start,scenario:Scenario)->u64 {
 /// baseline: do not silently select again using those same held-out seeds.
 pub fn search(start: Start, scenario: Scenario, objective: Objective) -> SearchResult {
     let (width,exact) = width_for(remaining_levels(start.levels()),scenario);
-    let baseline = measure(start,&[],scenario,&TRAIN);
+    search_configured(start,scenario,objective,width,exact,&TRAIN,false)
+}
+
+pub fn search_interactive(start:Start,scenario:Scenario,objective:Objective)->Option<SearchResult>{
+    let p=interactive_profile(start,scenario)?;
+    let result=if p.reduced{
+        search_configured(start,scenario,objective,p.beam_width,p.exact,
+            &TRAIN[..p.training_samples],true)
+    }else{search(start,scenario,objective)};
+    let actual=result.training_actions+result.held_out_baseline.actions+
+        if result.plan.is_empty(){0}else{result.held_out.actions};
+    debug_assert!(actual<=p.action_bound);
+    Some(result)
+}
+
+fn search_configured(start:Start,scenario:Scenario,objective:Objective,
+    width:usize,exact:bool,seeds:&[u32],reduced:bool)->SearchResult
+{
+    let baseline = measure(start,&[],scenario,seeds);
     let mut actions = baseline.actions;
     let mut candidates = 1u32;
     let root = Candidate{plan:Vec::new(),levels:start.levels(),score:baseline};
@@ -172,7 +249,7 @@ pub fn search(start: Start, scenario: Scenario, objective: Objective) -> SearchR
                 plan.push(i);
                 let mut levels = parent.levels;
                 levels[i] += 1;
-                let score = measure(start,&plan,scenario,&TRAIN);
+                let score = measure(start,&plan,scenario,seeds);
                 actions += score.actions;
                 candidates += 1;
                 let candidate = Candidate{plan,levels,score};
@@ -193,7 +270,7 @@ pub fn search(start: Start, scenario: Scenario, objective: Objective) -> SearchR
         else { measure(start,&best.plan,scenario,&HOLDOUT) };
     SearchResult{objective,plan:best.plan,training:best.score,
         training_baseline:baseline,held_out,held_out_baseline,
-        exhaustive_training:exact,beam_width:width,candidates,training_actions:actions}
+        exhaustive_training:exact,reduced_search:reduced,beam_width:width,candidates,training_actions:actions}
 }
 
 #[cfg(test)]
@@ -314,6 +391,73 @@ mod tests {
                 let candidates=if exact {65} else {1+4*w*n};
                 let bound=candidates as u64*TRAIN.len() as u64*u64::from(h.div_ceil(GAP));
                 assert!(bound<=TRAIN_ACTION_BUDGET);
+            }
+        }
+    }
+
+    #[test]
+    fn interactive_profiles_cover_every_depth_and_preset_without_relaxing_budget(){
+        for n in 0..=30 {
+            for interval in 3..=60 {
+                for h in [1,899,900,1800,3600,10800,21600,43200] {
+                    let s=scenario(interval,h);
+                    let p=profile_for(n,s).expect("all supported inputs fit");
+                    let (old,exact)=width_for(n,s);
+                    assert!(p.action_bound<=INTERACTIVE_ACTION_LIMIT);
+                    assert!(p.beam_width<=old);
+                    assert!((3..=4).contains(&p.training_samples));
+                    assert_eq!(p.exact,exact);
+                    let old_bound=(candidate_bound(n,old,exact)*4+32)*per_run_bound(n,s);
+                    if old_bound<=INTERACTIVE_ACTION_LIMIT{
+                        assert!(!p.reduced);
+                        assert_eq!((p.beam_width,p.training_samples),(old,4));
+                    }
+                    if exact{assert!(!p.reduced);}
+                }
+            }
+        }
+        let p=profile_for(30,scenario(3,43200)).unwrap();
+        assert_eq!((p.beam_width,p.training_samples,p.action_bound),(1,3,7_068_750));
+        let p=profile_for(30,scenario(5,43200)).unwrap();
+        assert_eq!((p.beam_width,p.training_samples,p.action_bound),(1,4,6_391_080));
+        let p=profile_for(30,scenario(60,43200)).unwrap();
+        assert_eq!((p.beam_width,p.training_samples,p.reduced),(2,4,false));
+    }
+
+    #[test]
+    fn interactive_long_search_replays_full_horizon_and_keeps_holdout(){
+        let a=start([0;4],0,0);
+        let s=scenario(3,43200);
+        let p=interactive_profile(a,s).unwrap();
+        let r=search_interactive(a,s,Objective::FastestMax).unwrap();
+        assert!(r.reduced_search);
+        assert_eq!(r.beam_width,p.beam_width);
+        assert_eq!(r.training.samples,3);
+        assert_eq!(r.training,measure(a,&r.plan,s,&TRAIN[..3]));
+        assert_eq!(r.training_baseline,measure(a,&[],s,&TRAIN[..3]));
+        assert!(!final_score(&r.training,&r.training_baseline,r.objective).is_lt());
+        assert_eq!(r.held_out.samples,16);
+        assert_eq!(r.held_out,measure(a,&r.plan,s,&HOLDOUT));
+        assert_eq!(r.held_out_baseline,measure(a,&[],s,&HOLDOUT));
+        assert_eq!(r.held_out.completed,16);
+        assert!(r.training_actions+r.held_out.actions+r.held_out_baseline.actions<=p.action_bound);
+        assert_eq!(r,search_interactive(a,s,r.objective).unwrap());
+    }
+
+    #[test]
+    fn unchanged_profiles_retain_original_search_results(){
+        for (a,s) in [
+            (start([0;4],0,0),scenario(60,43200)),
+            (start([9,4,9,4],10,0),scenario(3,43200)),
+            (start([0;4],0,0),scenario(5,900)),
+        ] {
+            assert!(!interactive_profile(a,s).unwrap().reduced);
+            for o in OBJECTIVES{
+                let r=search_interactive(a,s,o).unwrap();
+                assert_eq!(r,search(a,s,o));
+                let actual=r.training_actions+r.held_out_baseline.actions+
+                    if r.plan.is_empty(){0}else{r.held_out.actions};
+                assert!(actual<=action_bound(a,s));
             }
         }
     }

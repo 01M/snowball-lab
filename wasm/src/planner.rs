@@ -88,7 +88,10 @@ pub enum RequestError { MissingMaxStrategy, InvalidPlan(PlanError), InteractiveB
 pub enum RunStatus { Reused, Computed{actions:u64} }
 
 /// Provisional synchronous UI ceiling; not a host latency guarantee.
-pub const INTERACTIVE_ACTION_LIMIT:u64=8_000_000;
+pub const INTERACTIVE_ACTION_LIMIT:u64=optimizer::INTERACTIVE_ACTION_LIMIT;
+pub fn strategy_profile(c:Context)->Option<optimizer::SearchProfile>{
+    optimizer::interactive_profile(c.start(),c.settings().scenario())
+}
 pub fn strategy_bound(c:Context)->u64 {
     optimizer::action_bound(c.start(),c.settings().scenario())
 }
@@ -224,6 +227,7 @@ impl Workspace {
         if let Task::Payback(i)=task {
             progression::validate_plan(c.start(),&[i]).map_err(RequestError::InvalidPlan)?;
         }
+        if matches!(task,Task::Strategy(_))&&!strategy_allowed(c){return Err(RequestError::InteractiveBudget);}
         if !current { self.last=Some(Results::new(c)); }
         let r=self.last.as_mut().expect("current snapshot");
         // Source metadata can improve (e.g. matching shop) without changing
@@ -234,7 +238,7 @@ impl Workspace {
         let actions=match task {
             Task::Strategy(o)=>{
                 if r.strategies[slot(o)].is_some() { return Ok(RunStatus::Reused); }
-                let result=optimizer::search(start,s,o);
+                let result=optimizer::search_interactive(start,s,o).ok_or(RequestError::InteractiveBudget)?;
                 let actions=result.training_actions+result.held_out_baseline.actions+
                     if result.plan.is_empty(){0}else{result.held_out.actions};
                 r.strategies[slot(o)]=Some(result);
@@ -282,25 +286,30 @@ mod tests {
     }
 
     #[test]
-    fn interactive_bound_and_denied_request_preserve_snapshot() {
+    fn interactive_bound_allows_long_and_preserves_snapshot_identity(){
         let t=tracker([0;4],0,0);
         let short=context(&t,42,1,short());
         let mut settings=Settings::DEFAULT;settings.adjust_horizon(99);
         let long=context(&t,42,1,settings);
         assert!(strategy_allowed(short));
         assert!(strategy_allowed(context(&t,42,1,Settings::DEFAULT)));
-        assert!(!strategy_allowed(long));
+        assert!(strategy_allowed(long));
+        assert!(strategy_profile(long).unwrap().reduced);
         let mut w=Workspace::new();
-        assert_eq!(w.calculate_strategy_interactive(long,Objective::Hits),
-            Err(RequestError::InteractiveBudget));
-        assert!(!w.has_snapshot());
         let RunStatus::Computed{actions}=w.calculate_strategy_interactive(short,Objective::Hits)
             .unwrap() else {panic!("expected calculation");};
         assert!(actions<=strategy_bound(short));
         assert_eq!(w.calculate_strategy_interactive(short,Objective::Hits),Ok(RunStatus::Reused));
-        assert_eq!(w.calculate_strategy_interactive(long,Objective::Coins),
-            Err(RequestError::InteractiveBudget));
         assert!(matches!(w.view(Some(&long)),View::Outdated(_)));
+        assert_eq!(w.calculate_interactive(long,Task::MaxForecast),Err(RequestError::MissingMaxStrategy));
+        let RunStatus::Computed{actions}=w.calculate_strategy_interactive(long,Objective::FastestMax)
+            .unwrap()else{panic!("expected long calculation");};
+        assert!(actions<=strategy_bound(long));
+        assert!(max_ready(&w,&long));
+        assert!(matches!(w.view(Some(&short)),View::Outdated(_)));
+        assert!(matches!(w.calculate_interactive(long,Task::MaxForecast),Ok(RunStatus::Computed{..})));
+        assert_eq!(w.calculate_interactive(long,Task::MaxForecast),Ok(RunStatus::Reused));
+        assert_eq!(w.calculate_strategy_interactive(long,Objective::FastestMax),Ok(RunStatus::Reused));
         let max=tracker(CAPS,35,0);
         assert!(strategy_allowed(context(&max,42,1,settings)));
         let near=tracker([9,4,9,4],10,0);

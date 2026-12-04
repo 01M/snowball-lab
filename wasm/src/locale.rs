@@ -8,6 +8,7 @@ impl Language{
 pub fn text(language:Language,value:&str)->&str{
     if language==Language::English{return value;}
     match value{
+        "Reduced search may find a weaker plan; full horizon and validation unchanged."=>"Сокращённый поиск может найти менее выгодный план; горизонт и контрольные прогоны не меняются.",
         "Shop balance differs from stats. Refresh stats and shop."=>"Баланс магазина отличается от статистики. Обновите статистику и магазин.",
         "Shop could not be verified. Refresh stats and shop."=>"Не удалось проверить магазин. Обновите статистику и магазин.",
         "Saved catalog unavailable; reference estimate may miss changes."=>"Сохранённый каталог недоступен; справочный расчёт может не учитывать изменения.",
@@ -863,6 +864,7 @@ mod tests{
             "Window ends at last receipt.",
             "Your rank unavailable until an own leaderboard response in this category is observed.",
             "Your upgrades",
+            "Reduced search may find a weaker plan; full horizon and validation unchanged.",
             "Shop balance differs from stats. Refresh stats and shop.",
             "Shop could not be verified. Refresh stats and shop.",
             "Saved catalog unavailable; reference estimate may miss changes.",

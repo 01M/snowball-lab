@@ -23,6 +23,7 @@ impl Scenario {
         Some(Self { interval, horizon })
     }
     pub fn horizon(self) -> u32 { self.horizon }
+    pub fn interval(self) -> u32 { self.interval }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

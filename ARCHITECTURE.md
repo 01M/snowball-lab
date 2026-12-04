@@ -164,3 +164,7 @@ Secondary navigation is created as a sibling before the scroll host using Node.i
 ### dev.11 evidence hardening
 
 Account-local reference ShopEvidence and Endgame Coverage are in-memory only, reset on account transition. A conflicting/unverified own shop cannot disappear as optional absent evidence when legacy SHOP is discarded; only later compatible shop clears the gate. Planner records saved-history availability outside numeric cache identity. Known failed accepted journal retention blocks personal comparison for that segment; no claims of complete coverage or disk durability. Independent hypothetical Endgame unchanged. See wasm/ECONOMY_AUDIT.md; CI pending.
+
+### dev.12 planner resource policy
+
+Interactive strategy uses a deterministic profile selected before calculation using conservative action and candidate bounds; original search retained if it fits, otherwise reduced width, then three instead of four training seeds only if needed. All profiles use the full requested horizon, same scoring and 16 holdout seeds. No changes to scheduler, forecast or persistence. Profile selection is a pure function of already-keyed levels and scenario; cached results store actual width and sample count. See wasm/OPTIMIZER.md; CI pending.

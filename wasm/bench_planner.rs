@@ -36,6 +36,7 @@ fn measure(c:Context,task:Task) {
         *ms=t.elapsed().as_secs_f64()*1000.0;
         let RunStatus::Computed{actions}=status else {panic!("cold request was not computed");};
         assert!(expected.is_none_or(|e|e==actions));expected=Some(actions);
+        assert!(actions<=planner::task_bound(c,task));
         assert_eq!(w.calculate(c,task),Ok(RunStatus::Reused));
         let t=Instant::now();
         for _ in 0..1000 {
@@ -44,6 +45,10 @@ fn measure(c:Context,task:Task) {
         println!("planner cached 1000 requests: {:.4} ms",t.elapsed().as_secs_f64()*1000.0);
     }
     times.sort_by(f64::total_cmp);
+    if let Task::Strategy(_)=task{
+        let p=planner::strategy_profile(c).expect("valid interactive profile");
+        println!("planner profile width={} training={} reduced={} bound={}",p.beam_width,p.training_samples,p.reduced,p.action_bound);
+    }
     println!("planner {:?} levels={:?} interval={} horizon={} actions={} median_ms={:.4} max_ms={:.4}",
         task,c.start().levels(),c.settings().interval(),c.settings().horizon(),
         expected.unwrap(),times[1],times[2]);
@@ -54,6 +59,8 @@ fn main() {
         ([0,0,0,0],0,0,5,-2),
         ([0,0,0,0],0,0,5,0),
         ([0,0,0,0],0,0,3,3),
+        ([0,0,0,0],0,0,5,3),
+        ([0,0,0,0],0,0,60,3),
         ([5,5,9,3],18,6301,5,0),
         ([9,4,9,4],10,0,3,3),
         (catalog::CAPS,35,1784,3,3),
