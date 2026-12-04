@@ -7,9 +7,11 @@ This is the single active candidate checklist. Historical evidence remains in [R
 | Item | Evidence |
 | --- | --- |
 | Stable | v2.1.2, published 2026-12-03; distribution ref cb7e78e38d65389a71a96d1540a5d9d276330 |
-| Latest verified development build | dev.16, commit f28b679d381262141d2140e99c532b9d9872d088, [CI #96](https://github.com/01M/snowball-lab/actions/runs/47429026326), job 145377116089 |
-| dev.16 tests | 250/250, 1.71s; WASM 398,894 bytes, zero guest warnings; native two unused-item warnings |
-| Next candidate | dev.17 cleanup, 252 expected tests; CI pending. Record exact commit/run/component SHA-256 after CI. |
+| Latest verified development build / host candidate | dev.17, source commit aea586e1c344e9697aa76df46f72a8b4cdbeac3a, [CI #97](https://github.com/01M/snowball-lab/actions/runs/47437577414), job 145406568079 |
+| Native and WASM | 252/252, 1.42s; zero native/guest compiler warnings; both benchmark suites passed; 43/43 comparable Planner work counts unchanged from dev.16 |
+| Exact WASM candidate | 398,894 bytes; SHA-256 `df87a5de79fadeebd87e0b1b6dc400fa1e8b408e49c46b7695a9be1b38839f6a` from build log |
+| CI artifact | [snowball-wasm](https://github.com/01M/snowball-lab/actions/runs/47437577414/artifacts/15894424610); ZIP digest 236ace38c7857f5d8910462c76717013aa9ed8576ef6614eb368c46578c569c5; expires 2026-12-18T22:25:22Z. Local binary verification still required. |
+| Evidence-only follow-up | Documentation may be ahead of the candidate commit. Install the exact CI #97 artifact, not a rebuild of main. |
 | Current host evidence for 2.2.0 | None; do not assume earlier v2.1.2 acceptance covers Economy Update. |
 | Runtime scope | Passive observer, gateway grant only; no new dependencies, storage format changes, gameplay requests or automated purchases. |
 
@@ -25,12 +27,12 @@ This is the single active candidate checklist. Historical evidence remains in [R
 | E06 | dev.11 #91, retention gap and coverage caveat | Personal Endgame with eligible MAX sample and honest unavailable states. |
 | E07 | dev.15 #95, grouped compact UI | Both languages in actual Phoenix, normal/narrow/short windows, all sections. |
 | E08 | dev.16 #96, instrumentation | Actual timing report and external responsiveness checks; evaluate budget before release. |
-| E09 | dev.17 source, CI pending | Warning-free native suite, both harnesses, consistent docs, final source review. |
+| E09 | dev.17 CI #97, 252/252, no compiler warnings, both harnesses, source review | Source/CI accepted; final host/release review remains. |
 | E10 | Protocol below | Exact candidate, real host regression and release artifact acceptance. |
 
 ## A. Build and artifact identity (required before installation)
 
-- [ ] Record clean main commit, CI run/job, Rust/SDK pin, expected version and exact artifact file hash. Confirm native 252 expected tests, both optimized benchmark assertion suites, optimized WASM and checksum verification. Inspect warnings and compare action counts for unchanged cases.
+- [x] Record exact candidate source commit, CI run/job, version and build-log component hash (above); pinned Rust nightly-2026-11-20, SDK 3c0869fec4353e1dd46355c78f9b515c9eb0ffda, Binaryen 133. CI: 252/252, both benchmark assertions, WASM and checksum step passed, no compiler warnings; all 43 comparable work counts unchanged. This is CI evidence, not a locally verified download.
 - [ ] Download the **snowball-wasm** artifact from that exact successful CI run. Extract to a new directory. Compare SHA256SUMS.txt to Get-FileHash -Algorithm SHA256 on snowball-lab.wasm (not the uploaded ZIP digest). Record byte count. If mismatch, stop.
 - [ ] Record Phoenix/Sunbird version, machine (PC/VM, CPU/RAM), window size and build hash. Close Phoenix normally; back up active plugin storage and keep the stable installer binary. Do not delete, reset or overwrite history as a test. Keep plugin identity snowball-lab. Install candidate locally, not from stable URL. Check header/version and Diagnostics; capture redacted counts and storage status before and after.
 - [ ] Confirm latest stable release and distribution are unchanged. No tag, draft, publish or stable URL update during candidate testing.
