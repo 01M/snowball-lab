@@ -1,12 +1,12 @@
-# 2.2.0 Road to MAX and Beyond — active release validation
+# 2.2.0 Road to MAX and Beyond — release validation record
 
-This is the single active candidate checklist. Historical evidence remains in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md) and [CHANGELOG.md](../CHANGELOG.md). Do not treat implementation, native CI, guest timings and actual Phoenix acceptance as interchangeable. No tag or publication has been authorized.
+This is the closed 2.2.0 release record; historical candidate entries retain their contemporaneous status. Historical evidence remains in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md) and [CHANGELOG.md](../CHANGELOG.md). Do not treat implementation, native CI, guest timings and actual Phoenix acceptance as interchangeable. Published by the maintainer on 2026-12-06; see final publication entry below.
 
 ## Candidate status
 
 | Item | Evidence |
 | --- | --- |
-| Stable | v2.1.2, published 2026-12-03; distribution ref cb7e78e38d65389a71a96d1540a5d9d91d276330 |
+| Stable | v2.2.0, published 2026-12-06 07:25:31 UTC; distribution ref 86ad8573adf2e2ee97a4f5f072d36e21b52f382d |
 | Previous development build (rejected for host UI) | dev.17, source commit aea586e1c344e9697aa76df46f72a8b4cdbeac3a, [CI #97](https://github.com/01M/snowball-lab/actions/runs/47437577414), job 145406568079 |
 | Native and WASM | 252/252, 1.42s; zero native/guest compiler warnings; both benchmark suites passed; 43/43 comparable Planner work counts unchanged from dev.16 |
 | Exact dev.17 WASM (historical) | 398,894 bytes; SHA-256 `df87a5de79fadeebd87e0b1b6dc400fa1e8b408e49c46b7695a9be1b38839f6a` from build log |
@@ -19,7 +19,7 @@ This is the single active candidate checklist. Historical evidence remains in [R
 | Exact dev.19 WASM | 398,760 bytes; SHA-256 `07f4346da3559e5f0802c9d342f2ee28b2e6f07ba4100d3be9492632f3bd4b95` from build log. |
 | Historical dev.19 CI artifact | [snowball-wasm](https://github.com/01M/snowball-lab/actions/runs/47618934512/artifacts/15974413896); ZIP digest dc031ca0f5ebab6a699adef66e3db5a2800c176f1df050fe6ba2a1af00f3491e; expires 2026-12-20T06:42:14Z. Short host smoke H17 passed for four sampled English views; local checksum and backup not independently confirmed. |
 | Current release source | 2.2.0; author and package metadata only since dev.19, plus docs and release tooling. [CI #100](https://github.com/01M/snowball-lab/actions/runs/47620395122) passed at c489c59522ce63c99566a00d2b7440310d6f243f; job 145989937833, 252/252 tests (1.82s), both benchmark suites, metadata/source-copy checks, component verification. Artwork-only follow-up a9fd41c changes README.md and assets/social-preview.svg, verified by comparison. |
-| Versioned push WASM | 398,703 bytes; SHA-256 `c8a8fd4aa59a67f38758910e7ecd8185392a34602cbf3bfd5a5640f0e9ed0ffa` from build log. [CI artifact](https://github.com/01M/snowball-lab/actions/runs/47620395122/artifacts/15974464381), ZIP digest 04253b781f89cc7210dca0bbe622cae74afc798bed1fa42146e2043ac49e2130, expires 2026-12-20T06:59:29Z. Tag build and exact draft artifact still pending. |
+| Versioned push WASM | 398,703 bytes; SHA-256 `c8a8fd4aa59a67f38758910e7ecd8185392a34602cbf3bfd5a5640f0e9ed0ffa` from build log. [CI artifact](https://github.com/01M/snowball-lab/actions/runs/47620395122/artifacts/15974464381), ZIP digest 04253b781f89cc7210dca0bbe622cae74afc798bed1fa42146e2043ac49e2130, expires 2026-12-20T06:59:29Z. Tag build subsequently completed with a distinct hash; see final publication entry. |
 | Runtime scope | Passive observer, gateway grant only; no new dependencies, storage format changes, gameplay requests or automated purchases. |
 
 ## Audit resolution and acceptance gates
@@ -213,3 +213,7 @@ Release tooling checks [#1](https://github.com/01M/snowball-lab/actions/runs/476
 ## Host evidence H18 — exact release smoke, 2026-12-06
 
 Following successful draft preflight, the user confirms the requested final Phoenix smoke passed: the tagged draft WASM install/update, displayed version/author, retained history, fresh self stats, and Economy/Endgame opening. This is a user attestation of the requested check, not independently captured local hash, backup or screenshots. No new blocking issue reported. H17 residual gaps remain disclosed: non-MAX interactive host paths, full language/window matrix, external frame/memory measurements and exhaustive storage comparison were not verified. Release API confirms v2.2.0 is still a draft, with the three assets present; distribution ref cb7e78e38d65389a71a96d1540a5d9d91d276330. Technical release preparation complete subject to the stated evidence limits. Explicit approval of remaining deferrals and publication, then post-publication distribution verification, remain outstanding. No code, tag or release asset changes.
+
+## Publication and stable distribution — 2026-12-06
+
+Maintainer reports publication. GitHub API confirms [v2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) is Latest, non-draft, non-prerelease, published at 07:25:31 UTC, with all three assets unchanged from verified preflight. [Stable distribution #4](https://github.com/01M/snowball-lab/actions/runs/47622804741), job 145997452529, passed. Log confirms snowball-lab.wasm: OK and distribution commit 86ad8573adf2e2ee97a4f5f072d36e21b52f382d; independent Git tree check confirms the distribution WASM is 398703 bytes, blob f787829856aab8a4b6a4f4cb6ca2fa0687458087. Published WASM SHA-256 remains 049136e8874c2f2026c86bf3f46eca7abaec9d733c387d72d13408bfa7c5bb14. The workflow verified and synchronized the exact artifact; independent raw CDN byte retrieval was not available via the connector. H18 is user-confirmed, not an exhaustive manual matrix; non-MAX host interaction, full language/window matrix, external frame/memory measurements and exhaustive storage comparison remain limitations. Screenshot gallery optional and not uploaded. No further source, tag or distribution modifications in this documentation closeout.

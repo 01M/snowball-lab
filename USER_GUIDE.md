@@ -4,7 +4,7 @@
 
 [Install the stable version](README.md#-get-started) · [Release notes](wasm/RELEASE_NOTES.md) · [Report a problem](https://github.com/01M/snowball-lab/issues/new/choose)
 
-This guide describes 2.2.0. If the stable installer still provides an older version, the new Economy features are not available yet. Snowball Lab observes the game; it does not play or buy upgrades for you.
+This guide describes the published 2.2.0 release. Update through Sunbird using the stable URL to access the new Economy features. Snowball Lab observes the game; it does not play or buy upgrades for you.
 
 ## First use
 

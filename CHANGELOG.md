@@ -1,8 +1,8 @@
 # Changelog
 
-## 2.2.0 — Road to MAX and Beyond (release preparation)
+## 2.2.0 — Road to MAX and Beyond (2026-12-06)
 
-**Release summary:** complete 30-level upgrade catalog, remaining-cost estimates, bounded multi-level strategy search, MAX forecast and paired payback, Endgame projections and eligible observed comparisons, two explicit collection policies, bilingual Economy UI and opt-in guest performance diagnostics. Passive observation, plugin identity, permissions and storage formats unchanged. Dev.19 passed 252 native tests and sampled host smoke; final versioned build and publication pending.
+**Release summary:** complete 30-level upgrade catalog, remaining-cost estimates, bounded multi-level strategy search, MAX forecast and paired payback, Endgame projections and eligible observed comparisons, two explicit collection policies, bilingual Economy UI and opt-in guest performance diagnostics. Passive observation, plugin identity, permissions and storage formats unchanged. Tagged release CI passed 252 native tests and both benchmarks; user confirmed final host smoke. The published release includes the verified companion notices; stable distribution #4 passed. See [release evidence](wasm/RELEASE_VALIDATION.md).
 
 - Release preparation: author 01M, Cargo metadata, public documentation refresh and stable distribution checks for exact release-specific notice bundle.
 
