@@ -6,8 +6,8 @@ The recommended installation is the ready-made [stable WASM release](https://git
 
 | Track | Status |
 | --- | --- |
-| Stable installation / distribution | v2.1.2; unchanged. |
-| Release source (main) | 2.2.0 — Road to MAX and Beyond; author 01M. Final CI and exact release artifact acceptance pending. |
+| Stable installation / distribution | [Latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution). |
+| Release source | 2.2.0 — Road to MAX and Beyond; author 01M. Tag CI and draft creation passed. See the validation ledger for current publication and acceptance status. |
 | Latest verified development build | dev.19, CI #99, 252/252 native tests, WASM 398,760 bytes, both benchmarks and component verification passed. |
 | Phoenix acceptance | H05–H17 sampled corrected layouts, MAX analysis, guest performance and final dev.19 smoke. Residual gaps and exact stable binary verification remain open. |
 
@@ -131,3 +131,14 @@ if ($LASTEXITCODE -ne 0) { throw "Notice collection failed" }
 ```
 
 For a new draft, review the ZIP and its dependency index; then upload as `THIRD_PARTY_LICENSES.zip` to that draft. The collector requires the actual draft artifact to match its recorded checksum, rejects an existing output, and does not publish. If the pinned toolchain's COPYRIGHT-library.html is missing or any source/notice fails verification, stop rather than distributing an incomplete bundle. This companion package does not relicense dependencies or certify the legal status of the combined binary. The exact release tag and build remain unchanged.
+
+## Pre-publication verification
+
+After collecting and uploading the version-specific THIRD_PARTY_LICENSES.zip to the matching draft, run from the repository root:
+
+```powershell
+python .\wasm\tools\test_verify_release.py -v
+python .\wasm\tools\verify_release.py --manifest .\wasm\licenses\v2.2.0.json
+```
+
+The read-only verifier downloads the three release assets into a temporary directory, checks draft/tag/manifest identity, uploaded asset digests, WASM header/size/hash, checksum file, ZIP integrity, required notices, exact embedded manifest and indexed dependency source checksums. It also checks the draft has not changed during verification. This is not a legal compliance determination, host test or publication approval. The separate Release tooling checks workflow runs synthetic verifier tests without rebuilding the WASM. The enhanced release notes on main may be copied to the existing draft without moving the tag.

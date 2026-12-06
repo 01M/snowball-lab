@@ -53,7 +53,7 @@ Whether you're casually collecting snowballs or chasing the leaderboard, Snowbal
 
 **Plan smarter. Upgrade faster. Go beyond MAX.**
 
-The next release introduces a complete economy toolkit. These features are in the 2.2.0 source and are not available through the stable installer until the release is published and distributed.
+Version 2.2.0 introduces a complete economy toolkit. Check the [latest published release](https://github.com/01M/snowball-lab/releases/latest) for availability; the stable installation URL is updated after release verification and distribution.
 
 | Feature | Explore |
 | :--- | :--- |
@@ -64,7 +64,7 @@ The next release introduces a complete economy toolkit. These features are in th
 | **Collection policies** | Any space or full shovel yield, with explicit interval and horizon controls. |
 | **Performance** | Opt-in local guest timings and isolated synthetic probes. |
 
-See the [2.2.0 release notes](wasm/RELEASE_NOTES.md) and [validation status](wasm/RELEASE_VALIDATION.md). All calculations are hypothetical and local; no automatic game actions.
+Start with the [user guide](USER_GUIDE.md), [2.2.0 release notes](wasm/RELEASE_NOTES.md) and [validation status](wasm/RELEASE_VALIDATION.md). All calculations are hypothetical and local; no automatic game actions.
 
 ## 📥 Get started
 
@@ -125,13 +125,13 @@ Want to explore the source, build the plugin yourself or understand how its numb
 - [Roadmap and deferred work](wasm/ROADMAP.md)
 - [Historical experiments](experiments/README.md)
 
-> **Release preparation:** main contains the 2.2.0 release source. The stable installation links above continue to serve v2.1.2 until publication and distribution. See [current validation status](wasm/RELEASE_VALIDATION.md) for exact evidence and remaining gates.
+> **Version status:** main contains the 2.2.0 source and subsequent documentation. The [latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution) identify the published and URL-installable builds. See [release validation](wasm/RELEASE_VALIDATION.md) for exact evidence.
 
 The historical, unmaintained [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available as a separate legacy implementation.
 
 ## License
 
-Original Snowball Lab source is available under the [MIT License](LICENSE). The Sunbird SDK is licensed under EUPL-1.2; third-party components retain their applicable licenses. See [Third-party notices](THIRD_PARTY_NOTICES.md) for scope and upstream source information. For v2.1.2, the [release-specific notices and dependency sources](https://github.com/01M/snowball-lab/releases/download/v2.1.2/THIRD_PARTY_LICENSES.zip) accompany the published binary.
+Original Snowball Lab source is available under the [MIT License](LICENSE). The Sunbird SDK is licensed under EUPL-1.2; third-party components retain their applicable licenses. See [Third-party notices](THIRD_PARTY_NOTICES.md) for scope and upstream source information. Release-specific notices and dependency sources accompany supported stable binaries on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
 
 Snowball Lab is an independent community project, not an official Discord or Snowsgiving application.
 
