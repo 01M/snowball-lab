@@ -343,19 +343,105 @@ fn send_paired_input(events:&[INPUT])->u32{
 
 // One-shot guarded control request. Return is reachable only from explicit send mode.
 // The channel label is a guard, not proof of channel identity or authorization.
-fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
-    expected_name: &str, probe: Probe, expected_draft: &str) -> Result<bool> {
-    unsafe {
+// Read-only composer checks shared by the existing controls and final guard.
+fn read_control_composer(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+    expected_name:&str,expected_draft:&str)
+    ->Result<Option<(IUIAutomationElement,IUIAutomationValuePattern,IUIAutomationTextPattern)>>{
+    unsafe{
         let Some(item) = control_read("control.composer_guard",guarded_composer(automation, hwnd, expected_name))? else {
-            println!("skipped: composer/window guard"); return Ok(false);
+            println!("skipped: composer/window guard"); return Ok(None);
         };
         let value = control_read("control.ValuePattern",item.GetCurrentPattern(UIA_ValuePatternId).and_then(|p|p.cast::<IUIAutomationValuePattern>()))?;
         let document = control_read("control.TextPattern",item.GetCurrentPattern(UIA_TextPatternId).and_then(|p|p.cast::<IUIAutomationTextPattern>()))?;
         if control_read("control.CurrentIsReadOnly",value.CurrentIsReadOnly())?.as_bool()
             || control_read("control.CurrentValue",value.CurrentValue())?.to_string() != expected_draft
             || control_read("control.DocumentRange.GetText",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string() != expected_draft {
-            println!("skipped: draft changed or inconsistent"); return Ok(false);
+            println!("skipped: draft changed or inconsistent"); return Ok(None);
         }
+        Ok(Some((item,value,document)))
+    }
+}
+// All COM references are acquired and discarded within one read attempt.
+// No keyboard or provider mutation is reachable from this function.
+fn read_submit_guard(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+    expected_name:&str,command:Command,expected_draft:&str)->Result<bool>{
+    unsafe{
+        let Some((item,value,document))=read_control_composer(automation,hwnd,expected_name,expected_draft)? else{return Ok(false);};
+        let shape_ok = match command {
+            Command::Collect | Command::Stats | Command::Shop => command.draft_observed(expected_draft),
+            Command::Throw => expected_draft.strip_prefix("/throw target:@")
+                .is_some_and(|t| !t.trim().is_empty() && !t.contains(['\r', '\n'])),
+        };
+        if !shape_ok || !control_read("submit.CurrentHasKeyboardFocus",item.CurrentHasKeyboardFocus())?.as_bool() { return Ok(false); }
+        // Independent re-read immediately before the final key event.
+        let root = control_read("submit.ElementFromHandle",automation.ElementFromHandle(hwnd))?;
+        let Some(fresh) = control_read("submit.independent_snapshot",snapshot(automation, &root, true))?.into_option() else { return Ok(false); };
+        if fresh.composer_name != expected_name || fresh.value != expected_draft
+            || fresh.document.as_ref() != Some(&fresh.value) || fresh.read_only
+            || !fresh.focused || !fresh.suggestions.is_empty() || !fresh.argument_lists.is_empty() {
+            return Ok(false);
+        }
+        for modifier in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB, VK_RETURN] {
+            if GetAsyncKeyState(i32::from(modifier.0)) < 0 { return Ok(false); }
+        }
+        if control_read("submit.final.CurrentValue",value.CurrentValue())?.to_string() != expected_draft
+            || control_read("submit.final.DocumentRange.GetText",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string() != expected_draft
+            || !control_read("submit.CurrentHasKeyboardFocus",item.CurrentHasKeyboardFocus())?.as_bool()
+            || GetForegroundWindow() != hwnd { return Ok(false); }
+        Ok(true)
+    }
+}
+fn send_submit_once()->bool{
+    let events = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
+        r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
+            wVk: VK_RETURN, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0
+        }}
+    });
+    let inserted = send_paired_input(&events);
+    println!("Enter accepted {inserted}/2 input events; server delivery unknown");
+    inserted == 2
+
+}
+// Only the read closure may be repeated, and only for the known stale HRESULT.
+// A guard refusal, unknown provider failure or input failure is never retried.
+fn retry_submit_read(mut read:impl FnMut()->Result<bool>,pause:impl FnOnce()->bool)->Result<bool>{
+    match read(){
+        Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>{
+            if pause(){read()}else{Err(e)}
+        },
+        other=>other,
+    }
+}
+fn checked_submit(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+    expected_name:&str,command:Command,expected_draft:&str,identity:(u32,u32),deadline:Option<Instant>,
+    recheck:impl FnOnce()->std::result::Result<(),Box<dyn std::error::Error>>)
+    ->std::result::Result<bool,Box<dyn std::error::Error>>{
+    let valid=||window_identity(hwnd)==Some(identity)&&WindowState::read(hwnd)==WindowState::Foreground
+        &&!crate::cycle::expired(deadline,Instant::now());
+    if !valid(){return Ok(false);}
+    let ready=retry_submit_read(||{
+        if !valid(){return Ok(false);}
+        read_submit_guard(automation,hwnd,expected_name,command,expected_draft)
+    },||{
+        let remaining=deadline.map(|d|d.saturating_duration_since(Instant::now()));
+        let Some(delay)=crate::cycle::stale_read_delay(crate::cycle::ELEMENT_NOT_AVAILABLE,remaining)else{return false;};
+        if !valid(){return false;}
+        println!("UIA submit guard read interrupted: HRESULT=0x80040201; reacquiring once after {} ms; no input.",delay.as_millis());
+        thread::sleep(delay);
+        valid()
+    })?;
+    if !ready||!valid(){return Ok(false);}
+    recheck()?;
+    if !valid(){return Ok(false);}
+    Ok(send_submit_once())
+}
+fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
+    expected_name: &str, probe: Probe, expected_draft: &str) -> Result<bool> {
+    unsafe {
+        if let Probe::Submit(command)=probe{
+            return Ok(read_submit_guard(automation,hwnd,expected_name,command,expected_draft)?&&send_submit_once());
+        }
+        let Some((item,value,_document))=read_control_composer(automation,hwnd,expected_name,expected_draft)? else{return Ok(false);};
         match probe {
             Probe::Focus => {
                 if !expected_draft.is_empty() || item.CurrentHasKeyboardFocus()?.as_bool()
@@ -394,37 +480,7 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                 println!("SendInput accepted {inserted}/{} events", events.len());
                 Ok(inserted as usize == events.len())
             }
-            Probe::Submit(command) => {
-                let shape_ok = match command {
-                    Command::Collect | Command::Stats | Command::Shop => command.draft_observed(expected_draft),
-                    Command::Throw => expected_draft.strip_prefix("/throw target:@")
-                        .is_some_and(|t| !t.trim().is_empty() && !t.contains(['\r', '\n'])),
-                };
-                if !shape_ok || !control_read("submit.CurrentHasKeyboardFocus",item.CurrentHasKeyboardFocus())?.as_bool() { return Ok(false); }
-                // Independent re-read immediately before the final key event.
-                let root = control_read("submit.ElementFromHandle",automation.ElementFromHandle(hwnd))?;
-                let Some(fresh) = control_read("submit.independent_snapshot",snapshot(automation, &root, true))?.into_option() else { return Ok(false); };
-                if fresh.composer_name != expected_name || fresh.value != expected_draft
-                    || fresh.document.as_ref() != Some(&fresh.value) || fresh.read_only
-                    || !fresh.focused || !fresh.suggestions.is_empty() || !fresh.argument_lists.is_empty() {
-                    return Ok(false);
-                }
-                for modifier in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB, VK_RETURN] {
-                    if GetAsyncKeyState(i32::from(modifier.0)) < 0 { return Ok(false); }
-                }
-                if control_read("submit.final.CurrentValue",value.CurrentValue())?.to_string() != expected_draft
-                    || control_read("submit.final.DocumentRange.GetText",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string() != expected_draft
-                    || !control_read("submit.CurrentHasKeyboardFocus",item.CurrentHasKeyboardFocus())?.as_bool()
-                    || GetForegroundWindow() != hwnd { return Ok(false); }
-                let events = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
-                    r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
-                        wVk: VK_RETURN, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0
-                    }}
-                });
-                let inserted = send_paired_input(&events);
-                println!("Enter accepted {inserted}/2 input events; server delivery unknown");
-                Ok(inserted == 2)
-            }
+            Probe::Submit(_) => unreachable!("submit handled before other controls"),
             Probe::Select(command) | Probe::Accept(command) => {
                 if expected_draft != command.text() {
                     println!("skipped: selection draft guard"); return Ok(false);
@@ -854,7 +910,12 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             }
             let submit_start=Instant::now();
             submitted_at=Some(submit_start);
-            if !control_probe(automation,hwnd,label,Probe::Submit(Command::Throw),&s.value)?{
+            if !checked_submit(automation,hwnd,label,Command::Throw,&s.value,identity,
+                crate::cycle::read_retry_deadline(deadline,Some(started+Duration::from_secs(30))),||{
+                    if bridge.poll()?.is_some(){return Err("Tracker changed during submit guard".into());}
+                    if crate::clipboard::sequence()!=clipboard_sequence{return Err("clipboard changed during submit guard; no Enter".into());}
+                    Ok(())
+                })?{
                 return Err("template submission refused or incomplete; no retry".into());
             }
             let accepted=Instant::now();
@@ -921,7 +982,12 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
                 if bridge.poll()?.is_some(){return Err("Tracker changed before setup UI action".into());}
                 let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
                 if action==Action::Submit{submitted_at=Some(Instant::now());}
-                let accepted=control_probe(automation,hwnd,label,probe,&s.value)?;
+                let accepted=if action==Action::Submit{
+                    checked_submit(automation,hwnd,label,command,&s.value,identity,Some(deadline.min(phase_start+Duration::from_secs(8))),||{
+                        if bridge.poll()?.is_some(){return Err("Tracker changed during setup submit guard".into());}
+                        Ok(())
+                    })?
+                }else{control_probe(automation,hwnd,label,probe,&s.value)?};
                 outcome=p.action_result(action,accepted);
             }
             if old!=p.phase{phase_start=Instant::now();println!("phase: setup {} {:?}",command.text(),p.phase);}
@@ -1246,7 +1312,13 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     if bridge.poll()?.is_some(){return Err("plan stopped: Tracker changed before UI action".into());}
                     let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
                     if action==Action::Submit{submit_started=Some(Instant::now());}
-                    let accepted=control_probe(&automation,hwnd,label,probe,&s.value)?;
+                    let accepted=if action==Action::Submit{
+                        checked_submit(&automation,hwnd,label,command,&s.value,identity,
+                            crate::cycle::read_retry_deadline(deadline,Some(phase_start+Duration::from_secs(8))),||{
+                                if bridge.poll()?.is_some(){return Err("Tracker changed during submit guard".into());}
+                                Ok(())
+                            })?
+                    }else{control_probe(&automation,hwnd,label,probe,&s.value)?};
                     if action==Action::Submit&&accepted{
                         let accepted_at=Instant::now();
                         input_accepted_at=Some(accepted_at);
@@ -1818,6 +1890,33 @@ mod optional_read_tests{
         }
         assert!(focus_aware_sample(Ok(None),true,"missing").is_err());
         assert!(focus_aware_sample(Err(Error::from_hresult(HRESULT(0x80040201u32 as i32)).into()),true,"missing").is_err());
+    }
+
+    #[test]
+    fn submit_read_reacquires_only_once_on_stale_element(){
+        use std::cell::Cell;
+        let stale=crate::cycle::ELEMENT_NOT_AVAILABLE;
+        // Only reads are injected. No keyboard events or UI mutations.
+        for (first,second,allow,expected_reads,expected_pauses,expected) in [
+            (Ok(true),Ok(false),true,1,0,Ok(true)),
+            (Ok(false),Ok(true),true,1,0,Ok(false)),
+            (Err(stale),Ok(true),true,2,1,Ok(true)),
+            (Err(stale),Ok(false),true,2,1,Ok(false)),
+            (Err(stale),Err(stale),true,2,1,Err(stale)),
+            (Err(stale),Ok(true),false,1,1,Err(stale)),
+            (Err(0x80010108),Ok(true),true,1,0,Err(0x80010108)),
+            (Err(0),Ok(true),true,1,0,Err(0)),
+        ]{
+            let reads=Cell::new(0);
+            let pauses=Cell::new(0);
+            let actual=retry_submit_read(||{
+                let n=reads.get();reads.set(n+1);
+                (if n==0{first}else{second}).map_err(|code|if code==0{Error::empty()}else{Error::from_hresult(HRESULT(code as i32))})
+            },||{pauses.set(pauses.get()+1);allow}).map_err(|e|e.code().0 as u32);
+            assert_eq!(actual,expected);
+            assert_eq!(reads.get(),expected_reads);
+            assert_eq!(pauses.get(),expected_pauses);
+        }
     }
 
     #[test]
