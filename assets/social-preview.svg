@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
+<title id="title">Snowball Lab 2.2.0 — Road to MAX and Beyond</title>
+<desc id="desc">Release artwork for Snowball Lab, developed by 01M.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#101826"/><stop offset="1" stop-color="#202c42"/></linearGradient>
+  <linearGradient id="line" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#4d729d"/><stop offset="1" stop-color="#9ed8fa"/></linearGradient>
+  <clipPath id="ball"><circle cx="60" cy="60" r="44"/></clipPath>
+</defs>
+<rect width="1280" height="640" fill="url(#bg)"/>
+<g stroke="#34465e" stroke-width="1" opacity=".55"><path d="M810 160V510 M900 160V510 M990 160V510 M1080 160V510 M1170 160V510 M755 190H1200 M755 270H1200 M755 350H1200 M755 430H1200 M755 510H1200"/></g>
+<path d="M765 486L850 438 912 449 984 354 1040 378 1110 275 1190 199V510H765Z" fill="#78b8e5" opacity=".09"/>
+<path d="M765 486L850 438 912 449 984 354 1040 378 1110 275 1190 199" stroke="url(#line)" fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<g fill="#a5d9fa"><circle cx="765" cy="486" r="7"/><circle cx="850" cy="438" r="7"/><circle cx="912" cy="449" r="7"/><circle cx="984" cy="354" r="7"/><circle cx="1040" cy="378" r="7"/><circle cx="1110" cy="275" r="7"/><circle cx="1190" cy="199" r="9"/></g>
+<g transform="translate(64 45) scale(.8)"><circle cx="60" cy="60" r="44" fill="#78B8E5"/><g clip-path="url(#ball)" stroke="#121b29" stroke-width="6" fill="none" stroke-linecap="round"><path d="M17 70 C40 90 76 92 103 65 M38 23 C59 32 77 51 84 78"/></g></g>
+<g font-family="Inter, DejaVu Sans, sans-serif">
+  <text x="162" y="91" font-size="37" font-weight="700" fill="#f2f6ff">Snowball Lab</text>
+  <text x="164" y="122" font-size="18" font-weight="500" fill="#a2b3c9">DISCORD PHOENIX · SUNBIRD</text>
+  <rect x="76" y="184" width="200" height="44" rx="10" fill="#253d57" stroke="#4f769b"/>
+  <text x="95" y="213" font-size="21" font-weight="700" fill="#a6d9fc">RELEASE 2.2.0</text>
+  <text x="76" y="313" font-size="75" font-weight="700" fill="#f4f7ff">Road to MAX</text>
+  <text x="76" y="398" font-size="75" font-weight="700" fill="#9ad1f3">and Beyond</text>
+  <text x="79" y="465" font-size="25" fill="#c3d0e3">Plan smarter. Upgrade faster. Go beyond MAX.</text>
+  <path d="M79 535H1200" stroke="#40516a" stroke-width="1"/>
+  <text x="79" y="580" font-size="23" fill="#d5e0ed">Strategy · Forecasts · Endgame</text>
+  <text x="1200" y="580" text-anchor="end" font-size="23" fill="#a6d9fc">by 01M</text>
+</g>
+</svg>

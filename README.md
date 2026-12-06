@@ -49,6 +49,8 @@ Whether you're casually collecting snowballs or chasing the leaderboard, Snowbal
 
 ## ❄️ Road to MAX and Beyond — 2.2.0
 
+<img src="assets/social-preview.svg" alt="Snowball Lab 2.2.0 — Road to MAX and Beyond" width="880">
+
 **Plan smarter. Upgrade faster. Go beyond MAX.**
 
 The next release introduces a complete economy toolkit. These features are in the 2.2.0 source and are not available through the stable installer until the release is published and distributed.
