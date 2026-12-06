@@ -13,6 +13,12 @@ internal sealed class DiagnosticWorker(string executable)
     private StreamWriter? sessionLog;
     private string[] logSecrets = [];
     private bool logFailed;
+    private void DisposeLog()
+    {
+        try { sessionLog?.Dispose(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logFailed = true; }
+        finally { sessionLog = null; }
+    }
     internal static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "SnowballLab", "Companion", "reports", "last-session.log");
     internal string LogStatus => logFailed ? "Disk log unavailable or incomplete" : "Full worker log: " + LogPath;
@@ -35,16 +41,15 @@ internal sealed class DiagnosticWorker(string executable)
                 sessionLog.WriteLine($"[{DateTimeOffset.Now:O}] Session started");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            { logFailed = true; sessionLog?.Dispose(); sessionLog = null; }
+            { logFailed = true; DisposeLog(); }
         }
     }
     private void CloseLog()
     {
         lock (logLock)
         {
-            try { sessionLog?.Dispose(); }
-            catch (IOException) { logFailed = true; }
-            finally { sessionLog = null; logSecrets = []; }
+            DisposeLog();
+            logSecrets = [];
         }
     }
     private void Persist(string line)
@@ -54,7 +59,7 @@ internal sealed class DiagnosticWorker(string executable)
             if (sessionLog is null) return;
             try { sessionLog.WriteLine($"[{DateTimeOffset.Now:O}] {Redact(line, logSecrets)}"); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            { logFailed = true; try { sessionLog.Dispose(); } catch (IOException) { } sessionLog = null; }
+            { logFailed = true; DisposeLog(); }
         }
     }
     internal bool IsRunning => process is not null;

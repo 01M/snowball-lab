@@ -443,6 +443,10 @@ internal static class SmokeTests
                 Snowball.Desktop.ViewModels.SessionViewModel.RefillDisplay("—", "6").Threshold != "—") return 114;
             if (DiagnosticWorker.Redact("key=secret hash=ABC", ["secret", "abc"]) != "key=[redacted] hash=[redacted]") return 115;
             if (!DiagnosticWorker.LogPath.EndsWith(Path.Combine("reports", "last-session.log"), StringComparison.Ordinal)) return 116;
+            var exhaustedBridge = new SessionOutcome(null);
+            exhaustedBridge.Observe("Error: Companion: Bridge recovery exhausted; delivery unknown; stop and inspect plugin stream");
+            if (exhaustedBridge.ReadinessFailureKind != "bridge_recovery_exhausted" ||
+                exhaustedBridge.Finish(1, false).State != "Delivery unknown") return 117;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

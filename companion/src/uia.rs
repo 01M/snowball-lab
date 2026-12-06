@@ -61,14 +61,13 @@ fn find_list_items(automation:&IUIAutomation,root:&IUIAutomationElement)->Result
     }
 }
 
-// A stale element is an invalid observation, not evidence that an optional
-// property, selection or container is absent. Preserve the previous handling
-// of other optional-pattern failures.
+// Only explicitly unsupported optional patterns/properties may be absent.
+// A provider failure is not proof that a UI element or selection is absent.
 fn optional_read<T>(read:Result<T>)->Result<Option<T>>{
     match read{
         Ok(value)=>Ok(Some(value)),
-        Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>Err(e),
-        Err(_)=>Ok(None),
+        Err(e) if matches!(e.code().0 as u32,0x80004001|0x80004002|0x80040204)=>Ok(None),
+        Err(e)=>Err(e),
     }
 }
 
@@ -92,23 +91,25 @@ fn snapshot(automation: &IUIAutomation, root: &IUIAutomationElement, inspect_arg
             for index in 0..candidates.Length()?{
                 let item=candidates.GetElement(index)?;
                 if item.CurrentControlType()?!=UIA_ListItemControlTypeId{return Ok(ReadObservation::Unavailable(ReadAbsence::ListItemTypeChanged));}
-                let Some(name) = optional_read(item.CurrentName())? else { continue };
-                let name = name.to_string();
+                let name = item.CurrentName()?.to_string();
                 let slash_label = is_command_label(&name);
                 if (!slash_label && !(inspect_arguments && argument_like(&draft)))
-                    || !optional_read(item.CurrentIsOffscreen())?.is_some_and(|b| !b.as_bool())
-                    || !optional_read(item.CurrentIsEnabled())?.is_some_and(|b| b.as_bool()) {
+                    || item.CurrentIsOffscreen()?.as_bool()
+                    || !item.CurrentIsEnabled()?.as_bool() {
                     continue;
                 }
                 let Some(pattern) = optional_read(item.GetCurrentPattern(UIA_SelectionItemPatternId)
-                    .and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()))? else { continue };
-                let Some(selected) = optional_read(pattern.CurrentIsSelected())? else { continue };
+                    .and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()))? else {
+                        if slash_label { suggestions.push(Suggestion{name,selected:false,container:None}); }
+                        continue;
+                    };
+                let selected = pattern.CurrentIsSelected()?;
                 // Structural evidence only: do not require a translated menu title.
                 let container = match optional_read(pattern.CurrentSelectionContainer())? {
-                    Some(c) if optional_read(c.CurrentControlType())? == Some(UIA_ListControlTypeId)
-                        && optional_read(c.CurrentIsOffscreen())?.is_some_and(|b| !b.as_bool())
+                    Some(c) if c.CurrentControlType()? == UIA_ListControlTypeId
+                        && !c.CurrentIsOffscreen()?.as_bool()
                         && optional_read(c.GetCurrentPattern(UIA_SelectionPatternId))?.is_some() =>
-                        Some(optional_read(c.CurrentName())?.map(|n| n.to_string()).unwrap_or_default()),
+                        Some(c.CurrentName()?.to_string()),
                     _=>None,
                 };
                 if slash_label {
@@ -341,40 +342,113 @@ fn send_paired_input(events:&[INPUT])->u32{
     inserted
 }
 
-// One-shot guarded control request. Return is reachable only from explicit send mode.
-// The channel label is a guard, not proof of channel identity or authorization.
-fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
-    expected_name: &str, probe: Probe, expected_draft: &str) -> Result<bool> {
+// All effect preparation is read-only. Reacquire from the bound window
+// at most once; never retry the effect itself.
+#[derive(Clone,Copy)]
+struct ControlScope<'a>{
+    hwnd:windows::Win32::Foundation::HWND,
+    identity:(u32,u32),
+    deadline:Option<Instant>,
+    bridge:Option<&'a PlanBridge>,
+    clipboard_sequence:Option<u32>,
+}
+fn guard_abort(reason:&str)->windows::core::Error{
+    eprintln!("UIA guard stopped: {reason}; no input.");
+    windows::core::Error::new(windows::core::HRESULT(0x80004004u32 as i32),reason)
+}
+impl ControlScope<'_>{
+    fn check(&self)->Result<()>{
+        if window_identity(self.hwnd)!=Some(self.identity)||WindowState::read(self.hwnd)!=WindowState::Foreground{
+            return Err(guard_abort("bound window identity or foreground changed"));
+        }
+        if crate::cycle::expired(self.deadline,Instant::now()){return Err(guard_abort("control deadline elapsed"));}
+        if let Some(bridge)=self.bridge{
+            match bridge.poll(){
+                Ok(None)=>{},
+                Ok(Some(_))=>return Err(guard_abort("Tracker changed during control guard")),
+                Err(_)=>return Err(guard_abort("Bridge unavailable during control guard")),
+            }
+        }
+        if self.clipboard_sequence.is_some_and(|seq|seq==0||crate::clipboard::sequence()!=seq){
+            return Err(guard_abort("staged clipboard changed"));
+        }
+        Ok(())
+    }
+}
+fn guarded_effect<T,U>(scope:&ControlScope<'_>,stage:&str,mut read:impl FnMut()->Result<T>,
+    effect:impl FnOnce(T)->Result<U>)->Result<U>{
+    crate::cycle::prepare_then_effect(||{scope.check()?;control_read(stage,read())},|e|{
+        let remaining=scope.deadline.map(|d|d.saturating_duration_since(Instant::now()));
+        let Some(delay)=crate::cycle::stale_read_delay(e.code().0 as u32,remaining)else{return Ok(false);};
+        scope.check()?;
+        println!("UIA guard read interrupted: {stage}; reacquiring once after {} ms; no input.",delay.as_millis());
+        thread::sleep(delay);
+        Ok(true)
+    },||scope.check(),effect)
+}
+enum PreparedControl{
+    Focus(IUIAutomationElement),
+    Select(IUIAutomationSelectionItemPattern),
+    Keys(Vec<INPUT>,Probe),
+}
+impl PreparedControl{
+    fn execute(self)->Result<bool>{
+        match self{
+            Self::Focus(item)=>{
+                unsafe{control_read("effect.SetFocus",item.SetFocus())?;}
+                println!("SetFocus returned success; observe next snapshot");Ok(true)
+            },
+            Self::Select(pattern)=>{
+                unsafe{control_read("effect.Select",pattern.Select())?;}
+                println!("Select returned success; verify next snapshot");Ok(true)
+            },
+            Self::Keys(events,probe)=>{
+                let inserted=send_paired_input(&events);
+                match probe{
+                    Probe::Submit(_)=>println!("Enter accepted {inserted}/2 input events; server delivery unknown"),
+                    Probe::Accept(_)=>println!("Tab accepted {inserted}/2 input events; verify next snapshot"),
+                    _=>println!("SendInput accepted {inserted}/{} events",events.len()),
+                }
+                Ok(inserted as usize==events.len())
+            },
+        }
+    }
+}
+fn control_probe(automation:&IUIAutomation,scope:&ControlScope<'_>,expected_name:&str,probe:Probe,expected_draft:&str)->Result<bool>{
+    guarded_effect(scope,"control.prepare",||prepare_control(automation,scope.hwnd,expected_name,probe,expected_draft),
+        |prepared|match prepared{Some(effect)=>effect.execute(),None=>Ok(false)})
+}
+// No mutations in this function; the prepared effect is executed separately.
+fn prepare_control(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
+    expected_name: &str, probe: Probe, expected_draft: &str) -> Result<Option<PreparedControl>> {
     unsafe {
         let Some(item) = control_read("control.composer_guard",guarded_composer(automation, hwnd, expected_name))? else {
-            println!("skipped: composer/window guard"); return Ok(false);
+            println!("skipped: composer/window guard"); return Ok(None);
         };
         let value = control_read("control.ValuePattern",item.GetCurrentPattern(UIA_ValuePatternId).and_then(|p|p.cast::<IUIAutomationValuePattern>()))?;
         let document = control_read("control.TextPattern",item.GetCurrentPattern(UIA_TextPatternId).and_then(|p|p.cast::<IUIAutomationTextPattern>()))?;
         if control_read("control.CurrentIsReadOnly",value.CurrentIsReadOnly())?.as_bool()
             || control_read("control.CurrentValue",value.CurrentValue())?.to_string() != expected_draft
             || control_read("control.DocumentRange.GetText",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string() != expected_draft {
-            println!("skipped: draft changed or inconsistent"); return Ok(false);
+            println!("skipped: draft changed or inconsistent"); return Ok(None);
         }
         match probe {
             Probe::Focus => {
                 if !expected_draft.is_empty() || item.CurrentHasKeyboardFocus()?.as_bool()
                     || !item.CurrentIsKeyboardFocusable()?.as_bool()
                     || GetForegroundWindow() != hwnd {
-                    println!("skipped: focus guard"); return Ok(false);
+                    println!("skipped: focus guard"); return Ok(None);
                 }
-                item.SetFocus()?;
-                println!("SetFocus returned success; observe next snapshot");
-                Ok(true)
+                Ok(Some(PreparedControl::Focus(item)))
             }
             Probe::Type(command) => {
                 if !expected_draft.is_empty() || !item.CurrentHasKeyboardFocus()?.as_bool()
                     || GetForegroundWindow() != hwnd {
-                    println!("skipped: text guard"); return Ok(false);
+                    println!("skipped: text guard"); return Ok(None);
                 }
                 for modifier in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN] {
                     if GetAsyncKeyState(i32::from(modifier.0)) < 0 {
-                        println!("skipped: modifier key down"); return Ok(false);
+                        println!("skipped: modifier key down"); return Ok(None);
                     }
                 }
                 let mut events = Vec::new();
@@ -388,11 +462,9 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                 }
                 if GetForegroundWindow() != hwnd || !item.CurrentHasKeyboardFocus()?.as_bool()
                     || !value.CurrentValue()?.to_string().is_empty() {
-                    println!("skipped: focus/draft changed"); return Ok(false);
+                    println!("skipped: focus/draft changed"); return Ok(None);
                 }
-                let inserted = send_paired_input(&events);
-                println!("SendInput accepted {inserted}/{} events", events.len());
-                Ok(inserted as usize == events.len())
+                Ok(Some(PreparedControl::Keys(events,probe)))
             }
             Probe::Submit(command) => {
                 let shape_ok = match command {
@@ -400,80 +472,74 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
                     Command::Throw => expected_draft.strip_prefix("/throw target:@")
                         .is_some_and(|t| !t.trim().is_empty() && !t.contains(['\r', '\n'])),
                 };
-                if !shape_ok || !control_read("submit.CurrentHasKeyboardFocus",item.CurrentHasKeyboardFocus())?.as_bool() { return Ok(false); }
+                if !shape_ok || !control_read("submit.CurrentHasKeyboardFocus",item.CurrentHasKeyboardFocus())?.as_bool() { return Ok(None); }
                 // Independent re-read immediately before the final key event.
                 let root = control_read("submit.ElementFromHandle",automation.ElementFromHandle(hwnd))?;
-                let Some(fresh) = control_read("submit.independent_snapshot",snapshot(automation, &root, true))?.into_option() else { return Ok(false); };
+                let Some(fresh) = control_read("submit.independent_snapshot",snapshot(automation, &root, true))?.into_option() else { return Ok(None); };
                 if fresh.composer_name != expected_name || fresh.value != expected_draft
                     || fresh.document.as_ref() != Some(&fresh.value) || fresh.read_only
                     || !fresh.focused || !fresh.suggestions.is_empty() || !fresh.argument_lists.is_empty() {
-                    return Ok(false);
+                    return Ok(None);
                 }
                 for modifier in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB, VK_RETURN] {
-                    if GetAsyncKeyState(i32::from(modifier.0)) < 0 { return Ok(false); }
+                    if GetAsyncKeyState(i32::from(modifier.0)) < 0 { return Ok(None); }
                 }
                 if control_read("submit.final.CurrentValue",value.CurrentValue())?.to_string() != expected_draft
                     || control_read("submit.final.DocumentRange.GetText",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string() != expected_draft
                     || !control_read("submit.CurrentHasKeyboardFocus",item.CurrentHasKeyboardFocus())?.as_bool()
-                    || GetForegroundWindow() != hwnd { return Ok(false); }
+                    || GetForegroundWindow() != hwnd { return Ok(None); }
                 let events = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
                     r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
                         wVk: VK_RETURN, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0
                     }}
                 });
-                let inserted = send_paired_input(&events);
-                println!("Enter accepted {inserted}/2 input events; server delivery unknown");
-                Ok(inserted == 2)
+                Ok(Some(PreparedControl::Keys(events.to_vec(),probe)))
             }
             Probe::Select(command) | Probe::Accept(command) => {
                 if expected_draft != command.text() {
-                    println!("skipped: selection draft guard"); return Ok(false);
+                    println!("skipped: selection draft guard"); return Ok(None);
                 }
                 let root = automation.ElementFromHandle(hwnd)?;
                 let items = find_list_items(automation, &root)?;
                 let mut target = None;
                 for i in 0..items.Length()? {
                     let e = items.GetElement(i)?;
-                    if e.CurrentControlType()? != UIA_ListItemControlTypeId { return Ok(false); }
-                    if !optional_read(e.CurrentName())?.is_some_and(|s| command.matches(&s.to_string()))
-                        || !optional_read(e.CurrentIsOffscreen())?.is_some_and(|b| !b.as_bool())
-                        || !optional_read(e.CurrentIsEnabled())?.is_some_and(|b| b.as_bool()) { continue; }
+                    if e.CurrentControlType()? != UIA_ListItemControlTypeId { return Ok(None); }
+                    if !command.matches(&e.CurrentName()?.to_string())
+                        || e.CurrentIsOffscreen()?.as_bool()
+                        || !e.CurrentIsEnabled()?.as_bool() { continue; }
                     let Some(p) = optional_read(e.GetCurrentPattern(UIA_SelectionItemPatternId)
-                        .and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()))? else { continue };
-                    let Some(c) = optional_read(p.CurrentSelectionContainer())? else { continue };
-                    if optional_read(c.CurrentControlType())? != Some(UIA_ListControlTypeId)
-                        || !optional_read(c.CurrentIsOffscreen())?.is_some_and(|b| !b.as_bool())
-                        || optional_read(c.GetCurrentPattern(UIA_SelectionPatternId))?.is_none() { continue; }
-                    if target.is_some() { println!("skipped: ambiguous command"); return Ok(false); }
+                        .and_then(|p| p.cast::<IUIAutomationSelectionItemPattern>()))? else { return Ok(None); };
+                    let Some(c) = optional_read(p.CurrentSelectionContainer())? else { return Ok(None); };
+                    if c.CurrentControlType()? != UIA_ListControlTypeId
+                        || c.CurrentIsOffscreen()?.as_bool()
+                        || optional_read(c.GetCurrentPattern(UIA_SelectionPatternId))?.is_none() { return Ok(None); }
+                    if target.is_some() { println!("skipped: ambiguous command"); return Ok(None); }
                     target = Some(p);
                 }
-                let Some(p) = target else { println!("skipped: command not found"); return Ok(false); };
+                let Some(p) = target else { println!("skipped: command not found"); return Ok(None); };
                 if GetForegroundWindow() != hwnd || value.CurrentValue()?.to_string() != expected_draft {
-                    println!("skipped: draft/window changed"); return Ok(false);
+                    println!("skipped: draft/window changed"); return Ok(None);
                 }
                 if matches!(probe, Probe::Select(_)) {
-                    if p.CurrentIsSelected()?.as_bool() { return Ok(false); }
-                    p.Select()?;
-                    println!("Select returned success; verify next snapshot");
-                    return Ok(true);
+                    if p.CurrentIsSelected()?.as_bool() { return Ok(None); }
+                    return Ok(Some(PreparedControl::Select(p)));
                 }
                 if !p.CurrentIsSelected()?.as_bool() {
-                    println!("skipped: expected suggestion not selected"); return Ok(false);
+                    println!("skipped: expected suggestion not selected"); return Ok(None);
                 }
                 for modifier in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN, VK_TAB] {
-                    if GetAsyncKeyState(i32::from(modifier.0)) < 0 { return Ok(false); }
+                    if GetAsyncKeyState(i32::from(modifier.0)) < 0 { return Ok(None); }
                 }
                 if GetForegroundWindow() != hwnd || value.CurrentValue()?.to_string() != expected_draft
-                    || !p.CurrentIsSelected()?.as_bool() { return Ok(false); }
+                    || !p.CurrentIsSelected()?.as_bool() { return Ok(None); }
                 // Tab accepts a highlighted suggestion in the composer. Never send Return.
                 let events = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
                     r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
                         wVk: VK_TAB, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0
                     }}
                 });
-                let inserted = send_paired_input(&events);
-                println!("Tab accepted {inserted}/2 input events; verify next snapshot");
-                Ok(inserted == 2)
+                Ok(Some(PreparedControl::Keys(events.to_vec(),probe)))
             }
         }
     }
@@ -513,16 +579,37 @@ impl Drop for PlanBridge{
 /// Test-only selection from one observed picker. A successful Select is
 /// not proof of selection; Tab requires a second, independent UIA read.
 enum TargetConfirmation { Wait, Selected(String), Accepted(String), NoEligible, Refused }
-fn confirm_highlighted_target(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+enum PreparedTarget{
+    None(TargetConfirmation),
+    Select(String,IUIAutomationSelectionItemPattern),
+    Accept(String,[INPUT;2]),
+}
+fn confirm_highlighted_target(automation:&IUIAutomation,scope:&ControlScope<'_>,
     label:&str,draft:&str,own:&str,fixed:Option<&str>,pending:Option<&str>)->Result<TargetConfirmation>{
+    guarded_effect(scope,"target.prepare",||prepare_target(automation,scope.hwnd,label,draft,own,fixed,pending),|prepared|match prepared{
+        PreparedTarget::None(result)=>Ok(result),
+        PreparedTarget::Select(name,pattern)=>{
+            unsafe{control_read("effect.target.Select",pattern.Select())?;}
+            println!("Candidate selection requested; waiting for independent UIA verification.");
+            Ok(TargetConfirmation::Selected(name))
+        },
+        PreparedTarget::Accept(name,events)=>{
+            if send_paired_input(&events)!=2{return Ok(TargetConfirmation::Refused);}
+            println!("Unique highlighted test candidate accepted; awaiting exact draft verification.");
+            Ok(TargetConfirmation::Accepted(name))
+        },
+    })
+}
+fn prepare_target(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+    label:&str,draft:&str,own:&str,fixed:Option<&str>,pending:Option<&str>)->Result<PreparedTarget>{
     use TargetConfirmation::*;
     unsafe{
-        let Some(item)=guarded_composer(automation,hwnd,label)? else{return Ok(Refused);};
+        let Some(item)=guarded_composer(automation,hwnd,label)? else{return Ok(PreparedTarget::None(Refused));};
         let value=item.GetCurrentPattern(UIA_ValuePatternId)?.cast::<IUIAutomationValuePattern>()?;
         let document=item.GetCurrentPattern(UIA_TextPatternId)?.cast::<IUIAutomationTextPattern>()?;
         if draft!="/throw target:"||value.CurrentIsReadOnly()?.as_bool()
             ||value.CurrentValue()?.to_string()!=draft||document.DocumentRange()?.GetText(-1)?.to_string()!=draft{
-            return Ok(Wait);
+            return Ok(PreparedTarget::None(Wait));
         }
         let root=automation.ElementFromHandle(hwnd)?;
         let items=find_list_items(automation,&root)?;
@@ -531,60 +618,60 @@ fn confirm_highlighted_target(automation:&IUIAutomation,hwnd:windows::Win32::Fou
         for i in 0..items.Length()?{
             let e=items.GetElement(i)?;
             if e.CurrentControlType()?!=UIA_ListItemControlTypeId{
-                return Ok(Refused);
+                return Ok(PreparedTarget::None(Refused));
             }
-            if !optional_read(e.CurrentIsOffscreen())?.is_some_and(|b|!b.as_bool())
-                ||!optional_read(e.CurrentIsEnabled())?.is_some_and(|b|b.as_bool()){continue;}
-            let Some(name)=optional_read(e.CurrentName())? else{continue;};
+            if e.CurrentIsOffscreen()?.as_bool()
+                ||!e.CurrentIsEnabled()?.as_bool(){continue;}
+            let name=e.CurrentName()?;
             let Some(pattern)=optional_read(e.GetCurrentPattern(UIA_SelectionItemPatternId).and_then(|p|p.cast::<IUIAutomationSelectionItemPattern>()))? else{continue;};
             let Some(container)=optional_read(pattern.CurrentSelectionContainer())? else{continue;};
-            if optional_read(container.CurrentControlType())?!=Some(UIA_ListControlTypeId)
-                ||!optional_read(container.CurrentIsOffscreen())?.is_some_and(|b|!b.as_bool())
+            if container.CurrentControlType()?!=UIA_ListControlTypeId
+                ||container.CurrentIsOffscreen()?.as_bool()
                 ||optional_read(container.GetCurrentPattern(UIA_SelectionPatternId))?.is_none(){continue;}
             let name_of_list=container.CurrentName()?.to_string();
             if !matches!(name_of_list.as_str(),"Участники"|"Members"){continue;}
             if let Some(first)=picker.as_ref(){
-                if !automation.CompareElements(first,&container)?.as_bool(){return Ok(Refused);}
+                if !automation.CompareElements(first,&container)?.as_bool(){return Ok(PreparedTarget::None(Refused));}
             }else{picker=Some(container);}
             candidates.push((name.to_string(),pattern.CurrentIsSelected()?.as_bool(),pattern));
         }
-        if candidates.is_empty(){return Ok(Wait);}
+        if candidates.is_empty(){return Ok(PreparedTarget::None(Wait));}
         let labels:Vec<_>=candidates.iter().map(|(n,s,_)|(n.as_str(),*s)).collect();
         let wanted=pending.or(fixed);
         let Some(index)=crate::plan::eligible_candidate(&labels,own,wanted)else{
-            return Ok(if pending.is_some(){Refused}else{NoEligible});
+            return Ok(PreparedTarget::None(if pending.is_some(){Refused}else{NoEligible}));
         };
         let (name,selected,pattern)=&candidates[index];
-        if candidates.iter().filter(|(_,s,_)|*s).count()!=1{return Ok(Wait);}
+        if candidates.iter().filter(|(_,s,_)|*s).count()!=1{return Ok(PreparedTarget::None(Wait));}
         for key in [VK_CONTROL,VK_MENU,VK_SHIFT,VK_LWIN,VK_RWIN,VK_TAB,VK_RETURN]{
-            if GetAsyncKeyState(i32::from(key.0))<0{return Ok(Wait);}
+            if GetAsyncKeyState(i32::from(key.0))<0{return Ok(PreparedTarget::None(Wait));}
         }
         if GetForegroundWindow()!=hwnd||value.CurrentValue()?.to_string()!=draft
-            ||document.DocumentRange()?.GetText(-1)?.to_string()!=draft{return Ok(Refused);}
+            ||document.DocumentRange()?.GetText(-1)?.to_string()!=draft{return Ok(PreparedTarget::None(Refused));}
         if !*selected{
-            if pending.is_some(){return Ok(Wait);}
-            pattern.Select()?;
-            println!("Candidate selection requested; waiting for independent UIA verification.");
-            return Ok(Selected(name.clone()));
+            if pending.is_some(){return Ok(PreparedTarget::None(Wait));}
+            return Ok(PreparedTarget::Select(name.clone(),pattern.clone()));
         }
-        if !pattern.CurrentIsSelected()?.as_bool(){return Ok(Refused);}
+        if !pattern.CurrentIsSelected()?.as_bool(){return Ok(PreparedTarget::None(Refused));}
         let events=[KEYBD_EVENT_FLAGS(0),KEYEVENTF_KEYUP].map(|flags|INPUT{
             r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{
                 wVk:VK_TAB,wScan:0,dwFlags:flags,time:0,dwExtraInfo:0
             }}
         });
-        let inserted=send_paired_input(&events);
-        if inserted!=2{return Ok(Refused);}
-        println!("Unique highlighted test candidate accepted; awaiting exact draft verification.");
-        Ok(Accepted(name.clone()))
+        Ok(PreparedTarget::Accept(name.clone(),events))
     }
 }
 /// Paste exactly one previously imported template; never synthesize metadata.
-fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
+fn paste_template(automation:&IUIAutomation,scope:&ControlScope<'_>,label:&str,
     template:&crate::template::Template)->Result<bool>{
+    guarded_effect(scope,"paste.prepare",||prepare_paste(automation,scope.hwnd,label,template),
+        |prepared|match prepared{Some(events)=>perform_paste(events),None=>Ok(false)})
+}
+fn prepare_paste(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
+    template:&crate::template::Template)->Result<Option<[INPUT;4]>>{
     unsafe{
         let Some(item)=control_read("paste.composer_guard",guarded_composer(automation,hwnd,label))? else{
-            println!("Paste refused: composer or foreground guard.");return Ok(false);
+            println!("Paste refused: composer or foreground guard.");return Ok(None);
         };
         // The guarded lookup already proved a unique visible composer.
         // An empty draft does not enumerate slash/argument items in snapshot().
@@ -595,38 +682,43 @@ fn paste_template(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
             ||!control_read("paste.CurrentHasKeyboardFocus",item.CurrentHasKeyboardFocus())?.as_bool()
             ||!control_read("paste.CurrentValue",value.CurrentValue())?.to_string().is_empty()
             ||!control_read("paste.DocumentRange.GetText",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string().is_empty(){
-            println!("Paste refused: composer not focused, writable and empty.");return Ok(false);
+            println!("Paste refused: composer not focused, writable and empty.");return Ok(None);
         }
         let seq=crate::clipboard::sequence();
         if seq==0||!crate::clipboard::verify(template)||crate::clipboard::sequence()!=seq{
             println!("Staged clipboard does not match the imported template; no input.");
-            return Ok(false);
+            return Ok(None);
         }
         for key in [VK_CONTROL,VK_MENU,VK_SHIFT,VK_LWIN,VK_RWIN,VK_TAB,VK_RETURN,VK_V]{
             if GetAsyncKeyState(i32::from(key.0))<0{
-                println!("Paste refused: keyboard key held (VK=0x{:02X}).",key.0);return Ok(false);
+                println!("Paste refused: keyboard key held (VK=0x{:02X}).",key.0);return Ok(None);
             }
         }
-        if GetForegroundWindow()!=hwnd{println!("Paste refused: foreground changed.");return Ok(false);}
+        if GetForegroundWindow()!=hwnd{println!("Paste refused: foreground changed.");return Ok(None);}
         if !control_read("paste.final.focus",item.CurrentHasKeyboardFocus())?.as_bool(){
-            println!("Paste refused: composer focus changed.");return Ok(false);
+            println!("Paste refused: composer focus changed.");return Ok(None);
         }
         if !control_read("paste.final.value",value.CurrentValue())?.to_string().is_empty(){
-            println!("Paste refused: composer value no longer empty.");return Ok(false);
+            println!("Paste refused: composer value no longer empty.");return Ok(None);
         }
         if !control_read("paste.final.document",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string().is_empty(){
-            println!("Paste refused: document no longer empty.");return Ok(false);
+            println!("Paste refused: document no longer empty.");return Ok(None);
         }
         if control_read("paste.final.name",item.CurrentName())?.to_string()!=label
             ||!control_read("paste.final.enabled",item.CurrentIsEnabled())?.as_bool()
             ||control_read("paste.final.read_only",value.CurrentIsReadOnly())?.as_bool()
             ||!control_read("paste.final.focus",item.CurrentHasKeyboardFocus())?.as_bool()
             ||GetForegroundWindow()!=hwnd{
-            println!("Paste refused: composer identity or readiness changed.");return Ok(false);
+            println!("Paste refused: composer identity or readiness changed.");return Ok(None);
         }
-        if crate::clipboard::sequence()!=seq{println!("Paste refused: clipboard sequence changed.");return Ok(false);}
+        if crate::clipboard::sequence()!=seq{println!("Paste refused: clipboard sequence changed.");return Ok(None);}
         let events=[(VK_CONTROL,KEYBD_EVENT_FLAGS(0)),(VK_V,KEYBD_EVENT_FLAGS(0)),(VK_V,KEYEVENTF_KEYUP),(VK_CONTROL,KEYEVENTF_KEYUP)]
             .map(|(key,flags)|INPUT{r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{wVk:key,wScan:0,dwFlags:flags,time:0,dwExtraInfo:0}}});
+        Ok(Some(events))
+    }
+}
+fn perform_paste(events:[INPUT;4])->Result<bool>{
+    unsafe{
         let inserted=SendInput(&events,std::mem::size_of::<INPUT>() as i32);
         if inserted!=4{
             println!("Paste refused: input batch accepted {inserted}/4; no retry.");
@@ -666,7 +758,12 @@ fn clear_owned_draft(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::
         if !safe()?{return Ok(false);}
         // Prefer selection through the exact composer; some providers expose
         // text but do not implement Select. The keyboard fallback only selects.
-        if document.DocumentRange()?.Select().is_err(){
+        let range=control_read("cleanup.DocumentRange",document.DocumentRange())?;
+        if let Err(e)=range.Select(){
+            // An uncertain selection failure must never trigger another effect.
+            if !matches!(e.code().0 as u32,0x80004001|0x80040204){
+                return control_read("effect.cleanup.Select",Err(e));
+            }
             if !safe()?{return Ok(false);}
             let events=[(VK_CONTROL,KEYBD_EVENT_FLAGS(0)),(VK_A,KEYBD_EVENT_FLAGS(0)),(VK_A,KEYEVENTF_KEYUP),(VK_CONTROL,KEYEVENTF_KEYUP)]
                 .map(|(key,flags)|INPUT{r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{
@@ -736,7 +833,10 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
                                 owned_sample=true;
                                 if previous_owned.as_deref()==Some(s.value.as_str()){
                                     cleanup_attempted=true;
-                                    cleanup_requested=clear_owned_draft(automation,hwnd,identity,label,&s.value).unwrap_or(false);
+                                    cleanup_requested=match clear_owned_draft(automation,hwnd,identity,label,&s.value){
+                                        Ok(value)=>value,
+                                        Err(e)=>{eprintln!("UIA owned draft cleanup failed: HRESULT=0x{:08X}; no retry.",e.code().0 as u32);false}
+                                    };
                                     just_requested=cleanup_requested;
                                     println!("{}",if cleanup_requested{
                                         "Focus pause: owned unsent draft cleanup requested; verifying empty composer."
@@ -755,6 +855,9 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
                         }else if !ready{previous_owned=None;}
                     }
                     Ok(ReadObservation::Unavailable(reason))=>{
+                        if !matches!(reason,ReadAbsence::MissingComposer|ReadAbsence::DraftChanged){
+                            return Err(format!("focus pause: {}; no further input",reason.reason()).into());
+                        }
                         read_health.clear();
                         stale_reported=false;
                         if last_absence!=Some(reason){
@@ -801,7 +904,8 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
     let preparation_started=Instant::now();
     if bridge.poll()?.is_some(){return Err("Tracker changed before paste".into());}
     let clipboard_sequence=crate::clipboard::sequence();
-    if !paste_template(automation,hwnd,label,template)?{return Err("template paste refused; no submission".into());}
+    let scope=ControlScope{hwnd,identity,deadline:crate::cycle::read_retry_deadline(deadline,Some(preparation_started+Duration::from_secs(5))),bridge:Some(bridge),clipboard_sequence:Some(clipboard_sequence)};
+    if !paste_template(automation,&scope,label,template)?{return Err("template paste refused; no submission".into());}
     let started=Instant::now();
     use crate::template::{draft_readiness,DraftReadiness};
     let mut previous_readiness=None;
@@ -845,7 +949,9 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
                 Some(accepted+if recoverable{Duration::from_secs(30)}else{crate::cycle::LATE_RESULT_LIMIT})
             };
             snapshot_with_reacquisition(automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))
-        }else if automatic&&submitted_at.is_none()&&input_accepted_at.is_none(){
+        }else if automatic&&(submitted_at.is_none()||input_accepted_at.is_some()){
+            // Read-only reacquisition is safe after local acceptance; the
+            // submission flag remains set even while clearance is unverified.
             let limit=started+Duration::from_secs(if verified.is_none(){5}else{30});
             snapshot_with_reacquisition(automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,Some(limit)))
         }else{
@@ -966,7 +1072,8 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             }
             let submit_start=Instant::now();
             submitted_at=Some(submit_start);
-            if !control_probe(automation,hwnd,label,Probe::Submit(Command::Throw),&s.value)?{
+            let scope=ControlScope{hwnd,identity,deadline:crate::cycle::read_retry_deadline(deadline,Some(started+Duration::from_secs(30))),bridge:Some(bridge),clipboard_sequence:Some(clipboard_sequence)};
+            if !control_probe(automation,&scope,label,Probe::Submit(Command::Throw),&s.value)?{
                 return Err("template submission refused or incomplete; no retry".into());
             }
             let accepted=Instant::now();
@@ -1004,7 +1111,7 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
             thread::sleep(Duration::from_millis(500));
             continue;
         }
-        let observation=if (p.phase==Phase::Finished&&submitted_at.is_some())
+        let observation=if (matches!(p.phase,Phase::AwaitClear|Phase::Finished)&&submitted_at.is_some())
             ||p.phase.can_reacquire_before_submit(submitted_at.is_some()){
             let limit=deadline.min(phase_start+Duration::from_secs(8));
             snapshot_with_reacquisition(automation,hwnd,identity,Some(limit))?
@@ -1033,7 +1140,8 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
                 if bridge.poll()?.is_some(){return Err("Tracker changed before setup UI action".into());}
                 let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
                 if action==Action::Submit{submitted_at=Some(Instant::now());}
-                let accepted=control_probe(automation,hwnd,label,probe,&s.value)?;
+                let scope=ControlScope{hwnd,identity,deadline:Some(deadline.min(phase_start+Duration::from_secs(8))),bridge:Some(bridge),clipboard_sequence:None};
+                let accepted=control_probe(automation,&scope,label,probe,&s.value)?;
                 outcome=p.action_result(action,accepted);
             }
             if old!=p.phase{phase_start=Instant::now();println!("phase: setup {} {:?}",command.text(),p.phase);}
@@ -1055,7 +1163,11 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
     let mut probes=0u32;
     let recovery_started=Instant::now();
     let recovery_deadline=recovery_started+cycle::MAX_RECOVERY_DURATION;
+    let recovery_is_limit=deadline.is_none_or(|d|recovery_deadline<=d);
     let deadline=Some(deadline.map_or(recovery_deadline,|d|d.min(recovery_deadline)));
+    let expired_reason=||if recovery_is_limit&&Instant::now()>=recovery_deadline{
+        "Bridge recovery exhausted; delivery unknown; stop and inspect plugin stream"
+    }else{"test session time limit; no retry"};
     // Retain a dequeued frame across a focus pause until readiness is checked.
     let mut pending=None;
     println!("Recovery started: original result unverified; gameplay input paused.");
@@ -1068,9 +1180,10 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
         let next=Instant::now()+delay;
         let mut passive_read=cycle::IdleReadGate::default();
         loop{
-            if cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
+            if cycle::expired(deadline,Instant::now()){return Err(expired_reason().into());}
             if unsafe{GetForegroundWindow()}!=hwnd{
-                wait_for_focus(automation,hwnd,identity,label,bridge,deadline,None)?;
+                wait_for_focus(automation,hwnd,identity,label,bridge,deadline,None)
+                    .map_err(|e|if cycle::expired(deadline,Instant::now()){expired_reason().into()}else{e})?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
                 passive_read.reset();
                 continue;
@@ -1083,7 +1196,8 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
             // No new probe is in flight; keep pending observations across the pause.
             let sample=idle_sample(snapshot_with_reacquisition(automation,hwnd,identity,deadline),true)?;
             if sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label){
-                wait_for_focus(automation,hwnd,identity,label,bridge,deadline,None)?;
+                wait_for_focus(automation,hwnd,identity,label,bridge,deadline,None)
+                    .map_err(|e|if cycle::expired(deadline,Instant::now()){expired_reason().into()}else{e})?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
                 passive_read.reset();
                 continue;
@@ -1112,10 +1226,11 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
         passive_read.reset();
         println!("Recovery probe: /stats (read-only).");
         loop{
-            if cycle::expired(deadline,Instant::now()){return Err("test session time limit; no retry".into());}
+            if cycle::expired(deadline,Instant::now()){return Err(expired_reason().into());}
             if unsafe{GetForegroundWindow()}!=hwnd{
                 let owned=if !sent{crate::cycle::InterruptedDraft::from_phase(Command::Stats,p.phase)}else{None};
-                wait_for_focus(automation,hwnd,identity,label,bridge,deadline,owned)?;
+                wait_for_focus(automation,hwnd,identity,label,bridge,deadline,owned)
+                    .map_err(|e|if cycle::expired(deadline,Instant::now()){expired_reason().into()}else{e})?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
                 if !sent{continue 'recover;}
                 p.phase=Phase::Finished;
@@ -1131,8 +1246,8 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                     continue;
                 }
             }
-            let observation=if p.phase==Phase::Finished&&sent{
-                let boundary=Some(phase_start+Duration::from_secs(30));
+            let observation=if matches!(p.phase,Phase::AwaitClear|Phase::Finished)&&sent{
+                let boundary=Some(phase_start+Duration::from_secs(if p.phase==Phase::Finished{30}else{8}));
                 snapshot_with_reacquisition(automation,hwnd,identity,cycle::read_retry_deadline(deadline,boundary))
             }else if p.phase.can_reacquire_before_submit(sent){
                 let boundary=Some(phase_start+Duration::from_secs(8));
@@ -1148,7 +1263,8 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
             };
             if sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|s.composer_name!=label||p.focus_pause_needed(s)){
                 let owned=if !sent{crate::cycle::InterruptedDraft::from_phase(Command::Stats,p.phase)}else{None};
-                wait_for_focus(automation,hwnd,identity,label,bridge,deadline,owned)?;
+                wait_for_focus(automation,hwnd,identity,label,bridge,deadline,owned)
+                    .map_err(|e|if cycle::expired(deadline,Instant::now()){expired_reason().into()}else{e})?;
                 println!("Recovery waiting: window ready; checking buffered observations.");
                 if !sent{continue 'recover;}
                 p.phase=Phase::Finished;
@@ -1191,7 +1307,8 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
                 if let Outcome::Act(action)=outcome{
                     if bridge.poll()?.is_some(){return Err("Tracker changed before recovery probe input; no further input".into());}
                     let probe=match action{Action::Type=>Probe::Type(Command::Stats),Action::Select=>Probe::Select(Command::Stats),Action::Accept=>Probe::Accept(Command::Stats),Action::Submit=>Probe::Submit(Command::Stats)};
-                    let accepted=control_probe(automation,hwnd,label,probe,&s.value)?;
+                    let scope=ControlScope{hwnd,identity,deadline:crate::cycle::read_retry_deadline(deadline,Some(phase_start+Duration::from_secs(8))),bridge:Some(bridge),clipboard_sequence:None};
+                    let accepted=control_probe(automation,&scope,label,probe,&s.value)?;
                     if action==Action::Submit&&accepted{sent=true;}
                     outcome=p.action_result(action,accepted);
                 }
@@ -1281,18 +1398,18 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     let handoff_deadline=Instant::now()+Duration::from_secs(10);
     // Only observe the foreground; never activate or search other windows.
     // Extra handoff time is allowed only with an explicitly configured label.
-    let (hwnd,initial)=loop{
+    let (hwnd,identity,initial)=loop{
         if bridge.poll()?.is_some(){return Err("Tracker changed during handoff; no input".into());}
         if Instant::now()>=handoff_deadline{return Err("test window handoff timed out; no input".into());}
         let hwnd=unsafe{GetForegroundWindow()};
         let mut title=[0u16;512];let len=unsafe{GetWindowTextW(hwnd,&mut title)};
         if len>0&&String::from_utf16_lossy(&title[..len as usize]).ends_with("Discord"){
             let read_started=Instant::now();
-            let root=unsafe{automation.ElementFromHandle(hwnd)?};
-            let initial=strict_snapshot(snapshot(&automation,&root,true)?)?.ok_or("no unique visible composer")?;
+            let identity=window_identity(hwnd).ok_or("handoff window identity unavailable")?;
+            let initial=snapshot_with_reacquisition(&automation,hwnd,identity,Some(handoff_deadline))?.ok_or("no unique visible composer")?;
             if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during setup".into());}
             println!("Setup UIA sample: {} ms",read_started.elapsed().as_millis());
-            break (hwnd,initial);
+            break (hwnd,identity,initial);
         }
         if requested_label.is_none(){return Err("foreground window is not Discord".into());}
         thread::sleep(Duration::from_millis(250));
@@ -1322,11 +1439,10 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         }
         thread::sleep(Duration::from_millis(250));
         if unsafe{GetForegroundWindow()}!=hwnd{return Err("foreground changed during readiness wait".into());}
-        let root=unsafe{automation.ElementFromHandle(hwnd)?};
-        sample=strict_snapshot(snapshot(&automation,&root,true)?)?.ok_or("composer no longer unique during readiness wait")?;
+        sample=snapshot_with_reacquisition(&automation,hwnd,identity,Some(ready_deadline))?.ok_or("composer no longer unique during readiness wait")?;
     }
     let label=bound_label.as_str();
-    let identity=window_identity(hwnd).ok_or("bound window identity unavailable")?;
+    if window_identity(hwnd)!=Some(identity){return Err("bound window identity changed".into());}
     if bridge.poll()?.is_some(){return Err("Tracker changed after readiness; no input".into());}
     println!("Bound composer: {label}");
     // Only the two fixed, argument-free setup queries are possible here.
@@ -1463,7 +1579,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                         Some(accepted+if unlimited{Duration::from_secs(30)}else{crate::cycle::LATE_RESULT_LIMIT})
                     }else{Some(phase_start+Duration::from_secs(8))};
                 snapshot_with_reacquisition(&automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))
-            }else if p.phase.can_reacquire_before_submit(submit_started.is_some()||input_accepted_at.is_some()){
+            }else if (p.phase==Phase::AwaitClear&&input_accepted_at.is_some())||p.phase.can_reacquire_before_submit(submit_started.is_some()||input_accepted_at.is_some()){
                 let boundary=Some(phase_start+Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}));
                 snapshot_with_reacquisition(&automation,hwnd,identity,crate::cycle::read_retry_deadline(deadline,boundary))
             }else{
@@ -1526,7 +1642,8 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     &&s.value=="/throw target:"&&s.suggestions.is_empty(){
                     if bridge.poll()?.is_some(){return Err("Tracker changed before target confirmation".into());}
                     let fixed=if dynamic_target{None}else{Some(target)};
-                    match confirm_highlighted_target(&automation,hwnd,label,&s.value,own,fixed,chosen_target.as_deref())?{
+                    let scope=ControlScope{hwnd,identity,deadline:crate::cycle::read_retry_deadline(deadline,Some(phase_start+Duration::from_secs(30))),bridge:Some(&bridge),clipboard_sequence:None};
+                    match confirm_highlighted_target(&automation,&scope,label,&s.value,own,fixed,chosen_target.as_deref())?{
                         TargetConfirmation::Selected(name)=>{chosen_target=Some(name);thread::sleep(Duration::from_millis(500));continue;},
                         TargetConfirmation::Accepted(name)=>{chosen_target=Some(name);target_tab_sent=true;thread::sleep(Duration::from_millis(500));continue;},
                         TargetConfirmation::NoEligible=>{
@@ -1551,7 +1668,8 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     if bridge.poll()?.is_some(){return Err("plan stopped: Tracker changed before UI action".into());}
                     let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
                     if action==Action::Submit{submit_started=Some(Instant::now());}
-                    let accepted=control_probe(&automation,hwnd,label,probe,&s.value)?;
+                    let scope=ControlScope{hwnd,identity,deadline:crate::cycle::read_retry_deadline(deadline,Some(phase_start+Duration::from_secs(8))),bridge:Some(&bridge),clipboard_sequence:None};
+                    let accepted=control_probe(&automation,&scope,label,probe,&s.value)?;
                     if action==Action::Submit&&accepted{
                         let accepted_at=Instant::now();
                         input_accepted_at=Some(accepted_at);
@@ -1935,6 +2053,8 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     // Never switch to a different window, and stop if focus leaves the bound window.
     let deadline = Instant::now() + Duration::from_secs(seconds);
+    let identity=window_identity(hwnd).ok_or("diagnostic window identity unavailable")?;
+    let scope=ControlScope{hwnd,identity,deadline:Some(deadline),bridge:None,clipboard_sequence:None};
     let mut previous: Option<Snapshot> = None;
     let mut missing = false;
     let mut member_metadata_reported=false;
@@ -1978,7 +2098,7 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     if focus_test && !attempted && agreed && !s.read_only && s.value.is_empty()
                         && !s.focused && s.suggestions.is_empty() {
                         attempted = true;
-                        println!("focus test: {:?}", control_probe(&automation, hwnd, label, Probe::Focus, &s.value));
+                        println!("focus test: {:?}", control_probe(&automation, &scope, label, Probe::Focus, &s.value));
                     }
                     if let Some(p) = preparation.as_mut() {
                         if p.active() {
@@ -1998,7 +2118,8 @@ pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
                                     Action::Accept => Probe::Accept(p.command),
                                     Action::Submit => Probe::Submit(p.command),
                                 };
-                                let result = control_probe(&automation, hwnd, label, kind, &s.value);
+                                let phase_scope=ControlScope{deadline:Some(deadline.min(phase_start+Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}))),..scope};
+                                let result = control_probe(&automation, &phase_scope, label, kind, &s.value);
                                 if !matches!(&result, Ok(true)) {
                                     println!("control request: {:?}", result);
                                 }
@@ -2145,9 +2266,12 @@ mod optional_read_tests{
         assert_eq!(optional_read(failure).unwrap_err().code().0 as u32,code);
     }
     #[test]
-    fn other_optional_failure_and_success_keep_existing_meaning(){
-        let failure:Result<u32>=Err(Error::from_hresult(HRESULT(0x80040204u32 as i32)));
-        assert_eq!(optional_read(failure).unwrap(),None);
+    fn only_explicit_unsupported_optional_properties_are_absent(){
+        for code in [0x80004001u32,0x80004002,0x80040204,0x80040201,0x80010108,0x80004005,0x80070005]{
+            let failure:Result<u32>=Err(Error::from_hresult(HRESULT(code as i32)));
+            if matches!(code,0x80004001|0x80004002|0x80040204){assert_eq!(optional_read(failure).unwrap(),None);}
+            else{assert_eq!(optional_read(failure).unwrap_err().code().0 as u32,code);}
+        }
         assert_eq!(optional_read(Ok(7u32)).unwrap(),Some(7));
     }
 }

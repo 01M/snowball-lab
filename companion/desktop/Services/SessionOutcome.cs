@@ -48,6 +48,8 @@ internal sealed class SessionOutcome(int? expectedSteps)
         "Error: Companion: plan stopped: timeout in Finished; result may be unknown; no retry" => "tracker_result_timeout",
         "Error: Companion: template draft clearance timed out; delivery may be unknown; no retry" or
         "Error: Companion: plan stopped: timeout in AwaitClear; result may be unknown; no retry" => "draft_clearance_timeout",
+        "Error: Companion: Bridge recovery exhausted; delivery unknown; stop and inspect plugin stream" => "bridge_recovery_exhausted",
+        "Error: Companion: 0x80040201" => "uia_element_unavailable",
         _ => null
     };
     internal void Observe(string line)
@@ -101,7 +103,7 @@ internal sealed class SessionOutcome(int? expectedSteps)
             return ("Stopped", count + "Stopped by user. No automatic retry; any in-flight result may be unknown.");
         if (exitCode == 1 && (ReadinessFailureKind is "foreground_changed" or "composer_focus_lost"))
             return ("Focus lost", count + "Input stopped because the window or composer lost focus. Any in-flight result may be unknown. No automatic retry.");
-        if (exitCode == 1 && (ReadinessFailureKind is "tracker_result_timeout" or "draft_clearance_timeout"))
+        if (exitCode == 1 && (ReadinessFailureKind is "tracker_result_timeout" or "draft_clearance_timeout" or "bridge_recovery_exhausted"))
             return ("Delivery unknown", count + "The last action could not be verified. No automatic retry. Check the original interaction and obtain fresh observations before restarting.");
         if (exitCode != 0)
             return ("Error", count + (LastError ?? $"Worker exited: {exitCode}.") + " No automatic retry.");

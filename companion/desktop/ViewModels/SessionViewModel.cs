@@ -465,7 +465,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                     graphChanged |= history.Observe($"inventory: {observation.Inventory} | coins: {observation.Coins}");
                 else graphChanged |= history.Gap();
             }
-            if (line.StartsWith("No snapshot for 60s")) graphChanged |= history.Gap();
+            if (line.StartsWith("No snapshot for 60s") || line.Contains("Bridge recovery exhausted")) graphChanged |= history.Gap();
             Observe(line);
         }
         if (graphChanged) HistoryChanged();

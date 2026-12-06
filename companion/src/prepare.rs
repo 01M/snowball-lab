@@ -233,7 +233,7 @@ impl Preparation {
                 Outcome::Act(Action::Submit)
             }
             Phase::AwaitClear => {
-                if s.value.is_empty() && no_slash_menu {
+                if s.value.is_empty() && no_slash_menu && s.argument_lists.is_empty() {
                     self.phase = Phase::Finished;
                     Outcome::DraftClearedAfterSubmit
                 } else if self.ready_draft.as_ref() == Some(&s.value) {
@@ -524,6 +524,19 @@ mod tests {
         assert_eq!(p.observe(&s, "test"), Outcome::Inactive);
     }
 
+    #[test]
+    fn incomplete_clearance_never_authorizes_another_submit(){
+        let mut p=accepted_send(Command::Collect);
+        let draft=sample("/collect ");
+        assert_eq!(p.observe(&draft,"test"),Outcome::SubmissionReady);
+        assert_eq!(p.observe(&draft,"test"),Outcome::Act(Action::Submit));
+        assert_eq!(p.action_result(Action::Submit,true),Outcome::SubmitRequested);
+        let mut unclear=sample("");
+        unclear.argument_lists.push(ArgumentList{container:"fixture".into(),visible_items:1,selected_items:1});
+        assert!(matches!(p.observe(&unclear,"test"),Outcome::Stop(_)));
+        assert_eq!(p.observe(&sample(""),"test"),Outcome::Inactive);
+        assert_eq!(p.observe(&draft,"test"),Outcome::Inactive);
+    }
     #[test]
     fn throw_send_requires_observed_picker_and_manual_target() {
         let mut p = accepted_send(Command::Throw);

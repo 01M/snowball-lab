@@ -868,3 +868,11 @@ remain fatal. In-flight and submission paths are unchanged. Paste refusals
 now identify the failed guard, preserving the original short-circuit
 order, COM HRESULT, and no-retry behavior. No extra UIA calls or raw draft
 contents are introduced.
+
+### Companion reliability audit (Desktop 0.11.11)
+
+- Control, paste and target-picker preparation are read-only functions returning a prepared effect. Only explicit UIA element-unavailable failures receive one fresh read within the original time budget. Window identity, foreground, Bridge observations and the clipboard sequence (for template operations) are rechecked before any effect. Effects are executed outside the retry helper; an uncertain effect is never retried.
+- Read-only observation can reacquire a stale element during startup and after known local submission acceptance, including draft clearance. Existing input state and confirmation requirements are retained.
+- Only explicitly unsupported optional UIA properties/patterns are treated as absent; other provider errors invalidate the observation. Ambiguous trees and failed cleanup remain fail-closed. Uncertain selection failures no longer fall back to keyboard selection.
+- Bridge recovery exhaustion is reported as an unknown delivery rather than a generic worker exit. Disk-log disposal failures do not replace the original session result.
+- Regression tests inject transient and persistent read errors, a failed revalidation, and unsupported versus unknown property errors. These offline tests do not establish that the real Phoenix provider is stable. Live validation is restricted to permitted test environments.

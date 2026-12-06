@@ -17,6 +17,24 @@ pub fn stale_read_delay(code:u32,remaining:Option<Duration>)->Option<Duration>{
     let delay=Duration::from_millis(500);
     (code==ELEMENT_NOT_AVAILABLE&&remaining.is_none_or(|r|r>delay)).then_some(delay)
 }
+// A caller supplies only a read/prepare operation, not an effect. The
+// operation is repeated at most once; recovery never handles a second error.
+pub fn retry_read_once<T,E>(mut read:impl FnMut()->Result<T,E>,
+    mut recover:impl FnMut(&E)->Result<bool,E>)->Result<T,E>{
+    match read(){
+        Err(e) if recover(&e)?=>read(),
+        other=>other,
+    }
+}
+// The effect closure is invoked only after complete preparation and fresh
+// external validation. Its error can never enter retry_read_once.
+pub fn prepare_then_effect<T,U,E>(read:impl FnMut()->Result<T,E>,
+    recover:impl FnMut(&E)->Result<bool,E>,validate:impl FnOnce()->Result<(),E>,
+    effect:impl FnOnce(T)->Result<U,E>)->Result<U,E>{
+    let prepared=retry_read_once(read,recover)?;
+    validate()?;
+    effect(prepared)
+}
 // A passive reacquisition must fit both the session and result-wait budget.
 pub fn read_retry_deadline(session:Option<Instant>,boundary:Option<Instant>)->Option<Instant>{
     match (session,boundary){
@@ -230,6 +248,41 @@ mod tests{
         assert!(!gate.due(t+Duration::from_millis(1250),false));
         gate.reset();
         assert!(gate.due(t+Duration::from_millis(1250),false));
+    }
+    #[test]fn read_retry_reconstructs_evidence_once_and_never_retries_an_effect(){
+        use std::cell::Cell;
+        // All three UIA effect paths share this exact prepare/effect driver.
+        // Model each read boundary with stale, persistent, fatal, expired,
+        // external-validation and post-effect failures.
+        for stage in ["control","paste","target"]{
+            for fault in 0..7{
+                let calls=Cell::new(0);
+                let effects=Cell::new(0);
+                let validation=Cell::new(0);
+                let result=prepare_then_effect(||{
+                    let n=calls.get();calls.set(n+1);
+                    match (fault,n){(1,0)|(2,_)=>Err(ELEMENT_NOT_AVAILABLE),
+                        (3,0)=>Err(0x80010108),(4,0)=>Err(ELEMENT_NOT_AVAILABLE),_=>Ok(n)}
+                },|code|Ok(*code==ELEMENT_NOT_AVAILABLE&&fault!=4),
+                ||{validation.set(validation.get()+1);if fault==5{Err(0x80004004)}else{Ok(())}},
+                |prepared|{
+                    effects.set(effects.get()+1);
+                    assert_eq!(prepared,calls.get()-1);
+                    if fault==6{Err(ELEMENT_NOT_AVAILABLE)}else{Ok(())}
+                });
+                assert_eq!(calls.get(),if matches!(fault,1|2){2}else{1},"{stage}/{fault}");
+                assert_eq!(validation.get(),if matches!(fault,0|1|5|6){1}else{0},"{stage}/{fault}");
+                assert_eq!(effects.get(),if matches!(fault,0|1|6){1}else{0},"{stage}/{fault}");
+                assert_eq!(result.is_ok(),matches!(fault,0|1),"{stage}/{fault}");
+            }
+        }
+    }
+    #[test]fn read_retry_does_not_run_again_when_revalidation_fails(){
+        use std::cell::Cell;
+        let calls=Cell::new(0);
+        let r:Result<(),u32>=retry_read_once(||{calls.set(calls.get()+1);Err(ELEMENT_NOT_AVAILABLE)},
+            |_|Err(0x80004004));
+        assert_eq!(r,Err(0x80004004));assert_eq!(calls.get(),1);
     }
     #[test]fn recovery_budget_is_bounded_even_after_suspend(){
         assert!(!recovery_expired(2,Duration::from_secs(239)));
