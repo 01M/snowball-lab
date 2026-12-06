@@ -168,3 +168,7 @@ User screenshot of scrolled dev.18 Endgame at normal English layout shows eligib
 ## Host evidence H14 — measurement opt-out and reset, 2026-12-06
 
 User completed the four requested steps (disable measurements, redraw Endgame, confirm counters unchanged, reset). Final dev.18 Performance screenshot shows Enable measurements and No measurements yet, confirming disabled state and empty counters. Counter stability before reset is user-confirmed, not independently visible in final screenshot. No overlap observed in the sampled Performance layout. Restart default-disabled state, exact installed digest, environment, external frame responsiveness, memory and storage continuity remain pending. Next: capture pre-restart Storage, close Phoenix normally, reopen, compare Storage and verify Performance remains disabled/empty before fresh gameplay. No source changes.
+
+## Host evidence H15 — normal restart, 2026-12-06
+
+User reports the requested restart verification passed. Storage continuity and Performance remaining disabled/empty are user-reported; no pre/post screenshots, numeric counts or independent artifact identity verification supplied. Record as manual user attestation, not a fully evidenced storage durability test. No gameplay or storage manipulation requested during restart check. Next: EN/RU normal/narrow/short layout acceptance, remaining control checks and external responsiveness/memory measurements. No source changes.
