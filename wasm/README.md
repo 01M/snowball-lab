@@ -7,8 +7,8 @@ The recommended installation is the ready-made [stable WASM release](https://git
 | Track | Status |
 | --- | --- |
 | Stable installation / distribution | v2.1.2; unchanged. |
-| Development source (main) | 2.2.0-dev.18, targeted fix for dev.17 Planner/Endgame overlap; CI and host retest pending. |
-| Latest verified development build | dev.17, CI #97, 252/252 native tests, WASM 398,894 bytes, zero native/guest warnings, both benchmarks passed. |
+| Development source (main) | 2.2.0-dev.18, targeted fix for dev.17 Planner/Endgame overlap; CI #98 passed; host retest pending. |
+| Latest verified development build | dev.18, CI #98, 252/252 native tests, WASM 398,459 bytes, zero native/guest warnings, both benchmarks passed. |
 | Phoenix acceptance | In progress; dev.17 legacy smoke sampled, blocking Economy layout defect H04. No release acceptance. |
 
 The Economy Update adds the dated complete reference, remaining-cost estimate, multi-level strategy planner, MAX forecast and paired payback, independent Endgame projection and optional retained receipt comparison. AnySpace remains the default collection rule; FullYield is an explicitly selected alternative. The stable one-step simulator, observer and storage formats are retained. The candidate also includes opt-in performance measurements and isolated synthetic probes.

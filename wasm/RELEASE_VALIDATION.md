@@ -7,12 +7,14 @@ This is the single active candidate checklist. Historical evidence remains in [R
 | Item | Evidence |
 | --- | --- |
 | Stable | v2.1.2, published 2026-12-03; distribution ref cb7e78e38d65389a71a96d1540a5d9d276330 |
-| Latest verified development build (rejected for host UI) | dev.17, source commit aea586e1c344e9697aa76df46f72a8b4cdbeac3a, [CI #97](https://github.com/01M/snowball-lab/actions/runs/47437577414), job 145406568079 |
+| Previous development build (rejected for host UI) | dev.17, source commit aea586e1c344e9697aa76df46f72a8b4cdbeac3a, [CI #97](https://github.com/01M/snowball-lab/actions/runs/47437577414), job 145406568079 |
 | Native and WASM | 252/252, 1.42s; zero native/guest compiler warnings; both benchmark suites passed; 43/43 comparable Planner work counts unchanged from dev.16 |
 | Exact dev.17 WASM (historical) | 398,894 bytes; SHA-256 `df87a5de79fadeebd87e0b1b6dc400fa1e8b408e49c46b7695a9be1b38839f6a` from build log |
-| CI artifact | [snowball-wasm](https://github.com/01M/snowball-lab/actions/runs/47437577414/artifacts/15894424610); ZIP digest 236ace38c7857f5d8910462c76717013aa9ed8576ef6614eb368c46578c569c5; expires 2026-12-18T22:25:22Z. Local binary verification still required. |
-| Next host candidate | dev.18 layout fix in source; CI pending. Do not treat dev.17 as accepted or reuse its hash for dev.18. Record new exact CI artifact before installing. |
-| Current host evidence for 2.2.0 | dev.17 H01–H04: initial and eight legacy views sampled; Shop MAX and default Endgame values agree; Planner/Endgame stepper overlap is a release blocker. dev.18 targeted layout fix pending CI and host retest. Exact local hash, backup and full host acceptance remain pending. |
+| Historical dev.17 CI artifact | [snowball-wasm](https://github.com/01M/snowball-lab/actions/runs/47437577414/artifacts/15894424610); ZIP digest 236ace38c7857f5d8910462c76717013aa9ed8576ef6614eb368c46578c569c5; expires 2026-12-18T22:25:22Z. Local binary verification still required. |
+| Current host candidate | dev.18, source commit 7fdf3e4fee0e59c49e24f8843edaed7ea2d86ddd, [CI #98](https://github.com/01M/snowball-lab/actions/runs/47615498857), job 145974587121; 252/252 tests, 1.73s, both benchmark suites and component verification passed; zero compiler warnings. |
+| Exact dev.18 WASM | 398,459 bytes; SHA-256 `2447684e8435f4aca01daF7403ff1738f89242f95bd58853235aeff6891aa51a` (case-insensitive) from CI log. |
+| Current CI artifact | [snowball-wasm](https://github.com/01M/snowball-lab/actions/runs/47615498857/artifacts/15973745546); ZIP digest efd9cb10a3b2d426821649b8f33ca71bc4e056f63a593ad1102b475bf1b009d0; expires 2026-12-20T06:00:09Z. Local verification pending. |
+| Current host evidence for 2.2.0 | dev.17 H01–H04: initial and eight legacy views sampled; Shop MAX and default Endgame values agree; Planner/Endgame stepper overlap is a release blocker. dev.18 targeted layout fix passed CI #98; host retest pending. Exact local hash, backup and full host acceptance remain pending. |
 | Runtime scope | Passive observer, gateway grant only; no new dependencies, storage format changes, gameplay requests or automated purchases. |
 
 ## Audit resolution and acceptance gates
@@ -25,14 +27,14 @@ This is the single active candidate checklist. Historical evidence remains in [R
 | E04 | dev.11 #91, history availability metadata | Source labels and unavailable-history presentation; no destructive test. |
 | E05 | dev.14 #94, partial/fallback and frozen forecast | Non-MAX current/frozen UI if genuine test account is available; native coverage otherwise remains a disclosed gap. |
 | E06 | dev.11 #91, retention gap and coverage caveat | Personal Endgame with eligible MAX sample and honest unavailable states. |
-| E07 | dev.15 #95 source/CI; H04 confirms a blocking host overlap | dev.18 flat-stepper fix pending CI and actual host retest, both languages and sizes; other new layouts still to inspect. |
+| E07 | dev.15 #95 source/CI; H04 confirms a blocking host overlap | dev.18 flat-stepper fix passed CI #98; actual host retest pending, both languages and sizes; other new layouts still to inspect. |
 | E08 | dev.16 #96, instrumentation | Actual timing report and external responsiveness checks; evaluate budget before release. |
 | E09 | dev.17 CI #97, 252/252, no compiler warnings, both harnesses, source review | Source/CI accepted; final host/release review remains. |
 | E10 | Protocol below | Exact candidate, real host regression and release artifact acceptance. |
 
 ## A. Build and artifact identity (required before installation)
 
-- [x] Record exact candidate source commit, CI run/job, version and build-log component hash (above); pinned Rust nightly-2026-11-20, SDK 3c0869fec4353e1dd46355c78f9b515c9eb0ffda, Binaryen 133. CI: 252/252, both benchmark assertions, WASM and checksum step passed, no compiler warnings; all 43 comparable work counts unchanged. This is CI evidence, not a locally verified download.
+- [x] Record exact dev.18 candidate source commit, CI run/job, version and build-log component hash (above); pinned Rust nightly-2026-11-20, SDK 3c0869fec4353e1dd46355c78f9b515c9eb0ffda, Binaryen 133. CI #98: 252/252, both benchmark assertions, WASM and checksum step passed, no compiler warnings. This is CI evidence, not a locally verified download.
 - [ ] Download the **snowball-wasm** artifact from that exact successful CI run. Extract to a new directory. Compare SHA256SUMS.txt to Get-FileHash -Algorithm SHA256 on snowball-lab.wasm (not the uploaded ZIP digest). Record byte count. If mismatch, stop.
 - [ ] Record Phoenix/Sunbird version, machine (PC/VM, CPU/RAM), window size and build hash. Close Phoenix normally; back up active plugin storage and keep the stable installer binary. Do not delete, reset or overwrite history as a test. Keep plugin identity snowball-lab. Install candidate locally, not from stable URL. Check header/version and Diagnostics; capture redacted counts and storage status before and after.
 - [ ] Confirm latest stable release and distribution are unchanged. No tag, draft, publish or stable URL update during candidate testing.
@@ -103,3 +105,5 @@ Two further user screenshots show dev.17 Saved analytics / Balance history / Wid
 Three screenshots of dev.17: Shop, Planner (Strategy, default settings), Endgame (default settings). Shop reports 30/30 levels and MAX effects; no observed defect in this view. Planner: horizon label/controls overlap collection policy and explanatory text. Endgame: horizon and starting snowballs labels/buttons overlap. This occurs even at the shown normal width, not just a narrow window; controls are not reliably distinguishable. Release blocked on E07/E10. Endgame visible numbers agree with model (720 throws, 648 expected hits, 6696 expected gross coins, 360 collects, 719 gathered, ending 34 from 35). No evidence of numerical regression.
 
 Source inspection isolates dev.15 scenario_stepper / scenario_controls nested wrapping rows and columns as the likely layout trigger; actual renderer internals not proven. dev.18 uses separate direct sibling rows with label/value/buttons, identical hooks and boundary predicates to the earlier flat pattern. Endgame inventory uses the same helper. Methodology joins the second navigation row to recover vertical space. Quantile event labels and grids become direct body siblings instead of nesting a Scroll grid in an extra column (preventive simplification; no observed quantile failure yet). No model, dispatch, cache, storage or permission changes. CI pending. Retest Planner and Endgame first, verify every stepper and reset, then Catalog and remaining Economy views. EN/RU and narrow window still required. Do not mark the host gate complete before real screenshots and operation checks. Retain H01–H03 as evidence of dev.17, not blanket acceptance of dev.18.
+
+Dev.18 CI #98 passed; H04 remains a blocking host finding until actual Planner and Endgame retest. Install exact dev.18 artifact, not historical dev.17.
