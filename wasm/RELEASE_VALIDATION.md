@@ -12,7 +12,7 @@ This is the single active candidate checklist. Historical evidence remains in [R
 | Exact WASM candidate | 398,894 bytes; SHA-256 `df87a5de79fadeebd87e0b1b6dc400fa1e8b408e49c46b7695a9be1b38839f6a` from build log |
 | CI artifact | [snowball-wasm](https://github.com/01M/snowball-lab/actions/runs/47437577414/artifacts/15894424610); ZIP digest 236ace38c7857f5d8910462c76717013aa9ed8576ef6614eb368c46578c569c5; expires 2026-12-18T22:25:22Z. Local binary verification still required. |
 | Evidence-only follow-up | Documentation may be ahead of the candidate commit. Install the exact CI #97 artifact, not a rebuild of main. |
-| Current host evidence for 2.2.0 | None; do not assume earlier v2.1.2 acceptance covers Economy Update. |
+| Current host evidence for 2.2.0 | Initial dev.17 host smoke screenshots received 2026-12-06; see H01 below. Exact local artifact hash, backup and full host acceptance still pending. |
 | Runtime scope | Passive observer, gateway grant only; no new dependencies, storage format changes, gameplay requests or automated purchases. |
 
 ## Audit resolution and acceptance gates
@@ -69,4 +69,14 @@ This is the single active candidate checklist. Historical evidence remains in [R
 ### Evidence to return after each test block
 
 Record candidate version/commit/hash/run, environment, test IDs or sections, expected vs actual observations, pass/fail/unavailable/not run, redacted diagnostic report and screenshots of actual layout when useful. Never include private raw account storage or tokens. A host failure is a blocker to investigate, not an instruction to erase data. All unchecked items are open until actual evidence is recorded.
+
+## Host evidence H01 — initial smoke, 2026-12-06
+
+User-provided Overview, Diagnostics / Status and Storage screenshots show Snowball Lab 2.2.0-dev.17 in Sunbird host 2026.12.06.0103-54433f4 (WASM). Initial verified stats receipt 05:46:10 UTC. No personal IDs or raw storage retained here.
+
+- Overview: accepted snapshot, all four upgrades MAX (35 capacity, 6 per collect, 90% listed chance, 10s collect cooldown); inventory full. Lifetime accuracy consistent with displayed counters. Current segment has no recorded throws.
+- Diagnostics: one accepted response, zero rejected, duplicates and cooldowns, no parser warning, one verified stats owner, initial snapshot reconciliation, zero UI errors since load. Incoming gateway only. Shop validated, zero rejected leaderboard observations.
+- Storage: archive 68/256; journal retained 1024/1024, cumulative 1282, evicted 258 (counter conservation holds); catalog 11/40; Hits/Coins/Pelted snapshots 657/140/158, ranks 23/15/15. Archive, journal and Pelted snapshots queued/unconfirmed; remaining displayed collections loaded. Full journal is normal bounded retention, not storage failure. These screenshots establish populated in-memory history, not exact pre/post preservation or disk durability.
+- Result: version/header, initial verified stats, overview layout at shown size, diagnostics status/storage rendering and basic evidence accepted in this sample. No observed blocker. SHA-256 of installed file, backup confirmation, machine and Phoenix version, pre-update counts, reload persistence, other screens, both channels, language/width variations and performance remain unverified. No full checklist row marked complete yet.
+- Next: sampled Leaderboard and Session views, including retained journal/analytics, then Economy. Keep this same candidate unless a defect requires a change.
 
