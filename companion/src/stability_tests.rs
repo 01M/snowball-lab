@@ -62,8 +62,7 @@ fn queued_observation_remains_verifiable_after_long_read_pause(){
     assert!(!resume.sample(ready(ReadObservation::Observed(empty()))));
     assert!(resume.sample(ready(ReadObservation::Observed(empty()))));
     let elapsed=Duration::from_secs(3600);
-    assert!(cycle::result_recovery_due(elapsed,true));
-    assert!(!cycle::result_recovery_due(elapsed,false));
+    assert_eq!(cycle::result_wait(elapsed,Duration::from_secs(8)),cycle::ResultWait::Expired);
     // The existing matching-event verifier takes priority over an
     // expired clock. This fixture exercises component contracts only.
     let (observed,_)=queue.poll().unwrap().unwrap();
@@ -94,8 +93,5 @@ fn stats_only_observation_is_not_a_verified_action(){
     let q=ObservationQueue::default();
     q.publish(stats,||Ok(())).unwrap();
     let (observed,_)=q.recv_timeout(Duration::ZERO).unwrap();
-    assert!(plan::verify_recovery_stats(before,observed,Some(Command::Throw)).is_ok());
     assert!(plan::verify(before,observed,Command::Throw).is_err());
-    let mut changed=observed;changed.snapshot.inventory=Some((18,20,104));
-    assert!(plan::verify_recovery_stats(before,changed,Some(Command::Throw)).is_err());
 }

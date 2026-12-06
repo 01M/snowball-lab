@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$Fixture,[string]$Token,[ValidateRange(10,60)][int]$Seconds=20,[switch]$SelfTest)
+param([switch]$Fixture,[string]$Token,[ValidateRange(10,60)][int]$Seconds=20,[switch]$SelfTest,[switch]$NativeTest)
 # Local WPF provider only. Never binds another application's window.
 $ErrorActionPreference='Stop'
 function Classify-Sample([int]$Before,[int]$After,[string]$First,[string]$Second) {
@@ -41,7 +41,13 @@ if ($Fixture) {
         $edit=[Windows.Controls.TextBox]::new()
         $edit.Text="generation-$($state.Generation)"
         $edit.IsReadOnly=$true
-        [Windows.Automation.AutomationProperties]::SetAutomationId($edit,'fixture-draft')
+        if($NativeTest){
+            $edit.Text="/fixture-generation-$($state.Generation)"
+            [Windows.Automation.AutomationProperties]::SetAutomationId($edit,'chat-composer')
+            [Windows.Automation.AutomationProperties]::SetName($edit,'Local fixture composer')
+        }else{
+            [Windows.Automation.AutomationProperties]::SetAutomationId($edit,'fixture-draft')
+        }
         [void]$hostPanel.Children.Add($edit)
         $noise=[Windows.Controls.ListBox]::new()
         for($i=0;$i -lt (3+($state.Generation%7));$i++){[void]$noise.Items.Add("local item $i")}
@@ -68,9 +74,9 @@ public static class LocalReadFixtureWindow {
 '@
 $nonce=[guid]::NewGuid().ToString('N')
 $title="Snowball local read fixture $nonce"
-$child=Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList @(
-    '-NoProfile','-STA','-File',('"{0}"' -f $PSCommandPath),'-Fixture','-Token',$nonce
-) -PassThru
+$fixtureArgs=@('-NoProfile','-STA','-File',('"{0}"' -f $PSCommandPath),'-Fixture','-Token',$nonce)
+if($NativeTest){$fixtureArgs+= '-NativeTest'}
+$child=Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList $fixtureArgs -PassThru
 function Assert-Fixture {
     $child.Refresh()
     if($child.HasExited -or -not [LocalReadFixtureWindow]::IsWindow($hwnd)){throw 'Fixture closed.'}
@@ -108,6 +114,20 @@ try {
         Start-Sleep -Milliseconds 200
     }while($startup.Elapsed.TotalSeconds -lt 15)
     Assert-Fixture
+    if($NativeTest){
+        $env:SNOWBALL_LOCAL_FIXTURE_HWND=[string]$hwnd.ToInt64()
+        $env:SNOWBALL_LOCAL_FIXTURE_PID=[string]$child.Id
+        $env:SNOWBALL_LOCAL_FIXTURE_TOKEN=$nonce
+        try{
+            $manifest=Join-Path $PSScriptRoot '../Cargo.toml'
+            cargo +nightly-2026-11-20 test --manifest-path $manifest native_local_provider_read -- --ignored --nocapture
+            if($LASTEXITCODE -ne 0){throw 'Native local UIA provider test failed.'}
+        }finally{
+            Remove-Item Env:SNOWBALL_LOCAL_FIXTURE_HWND,Env:SNOWBALL_LOCAL_FIXTURE_PID,Env:SNOWBALL_LOCAL_FIXTURE_TOKEN -ErrorAction SilentlyContinue
+        }
+        Assert-Fixture
+        return
+    }
     $watch=[Diagnostics.Stopwatch]::StartNew()
     $counts=[ordered]@{stable=0;transition=0;inconsistent=0;read_error=0;cached_error=0;cached_differs=0;cached_agrees=0}
     $generations=[Collections.Generic.HashSet[int]]::new()

@@ -177,6 +177,12 @@ jobs:
           cargo +nightly-2026-11-20 test --manifest-path ./companion/Cargo.toml
           if ($LASTEXITCODE -ne 0) { throw 'Companion tests failed' }
 
+      - name: Read changing local WPF tree through native Companion UIA
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -STA -File ./companion/tests/local-uia-read-fixture.ps1 -NativeTest
+          if ($LASTEXITCODE -ne 0) { throw 'Native local UIA integration failed' }
+
       - name: Build native Companion release
         if: (github.event_name == 'workflow_dispatch' && (inputs.companion_package == 'native' || inputs.companion_package == 'desktop')) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[package]'))
         shell: pwsh

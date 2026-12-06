@@ -876,3 +876,14 @@ contents are introduced.
 - Only explicitly unsupported optional UIA properties/patterns are treated as absent; other provider errors invalidate the observation. Ambiguous trees and failed cleanup remain fail-closed. Uncertain selection failures no longer fall back to keyboard selection.
 - Bridge recovery exhaustion is reported as an unknown delivery rather than a generic worker exit. Disk-log disposal failures do not replace the original session result.
 - Regression tests inject transient and persistent read errors, a failed revalidation, and unsupported versus unknown property errors. These offline tests do not establish that the real Phoenix provider is stable. Live validation is restricted to permitted test environments.
+
+### Companion simplification (Desktop 0.11.12)
+
+This entry supersedes the active recovery, automatic draft cleanup and 0.11.11 guard-refactor sections above; earlier entries are retained as history.
+
+- Restore the 0.11.10 UIA control and optional-read behavior. In windows-rs 0.58 an absent COM interface may be represented by an empty error with HRESULT 0. It is not a successful value. Keep mandatory evidence checks and stale-element propagation.
+- Keep the existing read-only snapshot reacquisition during known local submission clearance. Never retry control input. A failed final guard still stops; no new generalized retry layer.
+- Remove automatic recovery queries. After verified local acceptance, wait for the original matching observation for at most 120 seconds (or the earlier session deadline); no extra query, replay or stats-only resynchronization.
+- Pause only at idle boundaries. If the bound window changes during an active draft or unconfirmed submission, stop. Leave all drafts untouched; manual inspection is required before a new session.
+- Keep Bridge v3, DPAPI, saved pairing key and WASM unchanged. Key rotation is moved under an advanced expander. Keep existing report fields for historical compatibility; the retired recovery and cleanup counts remain zero in new sessions.
+- CI runs the existing isolated WPF changing-tree fixture through the native production snapshot reader, with exact fixture PID, HWND and title checks. It is read-only and requires a functioning Windows UIA desktop. This is not a Phoenix compatibility result or a full gameplay test.

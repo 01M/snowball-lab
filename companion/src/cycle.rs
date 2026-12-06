@@ -17,39 +17,12 @@ pub fn stale_read_delay(code:u32,remaining:Option<Duration>)->Option<Duration>{
     let delay=Duration::from_millis(500);
     (code==ELEMENT_NOT_AVAILABLE&&remaining.is_none_or(|r|r>delay)).then_some(delay)
 }
-// A caller supplies only a read/prepare operation, not an effect. The
-// operation is repeated at most once; recovery never handles a second error.
-pub fn retry_read_once<T,E>(mut read:impl FnMut()->Result<T,E>,
-    mut recover:impl FnMut(&E)->Result<bool,E>)->Result<T,E>{
-    match read(){
-        Err(e) if recover(&e)?=>read(),
-        other=>other,
-    }
-}
-// The effect closure is invoked only after complete preparation and fresh
-// external validation. Its error can never enter retry_read_once.
-pub fn prepare_then_effect<T,U,E>(read:impl FnMut()->Result<T,E>,
-    recover:impl FnMut(&E)->Result<bool,E>,validate:impl FnOnce()->Result<(),E>,
-    effect:impl FnOnce(T)->Result<U,E>)->Result<U,E>{
-    let prepared=retry_read_once(read,recover)?;
-    validate()?;
-    effect(prepared)
-}
 // A passive reacquisition must fit both the session and result-wait budget.
 pub fn read_retry_deadline(session:Option<Instant>,boundary:Option<Instant>)->Option<Instant>{
     match (session,boundary){
         (Some(a),Some(b))=>Some(a.min(b)),
         (a,b)=>a.or(b),
     }
-}
-// Read-only recovery probes are intentionally infrequent during an outage.
-pub const MAX_RECOVERY_PROBES:u32=3;
-pub const MAX_RECOVERY_DURATION:Duration=Duration::from_secs(240);
-pub fn recovery_expired(attempt:u32,elapsed:Duration)->bool{
-    attempt>=MAX_RECOVERY_PROBES||elapsed>=MAX_RECOVERY_DURATION
-}
-pub fn recovery_backoff(attempt:u32)->Duration{
-    Duration::from_secs(15u64<<attempt.min(3))
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum ResultWait{Normal,Late,Expired}
@@ -58,37 +31,9 @@ pub fn result_wait(elapsed:Duration,normal:Duration)->ResultWait{
     else if elapsed>=normal{ResultWait::Late}
     else{ResultWait::Normal}
 }
-// Only called after accepted input, current empty-composer validation,
-// and examination of available observations. A long pause may skip Late.
-pub fn result_recovery_due(elapsed:Duration,unlimited:bool)->bool{
-    unlimited&&elapsed>=Duration::from_secs(30)
-}
-// Force a new observation at the existing wait transitions; do not extend
-// timeouts by throttling. The 30s recovery boundary is for the regular
-// unlimited result path; template recovery already uses a 30s normal wait.
-pub fn result_boundary_due(elapsed:Duration,normal:Duration,late_reported:bool,recovery_at_30:bool)->bool{
-    elapsed>=LATE_RESULT_LIMIT||(!late_reported&&elapsed>=normal)||
-        (recovery_at_30&&elapsed>=Duration::from_secs(30))
-}
-// Provenance comes from a successful paste or a completed input transition,
-// never a prefix match against arbitrary user text.
-pub enum InterruptedDraft<'a>{Exact(&'a str),Command{command:Command,accepted_tab:bool}}
-impl<'a> InterruptedDraft<'a>{
-    pub fn from_phase(command:Command,phase:crate::prepare::Phase)->Option<Self>{
-        use crate::prepare::Phase;
-        if command==Command::Throw{return None;}
-        match phase{
-            Phase::AwaitMenu|Phase::AwaitSelection=>Some(Self::Command{command,accepted_tab:false}),
-            Phase::AwaitDraft|Phase::ReadyToSubmit=>Some(Self::Command{command,accepted_tab:true}),
-            _=>None,
-        }
-    }
-    pub fn matches(&self,value:&str)->bool{
-        !value.is_empty()&&match self{
-            Self::Exact(expected)=>*expected==value,
-            Self::Command{command,accepted_tab}=>value==command.text()||(*accepted_tab&&command.draft_observed(value)),
-        }
-    }
+// Force fresh observation at the normal/late boundaries without new input.
+pub fn result_boundary_due(elapsed:Duration,normal:Duration,late_reported:bool)->bool{
+    elapsed>=LATE_RESULT_LIMIT||(!late_reported&&elapsed>=normal)
 }
 // Read-only pause samples may be temporarily stale, but a persistent
 // provider failure is not a normal focus pause. Missing composer remains
@@ -202,27 +147,6 @@ impl Scheduler{
 #[cfg(test)]
 mod tests{
     use super::*;
-    #[test]fn interrupted_draft_is_exact_and_never_post_submit(){
-        use crate::prepare::Phase;
-        let t=InterruptedDraft::Exact("/throw target:@fixture");
-        assert!(t.matches("/throw target:@fixture"));
-        for value in ["","/throw","/throw target:@other","/throw target:@fixture ","ordinary text"]{
-            assert!(!t.matches(value));
-        }
-        for command in [Command::Stats,Command::Collect]{
-            let typed=InterruptedDraft::from_phase(command,Phase::AwaitMenu).unwrap();
-            let ready=InterruptedDraft::from_phase(command,Phase::ReadyToSubmit).unwrap();
-            let draft=format!("{} ",command.text());
-            assert!(typed.matches(command.text()));
-            assert!(!typed.matches(&draft));
-            assert!(ready.matches(&draft));
-            assert!(!ready.matches(&format!("{} extra",command.text())));
-            for phase in [Phase::Initial,Phase::AwaitClear,Phase::Finished,Phase::Stopped]{
-                assert!(InterruptedDraft::from_phase(command,phase).is_none());
-            }
-        }
-        assert!(InterruptedDraft::from_phase(Command::Throw,Phase::ReadyToSubmit).is_none());
-    }
     #[test]fn focus_resume_requires_two_consecutive_ready_samples(){
         let mut gate=ResumeGate::default();
         for ready in [false,true,false,true,false,false,true]{
@@ -248,51 +172,6 @@ mod tests{
         assert!(!gate.due(t+Duration::from_millis(1250),false));
         gate.reset();
         assert!(gate.due(t+Duration::from_millis(1250),false));
-    }
-    #[test]fn read_retry_reconstructs_evidence_once_and_never_retries_an_effect(){
-        use std::cell::Cell;
-        // All three UIA effect paths share this exact prepare/effect driver.
-        // Model each read boundary with stale, persistent, fatal, expired,
-        // external-validation and post-effect failures.
-        for stage in ["control","paste","target"]{
-            for fault in 0..7{
-                let calls=Cell::new(0);
-                let effects=Cell::new(0);
-                let validation=Cell::new(0);
-                let result=prepare_then_effect(||{
-                    let n=calls.get();calls.set(n+1);
-                    match (fault,n){(1,0)|(2,_)=>Err(ELEMENT_NOT_AVAILABLE),
-                        (3,0)=>Err(0x80010108),(4,0)=>Err(ELEMENT_NOT_AVAILABLE),_=>Ok(n)}
-                },|code|Ok(*code==ELEMENT_NOT_AVAILABLE&&fault!=4),
-                ||{validation.set(validation.get()+1);if fault==5{Err(0x80004004)}else{Ok(())}},
-                |prepared|{
-                    effects.set(effects.get()+1);
-                    assert_eq!(prepared,calls.get()-1);
-                    if fault==6{Err(ELEMENT_NOT_AVAILABLE)}else{Ok(())}
-                });
-                assert_eq!(calls.get(),if matches!(fault,1|2){2}else{1},"{stage}/{fault}");
-                assert_eq!(validation.get(),if matches!(fault,0|1|5|6){1}else{0},"{stage}/{fault}");
-                assert_eq!(effects.get(),if matches!(fault,0|1|6){1}else{0},"{stage}/{fault}");
-                assert_eq!(result.is_ok(),matches!(fault,0|1),"{stage}/{fault}");
-            }
-        }
-    }
-    #[test]fn read_retry_does_not_run_again_when_revalidation_fails(){
-        use std::cell::Cell;
-        let calls=Cell::new(0);
-        let r:Result<(),u32>=retry_read_once(||{calls.set(calls.get()+1);Err(ELEMENT_NOT_AVAILABLE)},
-            |_|Err(0x80004004));
-        assert_eq!(r,Err(0x80004004));assert_eq!(calls.get(),1);
-    }
-    #[test]fn recovery_budget_is_bounded_even_after_suspend(){
-        assert!(!recovery_expired(2,Duration::from_secs(239)));
-        assert!(recovery_expired(3,Duration::ZERO));
-        assert!(recovery_expired(0,MAX_RECOVERY_DURATION));
-        assert!(recovery_expired(0,Duration::from_secs(3600)));
-    }
-    #[test]fn recovery_backoff_is_capped(){
-        assert_eq!((0..6).map(|n|recovery_backoff(n).as_secs()).collect::<Vec<_>>(),vec![15,30,60,120,120,120]);
-        assert_eq!(recovery_backoff(u32::MAX),Duration::from_secs(120));
     }
     #[test]fn late_result_wait_has_hard_boundary(){
         for normal in [Duration::from_secs(8),Duration::from_secs(30)]{
@@ -336,30 +215,14 @@ mod tests{
         h.clear();
         assert!(!h.stale());
     }
-    #[test]fn recovery_boundary_is_not_lost_after_a_long_pause(){
-        for elapsed in [Duration::ZERO,Duration::from_millis(29999),Duration::from_secs(30),
-            Duration::from_secs(119),LATE_RESULT_LIMIT,Duration::from_secs(3600)]{
-            assert!(!result_recovery_due(elapsed,false));
-            assert_eq!(result_recovery_due(elapsed,true),elapsed>=Duration::from_secs(30));
+    #[test]fn passive_result_boundaries_never_schedule_an_extra_action(){
+        for normal in [Duration::from_secs(8),Duration::from_secs(30)]{
+            assert!(!result_boundary_due(normal-Duration::from_millis(1),normal,false));
+            assert!(result_boundary_due(normal,normal,false));
+            assert!(!result_boundary_due(normal+Duration::from_millis(1),normal,true));
+            assert!(result_boundary_due(LATE_RESULT_LIMIT,normal,true));
+            assert_eq!(result_wait(Duration::from_secs(3600),normal),ResultWait::Expired);
         }
-        assert_eq!(result_wait(LATE_RESULT_LIMIT,Duration::from_secs(8)),ResultWait::Expired);
-        assert!(result_recovery_due(LATE_RESULT_LIMIT,true));
-    }
-    #[test]fn passive_result_boundaries_do_not_extend_existing_timeouts(){
-        let ms=Duration::from_millis;
-        let normal=Duration::from_secs(8);
-        assert!(!result_boundary_due(ms(7999),normal,false,true));
-        assert!(result_boundary_due(ms(8000),normal,false,true));
-        assert!(!result_boundary_due(ms(8001),normal,true,true));
-        assert!(!result_boundary_due(ms(29999),normal,true,true));
-        assert!(result_boundary_due(ms(30000),normal,true,true));
-        assert!(!result_boundary_due(ms(30000),normal,true,false));
-        let template=Duration::from_secs(30);
-        assert!(!result_boundary_due(ms(29999),template,false,false));
-        assert!(result_boundary_due(ms(30000),template,false,false));
-        assert!(!result_boundary_due(ms(30001),template,true,false));
-        assert!(result_boundary_due(LATE_RESULT_LIMIT,template,true,false));
-        assert!(result_boundary_due(LATE_RESULT_LIMIT,normal,true,true));
     }
     #[test]fn unlimited_has_no_fixed_step_or_time_budget(){
         let t=Instant::now();
