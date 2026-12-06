@@ -15,7 +15,9 @@ This is the single active candidate checklist. Historical evidence remains in [R
 | Exact dev.18 WASM | 398,459 bytes; SHA-256 `2447684e8435f4aca01daF7403ff1738f89242f95bd58853235aeff6891aa51a` (case-insensitive) from CI log. |
 | Historical dev.18 CI artifact | [snowball-wasm](https://github.com/01M/snowball-lab/actions/runs/47615498857/artifacts/15973745546); ZIP digest efd9cb10a3b2d426821649b8f33ca71bc4e056f63a593ad1102b475bf1b009d0; expires 2026-12-20T06:00:09Z. Local verification pending. |
 | Current host evidence for 2.2.0 | dev.17 H01–H04: initial and eight legacy views sampled; Shop MAX and default Endgame values agree; Planner/Endgame stepper overlap is a release blocker. dev.18 H05 confirms no overlap at the shown English/default layout; control operation and other widths/languages remain pending. Exact local hash, backup and full host acceptance remain pending. |
-| Current candidate | dev.19 presentation-only polish; source commit is the commit introducing this row, exact CI run, checksum and host verification pending. |
+| Current candidate | dev.19 presentation-only polish, source commit 511d94f795b1b55e4170413061b9555089c99cf6; [CI #99](https://github.com/01M/snowball-lab/actions/runs/47618934512), job 145985370796, 252/252 native tests (2.31s), both benchmark suites and component verification passed. |
+| Exact dev.19 WASM | 398,760 bytes; SHA-256 `07f4346da3559e5f0802c9d342f2ee28b2e6f07ba4100d3be9492632f3bd4b95` from build log. |
+| Current CI artifact | [snowball-wasm](https://github.com/01M/snowball-lab/actions/runs/47618934512/artifacts/15974413896); ZIP digest dc031ca0f5ebab6a699adef66e3db5a2800c176f1df050fe6ba2a1af00f3491e; expires 2026-12-20T06:42:14Z. Local verification and short host smoke pending. |
 | Runtime scope | Passive observer, gateway grant only; no new dependencies, storage format changes, gameplay requests or automated purchases. |
 
 ## Audit resolution and acceptance gates
@@ -39,7 +41,7 @@ User elected to stop extended repetitive manual testing after H16 and proceed wi
 
 ## A. Build and artifact identity (required before installation)
 
-- [ ] Record exact dev.19 candidate source commit, CI run/job, version and build-log component hash. Historical dev.18 evidence above; pinned Rust nightly-2026-11-20, SDK 3c0869fec4353e1dd46355c78f9b515c9eb0ffda, Binaryen 133. CI #98: 252/252, both benchmark assertions, WASM and checksum step passed, no compiler warnings. This is CI evidence, not a locally verified download.
+- [x] Record exact dev.19 candidate source commit, CI run/job, version and build-log component hash (above); pinned Rust nightly-2026-11-20, SDK 3c0869fec4353e1dd46355c78f9b515c9eb0ffda, Binaryen 133. CI #99: 252/252, both benchmark suites, WASM and checksum step passed. This is CI evidence, not a locally verified download.
 - [ ] Download the **snowball-wasm** artifact from that exact successful CI run. Extract to a new directory. Compare SHA256SUMS.txt to Get-FileHash -Algorithm SHA256 on snowball-lab.wasm (not the uploaded ZIP digest). Record byte count. If mismatch, stop.
 - [ ] Record Phoenix/Sunbird version, machine (PC/VM, CPU/RAM), window size and build hash. Close Phoenix normally; back up active plugin storage and keep the stable installer binary. Do not delete, reset or overwrite history as a test. Keep plugin identity snowball-lab. Install candidate locally, not from stable URL. Check header/version and Diagnostics; capture redacted counts and storage status before and after.
 - [ ] Confirm latest stable release and distribution are unchanged. No tag, draft, publish or stable URL update during candidate testing.
