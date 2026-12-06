@@ -1,23 +1,37 @@
-# ❄️ Snowball Lab 2.1.2 — Two Channels, One Game
+# ❄️ Snowball Lab 2.2.0 — Economy Update
 
-Snowball Lab now supports both Snowball Bot channels automatically.
+Plan your next upgrade, explore the road to MAX, and understand what happens after your final upgrade — all inside Snowball Lab.
 
 ## What's new
 
-- Play in either supported channel without changing any plugin settings.
-- Personal stats, session history, event journal and shop observations share the same account state.
-- Existing duplicate and response-order protections remain active.
+- **Complete upgrade catalog:** all 30 upgrade levels, reference prices and effects, observed quotes, and estimated remaining cost. Reference values are dated and distinguished from observed shop data.
+- **Strategy Planner:** compare modeled purchase sequences for maximum hits, maximum ending coins or fastest progression to MAX. Choose a throw interval, planning horizon and collection policy, then calculate explicitly.
+- **MAX forecast:** explore time-to-MAX outcomes for a selected plan, including model quantiles and runs that do not reach MAX. Retained snapshots remain distinct from current account inputs.
+- **Upgrade payback:** compare the next level of one upgrade with a no-purchase baseline, including first and sustained recovery through the selected horizon.
+- **Endgame analytics:** project fully upgraded gameplay and, when enough compatible retained observations are available, compare your actual receipt-span rates with the same-span reference model.
+- **Collection policies:** choose between collecting whenever space is available and waiting for the full shovel yield to fit in Planner and Endgame. Legacy Comparison and Simulation retain their original behavior.
+- **Interface and diagnostics:** grouped Economy navigation and catalog, English/Russian labels, and optional local performance diagnostics with isolated synthetic probes.
 
-Snowball Lab continues to observe incoming game messages only. No new permissions, automated gameplay or extra requests are required.
+## How to use it
+
+Run `/stats` for yourself and open Snowball Lab. Use `/upgrade` to observe current shop offers. Open Economy to explore the catalog, Planner or Endgame. Calculations are local and hypothetical; Refresh does not send game commands or start heavy planning calculations.
+
+Forecasts are estimates, not guaranteed rewards or globally optimal strategies. Personal comparisons include pauses and depend on retained observations, not necessarily complete activity. Some account-dependent calculations are unavailable without compatible fresh stats.
 
 ## Updating
 
-Install again through the same stable Sunbird URL after publication and distribution:
+After publication and distribution, install again through the same stable Sunbird URL:
 
 ```text
 https://raw.githubusercontent.com/01M/snowball-lab/distribution/snowball-lab.wasm
 ```
 
-Or download the WASM from the release assets. Back up existing plugin storage and update in place; the plugin identity and storage format are unchanged. Run `/stats` for yourself after updating.
+Or download the WASM from the release assets and verify its checksum. Close Phoenix normally, back up your existing plugin storage and update in place. The plugin identity and storage format are unchanged from v2.1.2. Run `/stats` for yourself after updating.
 
-[Previous release](https://github.com/01M/snowball-lab/releases/tag/v2.1.1) · [Full changelog](https://github.com/01M/snowball-lab/blob/main/CHANGELOG.md) · [Report an issue](https://github.com/01M/snowball-lab/issues/new/choose)
+Snowball Lab remains a passive observer: no automated gameplay, purchases, additional permissions or external services.
+
+## Validation and known limitations
+
+Development candidate dev.19 passed 252 native regression tests, both native benchmark suites and WASM component verification. Sampled Windows/Phoenix host checks covered MAX-account analytics, the main Economy views and guest performance. Non-MAX interactive host paths, the full window-size/language matrix and external frame/memory measurements were not exhaustively verified. Guest timings are not host frame latency. See the [validation ledger](https://github.com/01M/snowball-lab/blob/main/wasm/RELEASE_VALIDATION.md) for precise evidence and remaining gates.
+
+[Previous release](https://github.com/01M/snowball-lab/releases/tag/v2.1.2) · [Full changelog](https://github.com/01M/snowball-lab/blob/main/CHANGELOG.md) · [Report an issue](https://github.com/01M/snowball-lab/issues/new/choose)
