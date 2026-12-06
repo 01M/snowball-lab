@@ -28,7 +28,7 @@ This is the single active candidate checklist. Historical evidence remains in [R
 | E05 | dev.14 #94, partial/fallback and frozen forecast | Non-MAX current/frozen UI if genuine test account is available; native coverage otherwise remains a disclosed gap. |
 | E06 | dev.11 #91, retention gap and coverage caveat | Personal Endgame with eligible MAX sample and honest unavailable states. |
 | E07 | dev.15 #95 source/CI; H04 confirms a blocking host overlap | dev.18 H05 confirms visual correction at shown normal width in EN; control operation, RU/narrow/short layouts and other sections remain pending. |
-| E08 | dev.16 #96, instrumentation | Actual timing report and external responsiveness checks; evaluate budget before release. |
+| E08 | dev.16 #96 instrumentation; H10–H11 guest synthetic, cache and tree timings | Personal comparison unavailable, gateway timings, external responsiveness, environment and measurement lifecycle remain pending. |
 | E09 | dev.17 CI #97, 252/252, no compiler warnings, both harnesses, source review | Source/CI accepted; final host/release review remains. |
 | E10 | Protocol below | Exact candidate, real host regression and release artifact acceptance. |
 
@@ -127,3 +127,33 @@ Two dev.18 screenshots show MAX forecast and Payback (Bigger Pockets selected), 
 ## Host evidence H09 — remaining Economy screens, 2026-12-06
 
 Four user screenshots show dev.18 Catalog, Comparison, Simulation and Timing in English at the shown normal width. Catalog: 30/30 levels completed; dated reference 2026-12-03, 19 reference / 11 observed entries. Visible Bigger Pockets levels 1–6 have correct prices/effects (20/5→8, 30/8→11, 45/11→14, 68/14→17, 101/17→20, 152/20→23); first five reference, sixth saved with timestamp 2026-12-03 20:18:34 UTC. Lower rows and other upgrade groups not visible. Comparison: 5/10/15s baseline hits 648/324/216 and gross coins 6696/3348/2232 match MAX analytical model; no next-level offers. Simulation: one candidate sequence, no purchases in all three scenarios, simulated and baseline hits agree (647.0/323.7/215.6), ending coins 8579.3/5235.9/4119.3; displayed differences zero. Finite-sample differences from analytical expectations are normal. Timing: observed throw 3s, collect 10s from stats, hypothetical 3–60s with 2s action gap and defaults 5/10/15s; controls visible, operation not yet tested. No observed overlap or blocker in these sampled views. All seven Economy sections have now been visually sampled (Shop on dev.17, remaining six on dev.18); no claim of complete functional, narrow/RU or non-MAX acceptance. H08 disabled-button clicks not reported, so behavior not independently confirmed. Next: opt-in Performance diagnostics, isolated probes first, then actual cache/redraw timings; retain dev.18. No source changes.
+
+## Host evidence H10 — synthetic guest performance, 2026-12-06
+
+User-provided dev.18 aggregate, host 2026.12.06.0103-54433f4, measurements enabled, nonmonotonic millisecond clock, guest only.
+
+| Probe | n | Mean ms | Last ms | Max ms | Max actions | Zero samples |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Strategy 1h | 4 | 49.25 | 49 | 50 | 2110709 | 0 |
+| Strategy 12h | 4 | 68.00 | 65 | 71 | 4290143 | 0 |
+| Cached batch (1000 requests) | 8 | 0.00 | 0 | 0 | 0 | 8 |
+| Fixed-plan MAX 12h | 3 | 15.33 | 15 | 17 | 1088930 | 0 |
+| Shovel payback 12h | 3 | 8.67 | 8 | 9 | 460527 | 0 |
+
+All 22 samples report zero reversed/unsuccessful. Zero means below resolution, not zero cost. Both strategy means and maxima meet provisional 100ms typical/250ms maximum targets numerically. Machine, exact digest, state preservation and external responsiveness unreported; full E08 remains open. No budget or algorithm change warranted.
+
+
+## Host evidence H11 — live Economy guest timings, 2026-12-06
+
+Same reported candidate and host, measurements enabled. Second aggregate contains live metrics only; reset/export scope not established, do not infer cumulative counts.
+
+| Operation | n | Mean ms | Last ms | Max ms | Zero | Max actions | Unsuccessful |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Strategy cold | 1 | 0.00 | 0 | 0 | 1 | 21600 | 0 |
+| Strategy cached | 1 | 0.00 | 0 | 0 | 1 | 0 | 0 |
+| Economy tree construction | 22 | 0.27 | 1 | 2 | 17 | 0 | 0 |
+| Endgame projection | 16 | 0.00 | 0 | 0 | 16 | 1080 | 0 |
+| Endgame comparison | 0 | n/a | n/a | n/a | 0 | 0 | 16 |
+
+No reversed samples. Cold/cache path distinguished; MAX-account cache hit performs no model actions. Tree maximum 2ms meets provisional 16ms investigation threshold numerically; excludes host mount/layout/paint. Personal comparison unavailable is counted unsuccessful by instrumentation (PERFORMANCE.md); exact reason not supplied, no eligible comparison timed. Confirm displayed reason, do not count as a successful comparison or infer a crash. Gateway revalidation not reported. User checked requested interaction steps; external responsiveness, machine and exact candidate digest not reported. Next: eligible natural personal comparison sample if available, gateway revalidation with retained Planner snapshot, opt-out/reset and restart checks. No source changes.
+
