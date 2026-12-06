@@ -9,6 +9,54 @@ internal sealed class DiagnosticWorker(string executable)
     private Process? process;
     private readonly ConcurrentQueue<string> output = new();
     private int queued, dropped;
+    private readonly object logLock = new();
+    private StreamWriter? sessionLog;
+    private string[] logSecrets = [];
+    private bool logFailed;
+    internal static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SnowballLab", "Companion", "reports", "last-session.log");
+    internal string LogStatus => logFailed ? "Disk log unavailable or incomplete" : "Full worker log: " + LogPath;
+    internal static string Redact(string line, IEnumerable<string> secrets)
+    {
+        foreach (var secret in secrets.Where(s => !string.IsNullOrEmpty(s)))
+            line = line.Replace(secret, "[redacted]", StringComparison.OrdinalIgnoreCase);
+        return line;
+    }
+    private void OpenLog(string key, SessionRequest request)
+    {
+        lock (logLock)
+        {
+            logFailed = false;
+            logSecrets = request.Template is { } template ? [key, template.Hash, template.Decoded] : [key];
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+                sessionLog = new StreamWriter(LogPath, false, new UTF8Encoding(false)) { AutoFlush = true };
+                sessionLog.WriteLine($"[{DateTimeOffset.Now:O}] Session started");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { logFailed = true; sessionLog?.Dispose(); sessionLog = null; }
+        }
+    }
+    private void CloseLog()
+    {
+        lock (logLock)
+        {
+            try { sessionLog?.Dispose(); }
+            catch (IOException) { logFailed = true; }
+            finally { sessionLog = null; logSecrets = []; }
+        }
+    }
+    private void Persist(string line)
+    {
+        lock (logLock)
+        {
+            if (sessionLog is null) return;
+            try { sessionLog.WriteLine($"[{DateTimeOffset.Now:O}] {Redact(line, logSecrets)}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { logFailed = true; try { sessionLog.Dispose(); } catch (IOException) { } sessionLog = null; }
+        }
+    }
     internal bool IsRunning => process is not null;
     internal bool Available => File.Exists(executable);
     internal void Enqueue(string line)
@@ -59,6 +107,7 @@ internal sealed class DiagnosticWorker(string executable)
         bool attached = false;
         try
         {
+            OpenLog(key, request);
             job.Attach(child);
             attached = true;
             var stdout = Pump(child.StandardOutput, "");
@@ -81,13 +130,16 @@ internal sealed class DiagnosticWorker(string executable)
                     await child.WaitForExitAsync();
                 }
             }
-            finally { process = null; }
+            finally { CloseLog(); process = null; }
         }
     }
     private async Task Pump(StreamReader reader, string prefix)
     {
         while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+        {
+            Persist(prefix + line);
             Enqueue(prefix + line);
+        }
     }
     internal void Stop()
     {

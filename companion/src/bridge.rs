@@ -114,9 +114,14 @@ fn read_request(stream: &mut TcpStream, key: &str, deadline: Instant) -> Result<
             }
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() { return Err("request deadline"); }
+        if remaining.is_zero() { return Err("TCP request deadline exceeded"); }
         stream.set_read_timeout(Some(remaining.min(Duration::from_millis(500)))).map_err(|_|"read timeout setup failed")?;
-        let count = stream.read(&mut chunk).map_err(|_|"read failed or timed out")?;
+        let count = match stream.read(&mut chunk) {
+            Ok(n)=>n,
+            Err(e) if matches!(e.kind(),io::ErrorKind::TimedOut|io::ErrorKind::WouldBlock|io::ErrorKind::Interrupted)=>continue,
+            Err(_)=>return Err("TCP read failed"),
+        };
+        if Instant::now()>=deadline{return Err("TCP request deadline exceeded");}
         if count == 0 { return Err(if data.is_empty(){"empty TCP connection"}else{"truncated HTTP request"}); }
         data.extend_from_slice(&chunk[..count]);
         if data.len() > MAX_HEADER+MAX_BODY { return Err("request too large"); }
@@ -186,7 +191,11 @@ pub fn serve(unlimited:bool,mut stopped:impl FnMut()->bool,
                         rejected=rejected.saturating_add(1);
                         let reason=match refused{Ok(_)=>"invalid sequence or session ended",Err(reason)=>reason};
                         if rejected<=5||rejected%20==0{println!("Rejected bridge request #{rejected}: {reason}");}
-                        let _=stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        let reply=match reason{
+                            "TCP request deadline exceeded"=>b"HTTP/1.1 408 Request Timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice(),
+                            _=>b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice(),
+                        };
+                        let _=stream.write_all(reply);
                     }
                 }
             }
@@ -290,6 +299,32 @@ mod tests{
             assert!(result.is_err());
             client.join().unwrap();
         }
+    }
+    #[test]fn split_request_survives_single_read_timeout(){
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr=listener.local_addr().unwrap();
+        let body=fixture_frame().encode();
+        let client=thread::spawn(move||{
+            let mut s=TcpStream::connect(addr).unwrap();
+            let req=request("").replace("Content-Length: 30",&format!("Content-Length: {}",body.len()));
+            s.write_all(format!("{req}\r\n\r\n").as_bytes()).unwrap();
+            thread::sleep(Duration::from_millis(700));
+            s.write_all(body.as_bytes()).unwrap();
+        });
+        let (mut stream,_)=listener.accept().unwrap();
+        let frame=read_request(&mut stream,KEY,Instant::now()+Duration::from_secs(2)).unwrap();
+        assert_eq!(frame.seq,1);
+        client.join().unwrap();
+    }
+    #[test]fn stalled_request_does_not_extend_absolute_deadline(){
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr=listener.local_addr().unwrap();
+        let client=TcpStream::connect(addr).unwrap();
+        let (mut stream,_)=listener.accept().unwrap();
+        let start=Instant::now();
+        assert_eq!(read_request(&mut stream,KEY,start+Duration::from_millis(650)).unwrap_err(),"TCP request deadline exceeded");
+        assert!(start.elapsed()>=Duration::from_millis(650));
+        drop(client);
     }
     #[test]fn actual_loopback_request(){
         let listener=TcpListener::bind("127.0.0.1:0").unwrap();

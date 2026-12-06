@@ -1053,10 +1053,16 @@ fn recover_cycle(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
     let mut baseline=before;
     let mut original:Option<Frame>=None;
     let mut probes=0u32;
+    let recovery_started=Instant::now();
+    let recovery_deadline=recovery_started+cycle::MAX_RECOVERY_DURATION;
+    let deadline=Some(deadline.map_or(recovery_deadline,|d|d.min(recovery_deadline)));
     // Retain a dequeued frame across a focus pause until readiness is checked.
     let mut pending=None;
     println!("Recovery started: original result unverified; gameplay input paused.");
     'recover: loop{
+        if cycle::recovery_expired(probes,recovery_started.elapsed()){
+            return Err("Bridge recovery exhausted; delivery unknown; stop and inspect plugin stream".into());
+        }
         let delay=cycle::recovery_backoff(probes);
         println!("Recovery waiting: {}s before a read-only stats probe.",delay.as_secs());
         let next=Instant::now()+delay;

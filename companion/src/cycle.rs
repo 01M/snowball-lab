@@ -25,6 +25,11 @@ pub fn read_retry_deadline(session:Option<Instant>,boundary:Option<Instant>)->Op
     }
 }
 // Read-only recovery probes are intentionally infrequent during an outage.
+pub const MAX_RECOVERY_PROBES:u32=3;
+pub const MAX_RECOVERY_DURATION:Duration=Duration::from_secs(240);
+pub fn recovery_expired(attempt:u32,elapsed:Duration)->bool{
+    attempt>=MAX_RECOVERY_PROBES||elapsed>=MAX_RECOVERY_DURATION
+}
 pub fn recovery_backoff(attempt:u32)->Duration{
     Duration::from_secs(15u64<<attempt.min(3))
 }
@@ -225,6 +230,12 @@ mod tests{
         assert!(!gate.due(t+Duration::from_millis(1250),false));
         gate.reset();
         assert!(gate.due(t+Duration::from_millis(1250),false));
+    }
+    #[test]fn recovery_budget_is_bounded_even_after_suspend(){
+        assert!(!recovery_expired(2,Duration::from_secs(239)));
+        assert!(recovery_expired(3,Duration::ZERO));
+        assert!(recovery_expired(0,MAX_RECOVERY_DURATION));
+        assert!(recovery_expired(0,Duration::from_secs(3600)));
     }
     #[test]fn recovery_backoff_is_capped(){
         assert_eq!((0..6).map(|n|recovery_backoff(n).as_secs()).collect::<Vec<_>>(),vec![15,30,60,120,120,120]);

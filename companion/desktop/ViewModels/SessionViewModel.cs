@@ -15,6 +15,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private string state = "Idle", pairStatus = "", inventory = "—", coins = "—",
         cooldown = "—", counters = "No counters received", activity = "Ready to connect";
     private bool running, finalizing, settingsWritable = true;
+    private string bridgeStatus = "Not connected";
+    public string BridgeStatus { get => bridgeStatus; private set => Set(ref bridgeStatus, value); }
+    public string DiskLogStatus => worker.LogStatus;
     private readonly SettingsStore settingsStore = SettingsStore.Default();
     private int modeIndex;
     private string own = "", target = "", actions = "collect,throw", steps = "8", gap = "5";
@@ -344,7 +347,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         InventoryPercent = ProgressPercent = 0;
         Inventory = Coins = Cooldown = Batch = Progress = "—"; Channel = "Not bound"; Counters = "Waiting for observation";
         finalizing = false;
-        SetRunning(true); State = "Connecting";
+        SetRunning(true); State = "Connecting"; BridgeStatus = "Waiting for stream";
         TemplateClipboard.Lease? lease = null;
         try
         {
@@ -403,6 +406,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             finally
             {
                 reportBuilder = null;
+                BridgeStatus = BridgeStatus == "Observation lost" ? "Disconnected · observation lost" : "Disconnected";
+                Changed(nameof(DiskLogStatus));
                 SetRunning(false);
                 finalizing = false;
             }
@@ -466,6 +471,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         if (graphChanged) HistoryChanged();
         foreach (var line in lines) AddLog(line);
         LogChanged();
+        Changed(nameof(DiskLogStatus));
         return true;
     }
     internal void Clear() { logEntries.Clear(); VisibleLog.Clear(); LogChanged(); }
@@ -485,6 +491,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     {
         if (observation.Inventory != "—" && !observationReader.Faulted && sessionOutcome?.Faulted != true)
             lastObserved = observation;
+        BridgeStatus = observation.Counters == "Stream ended" ? "Stream ended" : "Observation received";
         Inventory = observation.Inventory; Coins = observation.Coins;
         InventoryPercent = observation.Percent; Cooldown = observation.Cooldown; Batch = observation.Batch;
         Counters = observation.Counters;
@@ -509,6 +516,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             line.StartsWith("Cycle waiting") || line.StartsWith("Cycle timing") || line.StartsWith("Step "))
             Activity = line;
         if (line.StartsWith("Rejected bridge request") || line.StartsWith("Error:")) Activity = line;
+        if (line.StartsWith("Rejected bridge request")) BridgeStatus = "Request rejected · awaiting evidence";
+        if (line.StartsWith("No snapshot for 60s") || line.Contains("Bridge recovery exhausted")) BridgeStatus = "Observation lost";
         if (line.Contains("pairing key mismatch")) PairStatus = "Key mismatch. Stop, copy the key and update Sunbird.";
         if (line.StartsWith("Focus pause:", StringComparison.Ordinal))
         {

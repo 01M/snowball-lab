@@ -441,6 +441,8 @@ internal static class SmokeTests
             if (Snowball.Desktop.ViewModels.SessionViewModel.RefillDisplay("29/35", "6").Detail != "Enough room for full refill · cooldown still applies.") return 113;
             if (Snowball.Desktop.ViewModels.SessionViewModel.RefillDisplay("5/5", "6").Threshold != "0/5" ||
                 Snowball.Desktop.ViewModels.SessionViewModel.RefillDisplay("—", "6").Threshold != "—") return 114;
+            if (DiagnosticWorker.Redact("key=secret hash=ABC", ["secret", "abc"]) != "key=[redacted] hash=[redacted]") return 115;
+            if (!DiagnosticWorker.LogPath.EndsWith(Path.Combine("reports", "last-session.log"), StringComparison.Ordinal)) return 116;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }
