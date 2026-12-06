@@ -134,6 +134,13 @@ impl Receiver{
 mod tests{
     use super::*;
     fn frame(seq:u64,kind:Kind)->Frame{Frame{seq,kind,snapshot:Snapshot::EMPTY,command:Command::None,result:ResultCode::None}}
+    #[test]fn endpoint_and_command_names_match_wire_contract(){
+        assert_eq!(format!("http://{ADDRESS}{PATH}"),ENDPOINT);
+        for command in [Command::None,Command::Stats,Command::Collect,Command::Throw,Command::Upgrade]{
+            assert_eq!(Command::from_name(command.wire()),command);
+        }
+        assert_eq!(Command::from_name("unknown"),Command::None);
+    }
     #[test]fn start_wire_roundtrip(){
         let mut f=frame(1,Kind::Start);f.snapshot=Snapshot::new(false,Some((18,20,788)),[1,0,0,0]);
         f.snapshot=f.snapshot.with_timing(18,5);

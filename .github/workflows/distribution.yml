@@ -36,15 +36,15 @@ jobs:
             echo "Published release is not Latest; skipping distribution."
             exit 0
           fi
-          gh release download "$tag" --repo "$REPO" --pattern snowball-lab.wasm --pattern SHA256SUMS.txt
+          gh release download "$tag" --repo "$REPO" --pattern snowball-lab.wasm --pattern SHA256SUMS.txt --pattern THIRD_PARTY_LICENSES.zip
           tr -d '\r' < SHA256SUMS.txt > SHA256SUMS.check
           grep -Ex '[0-9a-f]{64}  snowball-lab\.wasm' SHA256SUMS.check
           test "$(wc -l < SHA256SUMS.check)" -eq 1
           sha256sum --strict -c SHA256SUMS.check
           python3 - <<'PY'
-          import hashlib, json, pathlib
+          import hashlib, json, pathlib, zipfile
           release = json.loads(pathlib.Path("release.json").read_text())
-          for name in ("snowball-lab.wasm", "SHA256SUMS.txt"):
+          for name in ("snowball-lab.wasm", "SHA256SUMS.txt", "THIRD_PARTY_LICENSES.zip"):
               assets = [a for a in release["assets"] if a["name"] == name]
               assert len(assets) == 1 and assets[0]["state"] == "uploaded"
               data = pathlib.Path(name).read_bytes()
@@ -52,6 +52,17 @@ jobs:
               assert assets[0]["digest"] == "sha256:" + hashlib.sha256(data).hexdigest(), name + " digest mismatch"
               if name.endswith(".wasm"):
                   assert data[:8] == bytes.fromhex("0061736d0d000100"), "Not a WASM component"
+          with zipfile.ZipFile("THIRD_PARTY_LICENSES.zip") as notices:
+              assert notices.testzip() is None, "Notice ZIP integrity failure"
+              required = {"BUILD-IDENTITY.json", "DEPENDENCIES.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/EUPL-1.2.txt"}
+              assert required <= set(notices.namelist()), "Incomplete notice ZIP"
+              assert all(notices.namelist().count(name) == 1 for name in required), "Duplicate required notice entries"
+              identity = json.loads(notices.read("BUILD-IDENTITY.json"))
+              wasm = pathlib.Path("snowball-lab.wasm").read_bytes()
+              assert identity["repository"] == release["url"].split("/repos/", 1)[1].split("/releases/", 1)[0], "Notice repository mismatch"
+              assert identity["tag"] == release["tag_name"], "Notice tag mismatch"
+              assert identity["wasm_size"] == len(wasm), "Notice WASM size mismatch"
+              assert identity["wasm_sha256"] == hashlib.sha256(wasm).hexdigest(), "Notice WASM hash mismatch"
           PY
           endpoint="repos/$REPO/contents/snowball-lab.wasm"
           old="$(gh api "$endpoint?ref=distribution" --jq .sha)"

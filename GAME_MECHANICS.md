@@ -123,7 +123,23 @@ The following settings describe the **released 2.1.2 implementation**, not game 
 | Hit outcomes | Independent trials using listed probability |
 | Simulation objective | Most simulated hits, then ending coins |
 
-The three-second observed throw cooldown is not the same as the two-second assumed action gap. Slow mode, network delay and actual play cadence are not modeled. The complete reference catalog above has not been embedded into 2.1.2: its in-app catalog still stores account-local validated shop quotes, and the simulator does not plan future levels. No historical observations are imported as journal entries. The development 2.2.0-dev.1 catalog embeds this dated reference for display only, separately from matching shop and saved quote evidence; it does not yet change the 2.1.2 model.
+The three-second observed throw cooldown is not the same as the two-second assumed action gap. Slow mode, network delay and actual play cadence are not modeled. The complete reference catalog above has not been embedded into 2.1.2: its in-app catalog still stores account-local validated shop quotes, and the simulator does not plan future levels. No historical observations are imported as journal entries. The development 2.2.0 Economy Update embeds this dated reference and adds a separate multi-level model. The 2.1.2 Simulation and Comparison remain regression references.
+
+### Development 2.2.0 model (not yet released)
+
+| Parameter | Planner / Endgame |
+| --- | --- |
+| Throw interval | 3–60s; default 5s |
+| UI horizon | 15m / 30m / 1h / 3h / 6h / 12h; default 1h |
+| Starting cooldowns | Both assumed ready; no network delay modeled |
+| Collection | AnySpace default; optional FullYield waits for min(current shovel yield, capacity) free slots |
+| Strategy | Fixed ordered purchases, next when affordable; may stop before MAX |
+| Search | Hits, ending balance after costs, or MAX completions/time; deterministic bounded heuristic (small exact cases only on finite seeds) |
+| Samples | 4 training, or 3 for demanding reduced profiles; 16 separate holdout; 64 separate forecast |
+| Work | 8 million conservative actions per explicit strategy including holdout; forecasts independently bounded |
+| Endgame | Independent hypothetical MAX, optionally compared to validated retained receipt-span data |
+
+FullYield is a model assumption, not a server requirement or automation. Reference prices never authorize real purchase reconciliation; conflicting observed evidence blocks or qualifies account-specific estimates. An unavailable or censored forecast is not a guaranteed time to MAX. See [Planner](wasm/PLANNER.md), [Optimizer](wasm/OPTIMIZER.md), [Forecast](wasm/FORECAST.md) and [Endgame](wasm/ENDGAME.md) for definitions. Current release status is in [RELEASE_VALIDATION.md](wasm/RELEASE_VALIDATION.md). The reference snapshot date remains unchanged; model development is not new game observation.
 
 Small samples cannot establish whether actual hit probability equals the listed chance. Session review uses Wilson intervals to express uncertainty. Simulation output is conditional on assumptions, not a guaranteed result.
 

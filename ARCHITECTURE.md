@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-The current stable release is [v2.1.2](https://github.com/01M/snowball-lab/releases/tag/v2.1.2). The canonical implementation is under [wasm](wasm). Push and release CI passed 176 native tests. The push candidate worked in Phoenix; the same-size release WASM has a different digest and repeat live testing was omitted by user decision. The [release evidence ledger](wasm/RELEASE_CHECKLIST.md) records exact limitations. Historical JavaScript, experiments and benchmarks are separate references, not current WASM build inputs. The observer uses only the gateway grant and sends no game requests. Refresh redraws local observations.
+Main contains the release source for [2.2.0 — Road to MAX and Beyond](https://github.com/01M/snowball-lab/releases/tag/v2.2.0), published and distributed on 2026-12-06. Tagged CI passed 252 native tests and both benchmark suites; H05–H17 cover sampled corrected layouts, MAX analytics and guest timing, and H18 is the user-confirmed final release smoke. The [release validation ledger](wasm/RELEASE_VALIDATION.md) records exact evidence and residual limitations. Historical version sections describe their named builds. The canonical implementation is under [wasm](wasm). Historical JavaScript, experiments and benchmarks are separate references, not current WASM build inputs. The observer uses only the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -17,6 +17,10 @@ Incoming gateway events
   +-- native UI reads local snapshots on explicit redraw
 ```
 
+## 2.2.0 architecture at a glance
+
+The existing passive observer and storage paths remain unchanged. `catalog` merges dated reference data with validated observations for display; `progression` evaluates bounded hypothetical plans; `optimizer` ranks candidate sequences and evaluates held-out seeds; `forecast` evaluates a selected plan and paired payback; `planner` owns scoped in-memory results and stale-input checks. `endgame` projects the MAX reference and optionally compares a retained compatible receipt span. `performance` records opt-in aggregate guest timings, with no persistent changes. Explicit requests trigger heavy work; gateway updates only revalidate snapshots. Legacy Comparison and Simulation retain their original scheduler. See the [methodology guides](wasm/README.md#source-status).
+
 ## 2.1.2: two game channels
 
 The 2.1.1 release observed the original channel only. The 2.1.2 release uses one exact allowlist in core.rs for both channel-scoped create/update registrations and the guest routing gate. Same-tag registrations are independent in the pinned Sunbird host: each has its own subscription ID and exact channel filter. All four handles are retained only after successful initialization. Incoming responses still pass the existing bot, caller, completeness, ordering and dedup checks; no active-chat state is consulted. Personal history and storage keys are unchanged. The user confirmed shared personal stats; the user subsequently explicitly confirmed equal public leaderboards and working candidate behavior in Phoenix. The release and stable distribution are complete. Late events remain subject to conservative stale recovery.
@@ -29,6 +33,40 @@ The development catalog module keeps the dated 30-level table separate from acco
 
 A read-only remaining-cost estimate checks all four caps, stats effects and inventory bounds. A matching shop additionally verifies shovel yield and complete next-level offers. Stats-only estimates label the unchecked shovel effect. Remaining rows must match the dated reference after source precedence; deviations block the estimate instead of extrapolating a changed price schedule. Completed-level price changes do not affect remaining totals. A matching shop can supersede an older conflicting quote. Unknown history is disclosed; no reference values become live purchase evidence. Shop and Catalog show progress, per-upgrade remaining costs, balance, deficit and source counts. Dev.1 CI passed 180/180; dev.2 native and host checks pending.
 
+## 2.2.0-dev.3: bounded progression evaluator
+
+`progression.rs` introduces a pure, offline model for fixed hypothetical upgrade sequences. A validated start may be hypothetical or built from fresh stats via the dev.2 remaining-cost compatibility gate (including its source metadata). Scenario construction bounds throw intervals to 3–60 seconds and the exclusive horizon to 1–43,200 seconds; action gap remains the existing assumed two seconds. Both initial cooldowns are assumed ready. State retains four upgrade levels and effects, coins (u64), inventory, separate next-throw/collect deadlines, seeded RNG and result counters. Each purchase advances exactly one level at the corresponding reference price, never exceeds caps, never borrows coins and preserves existing cooldown deadlines. Entire plans (at most 30 purchases) are checked before evaluation. The evaluator saves for the next planned purchase without skipping, buys when affordable, otherwise follows the legacy throw-first tie-break scheduler, and stops purchasing when the sequence ends. MAX completion is the timestamp of the last purchase (zero if already maxed); non-completion is None, not the horizon. An individual simulation executes at most ceil(horizon/2) actions. No host calls, real timers, journal changes or live purchase reconciliation.
+
+The old 2.1 model remains the UI implementation and regression baseline; the new engine is compiled as a separate module but has no UI call sites. Nine focused native tests and one differential test compare conservation, boundaries, source conflicts, repeated levels, full-price completion, endgame and 65 legacy sequences under three scenarios/four seeds. CI #82 passed 195/195 and WASM packaging. Do not equate fixed-plan simulation with global optimization.
+
+## 2.2.0-dev.4: bounded fixed-plan search
+
+See [optimizer methodology](wasm/OPTIMIZER.md). A separate pure module searches valid ordered prefixes for hits, ending coins or MAX. Every visited prefix, including the empty plan, may stop investment. At most four remaining purchases are exhaustively enumerated on the fixed training seeds; larger cases use an adaptive-width beam (1–8), with a conservative 24 million simulated-action training bound per objective. A search-only funding proxy helps rank incomplete MAX prefixes without redefining completion. Final MAX ranking uses actual completion count and censored times. Four training seeds select the plan; sixteen disjoint held-out seeds evaluate it and the baseline without reselection. The same scheduler and RNG as dev.3 are retained; no adaptive live actions, global-optimality claim, UI integration or persistence changes. Six new native tests; CI #84 passed 201/201 and WASM. Wall-clock cost in Phoenix remains unmeasured.
+
+## 2.2.0-dev.5: MAX and payback forecasts
+
+See [forecast methodology](wasm/FORECAST.md). A separate pure module evaluates a supplied fixed plan on 64 forecast seeds disjoint from dev.4 search and holdout sets. Nearest-rank quantiles keep noncompletion in the denominator; partial plans are distinguished from full plans censored by the horizon. A single next-level purchase (save until affordable) is compared with no buying on matched seeds and the same starting state. Both paths use the shared evaluator scheduler; a streaming merge compares post-action balances at each union timestamp. Payback requires an actual purchase and nonnegative net balance difference, with separate first crossing and final nonnegative interval through horizon. Report elapsed distributions, conditional post-purchase duration sums, ending coin/hit differences and positive/tied/negative counts. No attribution of payback within multi-upgrade sequences, no guarantees after horizon, no new host calls, storage or UI. Eight new tests; CI #85 passed 209/209 and WASM.
+
+## 2.2.0-dev.6: endgame analytics
+
+See [endgame methodology](wasm/ENDGAME.md). A pure independent reference MAX projection uses one shared-scheduler simulation: throws and collects do not depend on RNG at fixed effects without purchases, so expected hits/coins are computed directly. Optional personal comparison requires a live reference-compatible MAX tracker and account-matching retained journal, using only the latest same-segment monotonic suffix after the last purchase within one hour of the latest receipt. The first row is a post-event anchor; validate transitions and tail, check segment counter bounds, require a minimum span/sample, and count elapsed time including gaps. Compare to the same initial inventory and approximate span with the selected model interval; ratios are not hard limits. No reconstruction of old upgrade levels or storage migration; no history is needed for the reference projection. Eight new native tests; CI #86 passed 217/217 and WASM.
+
+## 2.2.0-dev.7: explicit-request workspace
+
+See [planner integration contract](wasm/PLANNER.md). A pure workspace separates validated model inputs, rendering lookup and explicit single-task calculation. One account/epoch-scoped snapshot stores up to three objective results, one MAX forecast tied to the exact FastestMax sequence, and four payback results. Invalid evidence or scope change clears it; valid input drift yields only an explicitly outdated snapshot, with original inputs. New computation replaces the previous input snapshot; same-key requests reuse results. Fresh source metadata remains separate from numeric cache identity. No calculations from lookup, automatic actions, persistence, host callbacks or new UI call sites. Six new native tests; CI #87 passed 223/223 and native benchmark (see PERFORMANCE.md). Host latency acceptance still pending.
+
+## 2.2.0-dev.8: strategy planner UI
+
+Economy adds Planner alongside legacy analysis. Local settings and one selected objective, explicit calculation guarded by current page/account and fresh reference-compatible context. Conservative 8M action bound includes training and both holdout paths, checked before computation. All presets remain selectable; combinations over the provisional synchronous gate are disabled, not silently truncated. Render original starting state for cached outdated results and current source metadata for matching results, with explicit last-redraw semantics. Gateway only clears invalid cache or observes drift; no automatic calculation or redraw. Two new native tests and extended EN/RU label coverage; CI #88 passed 225/225 and WASM. Phoenix pending.
+
+## 2.2.0-dev.9: forecast and payback UI
+
+Planner adds three internal panes with shared settings and workspace. MAX forecast requires the exact current FastestMax result, with navigation-only shortcut to that goal; never invokes search implicitly. Already MAX requires no forecast. Payback selects one next level and calculates only that pair of paths per seed. All-run reached counts and P10/P50/P90 preserve unresolved ranks, signed mean differences include all runs, conditional post-purchase recovery durations include only recovered runs, and isolated recovery is explicitly limited to horizon. Frozen snapshots keep original input/source metadata. Independent action bounds under the same provisional ceiling; current pane and selected upgrade checked on press. No storage or new host permissions. Two new native tests and label coverage; CI #89 passed 227/227 and WASM.
+
+## 2.2.0-dev.10: endgame UI
+
+Economy adds Endgame, independent hypothetical MAX with separate bounded local controls, explicit current MAX inventory copy and theoretical totals/rates. On manual redraw only, at most one projection and one retained receipt-suffix comparison; no optimizer or forecast calls. Show observed interval, receipt age, sample counts, observed and modeled hourly rates using their own denominators, unclamped ratios and unavailable reasons. Account change resets local controls; reference projection works without stats. Two new tests and localization coverage, CI and Phoenix pending.
+
 ## Current Rust modules
 
 | Module | Responsibility |
@@ -38,6 +76,13 @@ A read-only remaining-cost estimate checks all four caps, stats effects and inve
 | src/archive.rs | Account-scoped historical snapshots, 256 segments |
 | src/board.rs | Three public top-ten categories, up to 2,048 snapshots per category, parsing and elapsed-time graphs |
 | src/economy.rs | Shop validation and offline projections |
+| src/catalog.rs | Dated reference economy and compatibility gate |
+| src/progression.rs | Bounded fixed-plan evaluator |
+| src/optimizer.rs | Bounded ordered-prefix search and independent sample evaluation |
+| src/forecast.rs | Censor-aware fixed-plan timing and paired next-level payback |
+| src/endgame.rs | Reference MAX projections and optional observed receipt-span comparison |
+| src/planner.rs | Validated controls, scoped result snapshot and explicit calculation requests |
+| src/performance.rs | Opt-in fixed-slot guest timing aggregates and isolated synthetic probes |
 | src/history.rs | Observed upgrade catalog (40 quotes), personal rank history (128 per category) |
 | src/journal.rs | 1024 retained accepted events, cumulative counters, retained graphs and JSON/CSV export |
 | src/storage_codec.rs | Shared numeric encoding and checksum |
@@ -55,7 +100,7 @@ A read-only remaining-cost estimate checks all four caps, stats effects and inve
 - Leaderboards store position scores, not identities or individual player trajectories. Player IDs are transient evidence for uniqueness and top-ten membership. Own footer rank requires caller agreement and score/membership checks. Existing saved ranks are not retroactively certified. A routed recognized bot response with malformed leaderboard rows invalidates exact personal rank evidence; accepted public snapshots remain historical. Incomplete edits that never reach the board parser remain a limitation. Scores displays a historical own-rank fallback with receipt time; only a live own response matching the latest public snapshot receives the current-table label. Windows end at the last received snapshot and use real elapsed receipt times; sparse baselines may exceed the requested interval.
 - Shop quotes are live only; observed offer history is saved separately. Catalog displays validated offer receipt UTC and effect units, not inferred prices. A verified purchase invalidates the used quote. Unknown or inconsistent data requires new stats and shop evidence.
 
-## WASM storage (2.1.1; unchanged from 2.1.0)
+## WASM storage (unchanged in v2.1.2 and 2.2.0 development)
 
 | Key | Scope / limit |
 | --- | --- |
@@ -72,7 +117,7 @@ Hits may read the legacy snowball-board-v1 key if its category key is missing. J
 
 ## Model and rendering
 
-The model evaluates a one-hour hypothetical window with current observed offers, separate cooldowns, assumed two-second interaction gap and default throw intervals of 5/10/15 seconds (adjustable 3–60). The three-second throw cooldown and independent collect/throw cooldowns are manual observations, not an official specification. The model uses a seeded Monte Carlo and deterministic projections; timing resets on restart/account change. The bounded cache holds a single complete validated model input and three scenario results, reusing unchanged scenarios by equality; changed game input misses the cache. SVG clipping skips strictly disjoint integer bounds before running the same clipper. The plugin queues accepted changes immediately; the host may coalesce writes. Retention is bounded as described above. See [game mechanics](GAME_MECHANICS.md) for evidence and assumptions.
+The legacy Simulation/Comparison model evaluates a one-hour hypothetical window with current observed offers, separate cooldowns, assumed two-second interaction gap and default throw intervals of 5/10/15 seconds (adjustable 3–60). The three-second throw cooldown and independent collect/throw cooldowns are manual observations, not an official specification. The model uses a seeded Monte Carlo and deterministic projections; timing resets on restart/account change. The bounded cache holds a single complete validated model input and three scenario results, reusing unchanged scenarios by equality; changed game input misses the cache. The separate Planner workspace holds one input snapshot with at most three strategies, one MAX distribution and four next-level paybacks. All supported UI intervals/horizons fit the deterministic 8M conservative search ceiling including holdout; reduced search is disclosed. AnySpace default and optional FullYield share Scenario across strategy and forecasts. Explicit frozen MAX uses the original same-scope compatible snapshot. Endgame uses independent bounded redraw-only reference and optional receipt comparison; no heavy gateway calculation. See [PLANNER.md](wasm/PLANNER.md). SVG clipping skips strictly disjoint integer bounds before running the same clipper. The plugin queues accepted changes immediately; the host may coalesce writes. Retention is bounded as described above. See [game mechanics](GAME_MECHANICS.md) for evidence and assumptions.
 
 The UI rebuilds active content with lightweight tracker snapshots and shared immutable leaderboard data. Top-level navigation sits outside a bounded 520px scroll body; the host may still scroll the outer modal on short windows. Trends defaults to Wide SVG (18×2 fixed-size tiles), while Balance history defaults to Text (Braille). Compact SVG uses 12×1 tiles. Each view retains independent in-memory Wide/Compact/Text choices; both render elapsed-time coordinates and balance gaps, subject to text quantization. The host has a shared non-evicting 1024-unique-SVG registry; use Text if SVG becomes incomplete. No registry occupancy query or clear is available through the plugin API. Journal, personal rank history and saved segments are paginated newest-first (10 rows per page); page indices are local, clamped to current retained lengths and reset on account change. Main screen, subviews, chart size and page indices survive closing/reopening within the same account session; Quick Actions Open statistics explicitly opens Overview. Account changes reset selection. Body actions check the rendered account and its in-memory epoch, including observed A→B→A transitions before redraw. Quick Actions checks account and Composer epochs across its awaited dialog. The SDK exposes a tag rather than a unique event origin: same-tag queued presses after a successful redraw cannot always be attributed to an old node, and unobserved account changes cannot be detected. Rank page resets on category change. Refresh can shift newest-relative rows. Exports remain full-retained. Navigation retries failed updates; a failed content build detaches the old body and blocks its actions until redraw. SDK insert/remove have no success result. Copy diagnostics is explicit, clipboard-only, and emits fixed aggregate fields and allowlisted storage labels (unrecognized host versions are omitted); no raw responses, IDs, gameplay values, paths or arbitrary errors. Quick Actions copies literal commands or opens local statistics only. Installation-wide UI preferences use a separate checksummed snowball-ui-preferences-v1 record (Composer desired visibility, Ctrl+Alt+7/8/9 preset and language, no account IDs; schema 2 reads legacy schema 1 without writing until explicit change). Invalid preferences are preserved until explicit reset; missing data is ambiguous and defaults are only written after an explicit change. The optional desktop shortcut is off after reload; change preset while off. Host does not guarantee exclusive key registration. Reset affects only preferences and restores English. locale.rs translates presentation only, including dynamic formatting and event labels; unknown canonical status strings fall back to English, while parser, exports, log strings and storage keys remain unchanged. Russian Overview and sampled host layout are verified; complete language and rare-state coverage is not claimed. No automated game commands or outgoing requests are part of main.
 
@@ -120,3 +165,31 @@ Remove duplicate version banner from every screen and use small gaps in wrapping
 
 Secondary navigation is created as a sibling before the scroll host using Node.insert(child,before), and replaced alongside each body; failed body construction removes obsolete secondary actions. This does not guarantee sticky controls in a short outer modal. Same account/epoch guards remain. Journal totals merge only when cumulative and retained event counts match; empty current review stays compact, archive unchanged. Four-column metric layouts, fractional rank bars, precise window durations, per-event colors and within-page segment separators, single catalog table, model baseline ending balance delta, and separate catalog/rank storage counts. No model or storage/export changes. Remaining: verify layout and clipping; archive activity filter, richer distribution charts, and full localization/diagnostic details polish deferred until actual host review. No animation merge.
 
+
+### dev.11 evidence hardening
+
+Account-local reference ShopEvidence and Endgame Coverage are in-memory only, reset on account transition. A conflicting/unverified own shop cannot disappear as optional absent evidence when legacy SHOP is discarded; only later compatible shop clears the gate. Planner records saved-history availability outside numeric cache identity. Known failed accepted journal retention blocks personal comparison for that segment; no claims of complete coverage or disk durability. Independent hypothetical Endgame unchanged. See wasm/ECONOMY_AUDIT.md; CI pending.
+
+### dev.12 planner resource policy
+
+Interactive strategy uses a deterministic profile selected before calculation using conservative action and candidate bounds; original search retained if it fits, otherwise reduced width, then three instead of four training seeds only if needed. All profiles use the full requested horizon, same scoring and 16 holdout seeds. No changes to scheduler, forecast or persistence. Profile selection is a pure function of already-keyed levels and scenario; cached results store actual width and sample count. See wasm/OPTIMIZER.md; CI pending.
+
+### dev.13 collection policy
+
+Scenario carries an explicit hypothetical rule, default AnySpace. FullYield checks available capacity against min(current shovel yield,current capacity) on every scheduling step. Planner Settings/key and original snapshot identify the rule; optimizer, forecast and paired payback share the selected Scenario. Endgame independent setting drives both projections; old one-step simulator unchanged. No automatic actions or persistence, same deadlines and action bounds. CI pending.
+
+### dev.14 strategy interpretation
+
+Presentation helpers distinguish partial planned purchase scope, cost, conditional actual MAX completion time and funding-deficit fallback from full completion. Separate explicit frozen forecast path revalidates active pane/account and current evidence, requires identical levels/settings and a retained outdated scope, uses original context and plan without mutation except forecast slot. Same budget/seed set; current exact-key calculation remains unchanged. CI pending.
+
+### dev.15 Economy layout
+
+Existing seven section hooks remain reachable; primary and additional rows wrap independently. Shared scenario stepper presentation, grouped catalog and compact quantile/rate comparison blocks retain source and outcome semantics. No model, cache, storage or action dispatch changes. Actual host wrapping/scroll/EN-RU acceptance pending.
+
+### dev.16 performance diagnostics
+
+Opt-in session-only fixed-slot timing aggregates; host.now wall milliseconds, no paint/monotonic claim. Measure actual planner cold/reuse, frozen, revalidation, Economy tree construction, Endgame projection/comparison. Explicit synthetic probes use a local fixture/workspace, same guard, fixed-plan forecast, no game operations or persistence. Copy from Performance exports only aggregate timing/work/error counts. Account change resets/turns off measurement. See wasm/PERFORMANCE.md; CI and host evidence pending.
+
+### dev.17 pre-release cleanup
+
+Runtime version derives from Cargo package metadata, with the required literal SDK version checked before packaging. Native regression tests now check the documented dated reference table and existing accessors, deny warnings, and verify sanitized performance host-version export. No new storage or dependency, scheduling or cache policy changes. Both native benchmark harnesses run in CI. Current host/release gates in wasm/RELEASE_VALIDATION.md; CI pending.

@@ -3,12 +3,18 @@ mod archive;
 mod board;
 mod economy;
 mod catalog;
+mod progression;
+mod optimizer;
+mod forecast;
+mod endgame;
+mod planner;
 mod history;
 mod journal;
 mod storage_codec;
 mod ui_state;
 mod locale;
 mod chart_text;
+mod performance;
 
 mod bridge;
 mod bridge_protocol;

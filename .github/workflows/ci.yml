@@ -6,6 +6,9 @@ on:
     paths:
       - 'companion/**'
       - 'wasm/src/**'
+      - 'wasm/bench_planner.rs'
+      - 'wasm/bench.rs'
+      - 'GAME_MECHANICS.md'
       - 'wasm/Cargo.toml'
       - 'wasm/build.ps1'
       - '.github/workflows/ci.yml'
@@ -14,6 +17,9 @@ on:
     branches: [main]
     paths:
       - 'wasm/src/**'
+      - 'wasm/bench_planner.rs'
+      - 'wasm/bench.rs'
+      - 'GAME_MECHANICS.md'
       - 'wasm/Cargo.toml'
       - 'wasm/build.ps1'
       - '.github/workflows/ci.yml'
@@ -55,10 +61,28 @@ jobs:
         shell: pwsh
         run: |
           $test = Join-Path $env:RUNNER_TEMP 'snowball-tests.exe'
-          rustc +nightly-2026-11-20 --edition=2024 --test ./wasm/src/tests.rs -o $test
+          rustc +nightly-2026-11-20 --edition=2024 -D warnings --test ./wasm/src/tests.rs -o $test
           if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
           & $test
           if ($LASTEXITCODE -ne 0) { throw 'Native tests failed' }
+
+      - name: Measure legacy native storage and model (synthetic)
+        shell: pwsh
+        run: |
+          $bench = Join-Path $env:RUNNER_TEMP 'snowball-legacy-bench.exe'
+          rustc +nightly-2026-11-20 --edition=2024 -O ./wasm/bench.rs -o $bench
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy benchmark compilation failed' }
+          & $bench
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy benchmark assertions failed' }
+
+      - name: Measure optimized native planner (synthetic)
+        shell: pwsh
+        run: |
+          $bench = Join-Path $env:RUNNER_TEMP 'snowball-planner-bench.exe'
+          rustc +nightly-2026-11-20 --edition=2024 -O ./wasm/bench_planner.rs -o $bench
+          if ($LASTEXITCODE -ne 0) { throw 'Planner benchmark compilation failed' }
+          & $bench
+          if ($LASTEXITCODE -ne 0) { throw 'Planner benchmark assertions failed' }
 
       - name: Install pinned Binaryen
         shell: pwsh

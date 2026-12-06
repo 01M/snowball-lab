@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: Snowball Lab version
-      placeholder: "e.g. 2.1.1 (exact installed version)"
+      placeholder: "e.g. 2.2.0 (exact installed version)"
     validations:
       required: true
   - type: input
@@ -39,8 +39,10 @@ body:
         - Overview
         - Leaderboard
         - Session / Event Journal
-        - Economy
-        - Diagnostics / Settings
+        - Economy / Shop / Catalog
+        - Planner / MAX forecast / Payback
+        - Endgame / Comparison / Simulation / Timing
+        - Diagnostics / Performance / Settings
         - Quick Actions
         - Storage / history
         - Other

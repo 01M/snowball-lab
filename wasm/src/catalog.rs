@@ -116,7 +116,32 @@ pub enum RemainingError {
     Caps,
     Effects,
     ShopMismatch,
+    ShopBalanceMismatch,
+    ShopNeedsStats,
     RemainingConflict { index: usize, level: u32 },
+}
+
+/// Account-local evidence latch for the new reference models only.
+/// Never turns an observed shop into purchase evidence. A discarded or
+/// replaced SHOP slot cannot hide a known mismatch; only a newly observed
+/// compatible quote or an account reset clears it.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub struct ShopEvidence { blocked:Option<RemainingError> }
+impl ShopEvidence {
+    pub const fn new()->Self{Self{blocked:None}}
+    pub fn check(self)->Result<(),RemainingError>{
+        self.blocked.map_or(Ok(()),Err)
+    }
+    pub fn observe(&mut self,stats:Option<&Stats>,shop:&Shop){
+        self.blocked=match stats{
+            None=>Some(RemainingError::ShopNeedsStats),
+            Some(s)=>match remaining(s,Some(shop),&[]){
+                Err(e)=>Some(e),
+                Ok(_) if shop.coins!=s.coins=>Some(RemainingError::ShopBalanceMismatch),
+                Ok(_)=>None,
+            }
+        };
+    }
 }
 
 /// A full-path estimate against the dated reference. A changed remaining
@@ -188,6 +213,40 @@ mod tests {
     }
     fn quote(index: usize, level: u32, from: u32, to: u32, cost: u32, message: u64) -> Quote {
         Quote { index, level, from, to, cost, message, time: message + 100 }
+    }
+
+    #[test]
+    fn documented_reference_snapshot_matches_every_embedded_level(){
+        // Native repository test only; never embedded into the guest.
+        let doc=include_str!("../../GAME_MECHANICS.md");
+        assert!(doc.contains(&format!("**Reference snapshot: {REFERENCE_DATE} · 30/30 upgrade levels documented.**")));
+        let table=doc.split("## Upgrade catalog").nth(1).unwrap()
+            .split("\n## ").next().unwrap();
+        let mut count=0;
+        let mut levels=0;
+        for line in table.lines().filter(|l|l.starts_with('|')){
+            let cells:Vec<_>=line.split('|').skip(1).take(5).map(str::trim).collect();
+            let Ok(level)=cells[0].parse::<u32>()else{continue;};
+            levels+=1;
+            assert_eq!(level,levels);
+            assert_eq!(cells.len(),5);
+            for (index,cell) in cells[1..].iter().enumerate(){
+                match reference(index,level){
+                    None=>assert_eq!(*cell,"—"),
+                    Some(v)=>{
+                        let (cost,effect)=cell.split_once(" / ").expect("documented price/effect");
+                        let effect=effect.trim_end_matches('%').trim_end_matches('s');
+                        assert_eq!(cost.parse::<u32>().unwrap(),v.cost);
+                        assert_eq!(effect.parse::<u32>().unwrap(),v.to);
+                        count+=1;
+                    }
+                }
+            }
+        }
+        assert_eq!((levels,count),(10,30));
+        assert!(doc.contains("**Full upgrade cost: 8,533 coins from level zero (30 purchases).**"));
+        let sum:u32=(0..4).flat_map(|i|(1..=CAPS[i]).map(move |n|reference(i,n).unwrap().cost)).sum();
+        assert_eq!(sum,8533);
     }
 
     #[test]

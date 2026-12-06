@@ -8,6 +8,8 @@
 
 Your snowball stats, leaderboard trends and upgrade strategies — right inside Discord Phoenix.
 
+Developed by [**01M**](https://github.com/01M) · Built with Rust and WebAssembly.
+
 [**Install via URL**](#option-1-install-via-url-recommended) · [Download WASM](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) · [What's new](https://github.com/01M/snowball-lab/releases/latest) · [Report an issue](https://github.com/01M/snowball-lab/issues/new/choose)
 
 ![Release](https://img.shields.io/github/v/release/01M/snowball-lab?color=6baed6)
@@ -44,6 +46,25 @@ Whether you're casually collecting snowballs or chasing the leaderboard, Snowbal
 **Make informed decisions.** Compare upgrade effects and estimated outcomes using your observed shop prices and configurable playstyle assumptions.
 
 **Make it yours.** Switch between English and Russian, choose independent chart modes, or enable optional Composer Quick Actions and a keyboard shortcut to open your stats.
+
+## ❄️ Road to MAX and Beyond — 2.2.0
+
+<img src="assets/social-preview.svg" alt="Snowball Lab 2.2.0 — Road to MAX and Beyond" width="880">
+
+**Plan smarter. Upgrade faster. Go beyond MAX.**
+
+Version 2.2.0 introduces a complete economy toolkit. Check the [latest published release](https://github.com/01M/snowball-lab/releases/latest) for availability; the stable installation URL is updated after release verification and distribution.
+
+| Feature | Explore |
+| :--- | :--- |
+| **Upgrade catalog** | All 30 levels, dated reference prices, observed quotes and remaining cost. |
+| **Strategy Planner** | Model purchase sequences for hits, ending coins or fastest progression to MAX. |
+| **MAX forecast & payback** | Explore model quantiles, incomplete runs and next-level cost recovery. |
+| **Endgame insights** | Project MAX gameplay and compare eligible retained observations with a same-span model. |
+| **Collection policies** | Any space or full shovel yield, with explicit interval and horizon controls. |
+| **Performance** | Opt-in local guest timings and isolated synthetic probes. |
+
+Start with the [user guide](USER_GUIDE.md), [2.2.0 release notes](wasm/RELEASE_NOTES.md) and [validation status](wasm/RELEASE_VALIDATION.md). All calculations are hypothetical and local; no automatic game actions.
 
 ## 📥 Get started
 
@@ -104,11 +125,13 @@ Want to explore the source, build the plugin yourself or understand how its numb
 - [Roadmap and deferred work](wasm/ROADMAP.md)
 - [Historical experiments](experiments/README.md)
 
+> **Version status:** [v2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) is published and distributed (2026-12-06). Main contains the release source and subsequent documentation. The [latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution) identify the published and URL-installable builds. See [release validation](wasm/RELEASE_VALIDATION.md) for exact evidence.
+
 The historical, unmaintained [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available as a separate legacy implementation.
 
 ## License
 
-Original Snowball Lab source is available under the [MIT License](LICENSE). The Sunbird SDK is licensed under EUPL-1.2; third-party components retain their applicable licenses. See [Third-party notices](THIRD_PARTY_NOTICES.md) for scope and upstream source information. For v2.1.2, the [release-specific notices and dependency sources](https://github.com/01M/snowball-lab/releases/download/v2.1.2/THIRD_PARTY_LICENSES.zip) accompany the published binary.
+Original Snowball Lab source is available under the [MIT License](LICENSE). The Sunbird SDK is licensed under EUPL-1.2; third-party components retain their applicable licenses. See [Third-party notices](THIRD_PARTY_NOTICES.md) for scope and upstream source information. Release-specific notices and dependency sources accompany supported stable binaries on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
 
 Snowball Lab is an independent community project, not an official Discord or Snowsgiving application.
 

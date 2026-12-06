@@ -4,7 +4,7 @@ The original Snowball Lab source and documentation, to the extent the project co
 
 ## Sunbird SDK
 
-Snowball Lab's Rust/WASM plugin uses the Sunbird SDK and its macros and generated interfaces from [sunbird-tools/sunbird](https://github.com/sunbird-tools/sunbird). The build script for releases v2.1.0, v2.1.1 and v2.1.2 pins upstream revision [3c0869fec4353e1dd46355c78f9b515c9eb0ffda](https://github.com/sunbird-tools/sunbird/tree/3c0869fec4353e1dd46355c78f9b515c9eb0ffda). The upstream workspace declares EUPL-1.2.
+Snowball Lab's Rust/WASM plugin uses the Sunbird SDK and its macros and generated interfaces from [sunbird-tools/sunbird](https://github.com/sunbird-tools/sunbird). The build script for releases v2.1.0, v2.1.1 and v2.1.2 and the 2.2.0 release source pins upstream revision [3c0869fec4353e1dd46355c78f9b515c9eb0ffda](https://github.com/sunbird-tools/sunbird/tree/3c0869fec4353e1dd46355c78f9b515c9eb0ffda). The upstream workspace declares EUPL-1.2.
 
 - [Upstream source and copyright/license notices](https://github.com/sunbird-tools/sunbird/tree/3c0869fec4353e1dd46355c78f9b515c9eb0ffda)
 - [Upstream license at the pinned revision](https://github.com/sunbird-tools/sunbird/blob/3c0869fec4353e1dd46355c78f9b515c9eb0ffda/LICENSE)
@@ -34,3 +34,9 @@ The published [v2.1.1 release](https://github.com/01M/snowball-lab/releases/tag/
 ## 2.1.2 release evidence
 
 The tag-build guest registry package inventory matches v2.1.1 (44 package/version pairs). The [v2.1.2 manifest](wasm/licenses/v2.1.2.json) identifies the actual published WASM digest, SDK and Rust revisions. The user successfully ran the collector and uploaded [THIRD_PARTY_LICENSES.zip](https://github.com/01M/snowball-lab/releases/download/v2.1.2/THIRD_PARTY_LICENSES.zip), 4701082 bytes, SHA-256 `ebd96642f218332e9a22c259f78c4cc4271d1b28ad3e5552d8f2cf9392128e4c`, confirmed via published asset metadata. Contents were not independently inspected here; this is not legal certification.
+
+## 2.2.0 — Road to MAX and Beyond (published)
+
+Original source package declares MIT and author 01M, consistent with the existing copyright notice. This is not a combined-binary license declaration. Dev.19 CI #99 (job 145985370796) confirms SDK and macros 0.6.1 at the same pin, Rust nightly-2026-11-20 (6905905bb), talc 5.1.1 and wit-bindgen 0.63.0. No new direct dependencies were introduced. The guest registry inventory must be extracted again from the exact tagged build; do not reuse an older manifest or notice ZIP merely because the package list appears unchanged. Generate and review `wasm/licenses/v2.2.0.json` and `THIRD_PARTY_LICENSES.zip` from the exact draft artifact using the existing collector. Publication and stable distribution require the matching companion archive. The distribution check verifies uploaded bytes, ZIP integrity and declared artifact identity; it is not legal certification.
+
+Tagged v2.2.0 build evidence: [Release draft #3](https://github.com/01M/snowball-lab/actions/runs/47621111365), job 145992200384. The 44 guest registry compilation package/version pairs match v2.1.2; the [new build-derived manifest](wasm/licenses/v2.2.0.json) records the exact tag commit, compiler/SDK revisions, size and digest of the draft WASM. The [published companion archive](https://github.com/01M/snowball-lab/releases/download/v2.2.0/THIRD_PARTY_LICENSES.zip) is 4,701,679 bytes, SHA-256 `b6d4516c0dc9c5be6b0d55d7dacbd6f72de3d0fd7b50397193afa0c36d267ed6`. User-run preflight verified all 44 entries and the exact WASM identity; stable distribution verified the released assets and archive identity. Compilation inventory is not a linked-symbol analysis or certification of compliance.

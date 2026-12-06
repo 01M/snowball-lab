@@ -1,6 +1,6 @@
 # Snowball Lab — roadmap and deferred work
 
-**Status (2026-12-03): v2.1.2 stable; v2.2.0 Economy Update in development.** The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
+**Status: v2.2.0 — Road to MAX and Beyond published and distributed on 2026-12-06.** See [release validation](RELEASE_VALIDATION.md) for evidence and remaining limitations. The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
 
 ## Delivered in the 2.1 series
 
@@ -12,19 +12,36 @@
 
 Native CI passed 173/173 for 2.1.1. The preceding 2.1.0 had sampled Phoenix upgrade/restart and UI validation. Repeated host smoke checks for the narrow 2.1.1 patch were deliberately omitted, not passed.
 
-## Active 2.2.0 milestone — Economy Update
+## Delivered 2.2.0 milestone — Road to MAX and Beyond
+
+Stage rows 1–6 below are historical implementation milestones; deferred UI entries describe their named dev builds. All planned functionality has UI source as of dev.10. Current acceptance status is tracked separately in RELEASE_VALIDATION.md.
 
 The complete [reference economy](../GAME_MECHANICS.md) now supports multi-level planning. Keep reference data, account observations and hypothetical simulations distinct. No new grants, outgoing actions, storage schema changes or automatic purchases.
 
 | Stage | Scope | Status |
 | --- | --- | --- |
 | 1 | Dated 30-level reference, source-aware catalog, conflict indication | dev.1 CI passed 180/180 and WASM; host validation pending |
-| 2 | Remaining levels, cost and affordability; validate current effects/caps; explicitly block or qualify estimates on conflicts | dev.2 source complete; CI pending |
-| 3 | Bounded multi-level model and configurable horizon; explicit timing and conservation checks | Planned |
-| 4 | Search policies for hits, ending balance and time to MAX; stop-investing option, independent validation against exhaustive small cases and held-out seeds | Planned |
-| 5 | Time-to-MAX distributions and upgrade payback; no false precision or guaranteed rank forecast | Planned |
-| 6 | Endgame estimates and actual observed rate comparison | Planned |
-| 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | Planned |
+| 2 | Remaining levels, cost and affordability; validate current effects/caps; explicitly block or qualify estimates on conflicts | dev.2 CI passed 185/185 and WASM; host validation pending |
+| 3 | Bounded multi-level model and configurable horizon; explicit timing and conservation checks | dev.3 CI #82 passed 195/195 and WASM; horizon controls deferred to UI integration |
+| 4 | Search policies for hits, ending balance and time to MAX; stop-investing option, independent validation against exhaustive small cases and held-out seeds | dev.4 CI #84 passed 201/201 and WASM; native/host latency and wider search-quality assessment pending |
+| 5 | Time-to-MAX distributions and upgrade payback; no false precision or guaranteed rank forecast | dev.5 CI #85 passed 209/209 and WASM; UI deferred |
+| 6 | Endgame estimates and actual observed rate comparison | dev.6 CI #86 passed 217/217 and WASM |
+| 7 | Bilingual UI integration, cache/performance limits, regression/host/release validation | In progress: dev.7 CI #87 passed 223/223 and native timing; dev.8 CI #88 passed 225/225 and WASM; dev.9 CI #89 passed 227/227; dev.10 CI #90 passed 229/229; dev.11 audit ledger recorded; E01/E04/E06 CI #91 passed 233/233; dev.12 E02 CI #92 passed 236/236; dev.13 E03 CI #93 passed 243/243; dev.14 E05 CI #94 passed 246/246; dev.15 E07 CI #95 passed 247/247; dev.16 E08 CI #96 passed 250/250; dev.17 E09 CI #97 passed 252/252; E10 host acceptance pending |
+
+### Stage 7 integration sequence
+
+- dev.7: host-independent controls, scope-aware snapshot cache, explicit calculation requests and native timing evidence. No new UI call sites yet.
+- dev.8: bilingual Planner UI, explicit strategy task, frozen input snapshot, provisional 8M simulated-action synchronous gate, account/evidence invalidation. Host measurements pending.
+- dev.9: MAX forecast and isolated next-level payback panes, shared settings/cache, explicit separately gated tasks, censor-aware display.
+- dev.10: independent Endgame reference controls, receipt-span comparison with explicit evidence limits; no heavy automatic tasks.
+- dev.11 audit: [Economy audit ledger](ECONOMY_AUDIT.md), open findings ordered by evidence correctness, resource policy, UX and host/release gates. Audit only; runtime remains dev.10.
+- dev.12: E02 deterministic tighter bound and reduced search profile, all supported horizons fit 8M; CI #92 passed 236/236.
+- dev.13: E03 explicitly selectable hypothetical collection rule; legacy default retained, both new model families use selected rule consistently. CI #93 passed 243/243.
+- dev.14: E05 explicit goal/fallback/plan coverage, conditional completion mean and distinct frozen MAX request for same-level/settings balance/inventory drift; CI #94 passed 246/246.
+- dev.15: E07 grouped navigation, compact scenario controls, narrow catalog/forecast/Endgame layouts. CI #95 passed 247/247; actual bilingual Phoenix layout acceptance pending.
+- dev.16: E08 opt-in guest timing aggregates and isolated synthetic probes, CI #96 passed 250/250; measured Phoenix acceptance pending.
+- dev.17: E09 current documentation, build metadata, native warning gate, reference-table regression, export hygiene, unified acceptance protocol; CI #97 passed 252/252; host pending.
+- Then: host acceptance (E10), including E07/E08; further targeted fixes only as needed. [Current checklist](RELEASE_VALIDATION.md). Do not tag or publish without approval. See [integration contract](PLANNER.md).
 
 There are only 4,356 level combinations but many distinct paths, balances, inventories and cooldown states. A level tuple alone is not a sufficient simulation state. Do not enumerate all purchase permutations or label a bounded heuristic globally optimal. Keep the existing 2.1.2 one-step simulator as a regression baseline. Select deterministic limits and compare search quality before choosing UI defaults. Reference prices never become valid purchase evidence; observed changes must not silently extrapolate into future levels. Update in place; stable release/distribution stay untouched during development.
 
@@ -188,3 +205,6 @@ Historical gate at the dev.43 planning stage: no unresolved blockers, approved r
 
 ## Working method
 One coherent block at a time: inspect -> research -> implement -> tests -> self-review -> fix -> commit -> update evidence -> targeted build/host validation. Do not equate implementation with test completion. Recheck main before each change, keep automation branch and user-local files untouched. Do not accumulate many unverified builds.
+
+- dev.18: H04 overlap corrected in sampled host layouts H05–H16; CI #98 passed 252 tests, both benchmarks and WASM.
+- dev.19: targeted presentation polish; CI #99 passed 252 tests and H17 sampled English smoke passed. Feature development complete for this release; exact final binary, notices and publication gates remain open. See RELEASE_VALIDATION.md.

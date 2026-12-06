@@ -1,6 +1,11 @@
 [package]
 name = "snowball-lab"
-version = "2.2.0-dev.2.auto.1"
+version = "2.2.1-dev.1.auto.1"
+authors = ["01M"]
+description = "Snowball game analytics and offline economy planner for Discord Phoenix"
+repository = "https://github.com/01M/snowball-lab"
+readme = "README.md"
+license = "MIT"
 edition.workspace = true
 publish.workspace = true
 
