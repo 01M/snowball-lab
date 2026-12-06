@@ -1146,7 +1146,7 @@ fn planner_reason(e:planner::ContextError)->String{
     }
 }
 fn planner_button(parent:&Node,tag:Hook,label:&str,active:bool,disabled:bool)->Result<(),String>{
-    let mut component=button(label,active);
+    let mut component=button(label,active&&!disabled);
     if let Component::Button(b)=&mut component{b.disabled=disabled;}
     parent.insert(&node(tag,component)?,None);Ok(())
 }
@@ -1431,7 +1431,9 @@ fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
                 planner_button(root,Hook::PlannerFindMax,"Open Fastest MAX strategy",false,false)?;
                 if frozen{text(root,"Alternatively, calculate from the retained original snapshot below.",TextStyle::Muted,None)?;}
             }
-            planner_button(root,Hook::PlannerForecastCalculate,"Calculate MAX forecast",true,!ready||!allowed||current.remaining().count()==0)?;
+            if current.remaining().count()!=0{
+                planner_button(root,Hook::PlannerForecastCalculate,"Calculate MAX forecast",true,!ready||!allowed)?;
+            }
         },
         PlannerPane::Payback=>{
             let controls=row()?;
@@ -1440,9 +1442,12 @@ fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
             }
             root.insert(&controls,None);
             let maxed=current.remaining().levels[index]==0;
-            if maxed{text(root,"Selected upgrade already MAX.",TextStyle::Body,Some(GREEN))?;}
-            let tag=[Hook::PlannerPaybackCalculate0,Hook::PlannerPaybackCalculate1,Hook::PlannerPaybackCalculate2,Hook::PlannerPaybackCalculate3][index];
-            planner_button(root,tag,"Calculate payback",true,maxed||!allowed)?;
+            if maxed{
+                text(root,"Selected upgrade already MAX.",TextStyle::Body,Some(GREEN))?;
+            }else{
+                let tag=[Hook::PlannerPaybackCalculate0,Hook::PlannerPaybackCalculate1,Hook::PlannerPaybackCalculate2,Hook::PlannerPaybackCalculate3][index];
+                planner_button(root,tag,"Calculate payback",true,!allowed)?;
+            }
         },
     }
     if !allowed{text(root,"Choose a shorter horizon: synchronous work limit.",TextStyle::Body,Some(GOLD))?;}
@@ -1491,7 +1496,7 @@ fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
         }
         Ok::<(),String>(())
     })?;
-    text(root,"Save for next purchase; no automatic actions.",TextStyle::Muted,None)?;
+    text(root,"No automatic game actions.",TextStyle::Muted,None)?;
     Ok(())
 }
 fn planner_active()->bool{economy_section_active(EconomySection::Planner)}
@@ -2286,6 +2291,7 @@ fn performance_view(root:&Node)->Result<(),String>{
     root.insert(&controls,None);
     text(root,"Guest timings only; host clock has millisecond resolution and may jump.",TextStyle::Muted,None)?;
     text(root,"Zero means below clock resolution; backward samples and unsuccessful requests are counted separately.",TextStyle::Muted,None)?;
+    text(root,"Unavailable Endgame comparisons also count as unsuccessful; this does not imply a calculation error.",TextStyle::Muted,None)?;
     text(root,"Tree construction excludes host layout and visible frame latency.",TextStyle::Muted,None)?;
     divider(root)?;
     text(root,"Isolated synthetic probes",TextStyle::Heading,Some(ICE))?;
@@ -2783,7 +2789,7 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball Lab observer and offline economy",
-    version: "2.2.0-dev.18",
+    version: "2.2.0-dev.19",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {
