@@ -12,7 +12,7 @@ This is the single active candidate checklist. Historical evidence remains in [R
 | Exact WASM candidate | 398,894 bytes; SHA-256 `df87a5de79fadeebd87e0b1b6dc400fa1e8b408e49c46b7695a9be1b38839f6a` from build log |
 | CI artifact | [snowball-wasm](https://github.com/01M/snowball-lab/actions/runs/47437577414/artifacts/15894424610); ZIP digest 236ace38c7857f5d8910462c76717013aa9ed8576ef6614eb368c46578c569c5; expires 2026-12-18T22:25:22Z. Local binary verification still required. |
 | Evidence-only follow-up | Documentation may be ahead of the candidate commit. Install the exact CI #97 artifact, not a rebuild of main. |
-| Current host evidence for 2.2.0 | Initial dev.17 host smoke screenshots received 2026-12-06; see H01 below. Exact local artifact hash, backup and full host acceptance still pending. |
+| Current host evidence for 2.2.0 | Initial dev.17 host smoke and sampled legacy screens received 2026-12-06; see H01–H02 below. Exact local artifact hash, backup and full host acceptance still pending. |
 | Runtime scope | Passive observer, gateway grant only; no new dependencies, storage format changes, gameplay requests or automated purchases. |
 
 ## Audit resolution and acceptance gates
@@ -80,3 +80,12 @@ User-provided Overview, Diagnostics / Status and Storage screenshots show Snowba
 - Result: version/header, initial verified stats, overview layout at shown size, diagnostics status/storage rendering and basic evidence accepted in this sample. No observed blocker. SHA-256 of installed file, backup confirmation, machine and Phoenix version, pre-update counts, reload persistence, other screens, both channels, language/width variations and performance remain unverified. No full checklist row marked complete yet.
 - Next: sampled Leaderboard and Session views, including retained journal/analytics, then Economy. Keep this same candidate unless a defect requires a change.
 
+
+## Host evidence H02 — sampled legacy UI, 2026-12-06
+
+Five additional user screenshots from the same displayed dev.17 version: Hits Scores, Current segment, Hits Trends (Wide), Saved analytics summary and scrolled Text balance chart / retained accuracy table.
+
+- Scores: rank #31, 961 hits agrees with H01; ten score rows and relative bars visible. Requested 1h versus actual 57h12m with older baseline and last-receipt caveat correctly labeled. Trends shows two observations, shared scale and five visible SVG paths; deltas match Scores for ranks 1/2/3/5/10. Small visible raster steps noted; long-session SVG durability, other boards/windows, Compact/Text trends and rank history not exercised.
+- Current segment: no gameplay in current segment; 68 saved segments, page 1/7. Sampled archived rows (12/10, 549/479, 9/6, 90/75 throws/hits) have matching rounded accuracies and gross rewards 106/5000/69/795. Pagination controls visible, navigation not verified.
+- Saved analytics: cumulative 986 throws, 820 hits, 8698 earned, 5581 spent, 3117 net; retained 838 throws, 712 hits, 7498 earned, 4829 spent, 2669 net. Both accuracy and reward identities agree; 1282 total, 1024 retained, 258 evicted as H01. Five accuracy groups sum to 838 throws and 712 hits. Displayed Wilson intervals contain listed chances, not a fairness proof. Text balance chart visible after scrolling, 19 plotted segments, retained span 77h15m, bounds 96–6301. Sparse observations across long gaps expected; no SVG balance chart evidence yet.
+- Result: sampled legacy screens render and arithmetic is consistent; no blocker observed in these views. Event journal screenshot, alternate chart modes, actual pagination, exports, both channels, post-restart persistence and exact installed SHA remain open. No full checklist row marked complete. Next: Event journal and Wide balance chart, then Economy.
