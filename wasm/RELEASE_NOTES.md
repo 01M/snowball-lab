@@ -1,4 +1,4 @@
-# ❄️ Snowball Lab 2.2.0 — Economy Update
+# ❄️ Snowball Lab 2.2.0 — Road to MAX and Beyond
 
 Plan your next upgrade, explore the road to MAX, and understand what happens after your final upgrade — all inside Snowball Lab.
 
