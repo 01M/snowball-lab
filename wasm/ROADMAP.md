@@ -1,6 +1,6 @@
 # Snowball Lab — roadmap and deferred work
 
-**Status: v2.1.2 stable; v2.2.0-dev.17 pre-release cleanup in development.** See [current release validation](RELEASE_VALIDATION.md) for active gates. The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
+**Status: v2.1.2 stable; v2.2.0-dev.18 targeted host layout fix in development.** See [current release validation](RELEASE_VALIDATION.md) for active gates. The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
 
 ## Delivered in the 2.1 series
 
@@ -205,3 +205,5 @@ Historical gate at the dev.43 planning stage: no unresolved blockers, approved r
 
 ## Working method
 One coherent block at a time: inspect -> research -> implement -> tests -> self-review -> fix -> commit -> update evidence -> targeted build/host validation. Do not equate implementation with test completion. Recheck main before each change, keep automation branch and user-local files untouched. Do not accumulate many unverified builds.
+
+- dev.18: H04 actual Phoenix stepper overlap blocks release; flat sibling controls, compact two-row navigation and flatter quantile layout. CI and host retest pending. See RELEASE_VALIDATION.md.

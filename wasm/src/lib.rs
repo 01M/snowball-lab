@@ -1172,27 +1172,24 @@ fn collect_policy_controls(root:&Node,policy:progression::CollectPolicy,any:Hook
     },TextStyle::Muted,None)?;
     Ok(())
 }
-/// Same compact, wrapping stepper groups in Planner and Endgame. Each
-/// button keeps its original hook and independent boundary condition.
+/// Use direct sibling rows, not columns containing wrapping rows inside
+/// another wrapping row. The latter overlapped subsequent controls in
+/// Phoenix during dev.17 host acceptance (H04).
 fn scenario_stepper(parent:&Node,label:&str,value:&str,down:Hook,up:Hook,min:bool,max:bool)->Result<(),String>{
-    let group=compact_column()?;
-    text(&group,label,TextStyle::Label,None)?;
-    let controls=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
+    let controls=row()?;
+    text(&controls,label,TextStyle::Label,None)?;
     planner_button(&controls,down,"−",false,min)?;
     text(&controls,value,TextStyle::Body,Some(ICE))?;
     planner_button(&controls,up,"+",false,max)?;
-    group.insert(&controls,None);
-    parent.insert(&group,None);
+    parent.insert(&controls,None);
     Ok(())
 }
 fn scenario_controls(root:&Node,interval:u32,horizon:u32,interval_down:Hook,interval_up:Hook,
     horizon_down:Hook,horizon_up:Hook,min_horizon:u32,max_horizon:u32)->Result<(),String>{
-    let controls=row()?;
-    scenario_stepper(&controls,"Throw interval",&lf!("{}s","{} с",interval),
+    scenario_stepper(root,"Throw interval",&lf!("{}s","{} с",interval),
         interval_down,interval_up,interval<=OBSERVED_THROW_COOLDOWN,interval>=MAX_INTERVAL)?;
-    scenario_stepper(&controls,"Planning horizon",&display_span(u64::from(horizon)*1000),
+    scenario_stepper(root,"Planning horizon",&display_span(u64::from(horizon)*1000),
         horizon_down,horizon_up,horizon==min_horizon,horizon==max_horizon)?;
-    root.insert(&controls,None);
     Ok(())
 }
 fn planner_snapshot(root:&Node,c:planner::Context)->Result<(),String>{
@@ -1308,16 +1305,14 @@ fn planner_time(t:Option<u32>)->String{
 fn planner_timing_table(root:&Node,rows:&[(&str,forecast::TimingDistribution)])->Result<(),String>{
     let language=PREFERENCES.get().language;
     for (label,t) in rows{
-        let block=compact_column()?;
-        text(&block,label,TextStyle::Body,Some(ICE))?;
-        text(&block,&lf!("Reached: {}/{} runs","Достигли: {}/{} прогонов",t.reached,t.samples),TextStyle::Muted,None)?;
+        text(root,label,TextStyle::Body,Some(ICE))?;
+        text(root,&lf!("Reached: {}/{} runs","Достигли: {}/{} прогонов",t.reached,t.samples),TextStyle::Muted,None)?;
         let table=grid_node(3)?;
         for label in ["P10","P50","P90"]{cell(&table,label,TextStyle::Label,None)?;}
         for v in planner::timing_values(*t){
             cell(&table,&locale::forecast_quantile(language,v),TextStyle::Body,if v.is_some(){Some(ICE)}else{None})?;
         }
-        block.insert(&table,None);
-        root.insert(&block,None);
+        root.insert(&table,None);
     }
     text(root,"— = not reached by horizon. Times are from scenario start; all runs count.",TextStyle::Muted,None)?;
     text(root,"P10 / P50 / P90 are model outcome quantiles, not confidence intervals.",TextStyle::Muted,None)?;
@@ -2395,10 +2390,8 @@ fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
             for &(tag,s,label) in &ECONOMY_SECTIONS[3..]{
                 tools.insert(&node(tag,button(label,s==section))?,None);
             }
+            tools.insert(&node(Hook::EconomyDetails,button(if ECONOMY_DETAILS.get(){"Hide methodology"}else{"Show methodology"},ECONOMY_DETAILS.get()))?,None);
             root.insert(&tools,None);
-            let details=row()?;
-            details.insert(&node(Hook::EconomyDetails,button(if ECONOMY_DETAILS.get(){"Hide methodology"}else{"Show methodology"},ECONOMY_DETAILS.get()))?,None);
-            root.insert(&details,None);
         },
         Hook::Diagnostics=>{
             for (tag,label) in DIAGNOSTIC_SECTIONS{nav.insert(&node(tag,button(label,DIAGNOSTIC_SECTION.get()==tag))?,None);}
@@ -2790,7 +2783,7 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball Lab observer and offline economy",
-    version: "2.2.0-dev.17",
+    version: "2.2.0-dev.18",
     author: "Snowball Lab",
 )]
 impl Plugin for Preview {

@@ -19,3 +19,5 @@ Dev.11: personal comparison additionally requires no known failed accepted-entry
 Dev.13 adds independent AnySpace (default) / FullYield control. FullYield collects when min(yield,capacity) slots are free. The same chosen rule is applied to theoretical projection and comparison reference, never inferred as the observed player's actual rule. No extra simulation on redraw, and all prior work bounds hold. No changes to retained evidence. CI #93 passed 243/243.
 
 Dev.15 presentation: shared wrapping cadence/horizon controls and matching inventory stepper, three-column hourly comparison with ratio below observed value; retains receipt timestamps, caveats, storage status and model rule. CI #95 passed 247/247; host pending.
+
+Dev.18: H04 host overlap requires flat sibling rows for interval, horizon and starting inventory. No change to controls, projection or comparison. CI and host retest pending.
