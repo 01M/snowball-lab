@@ -1,6 +1,6 @@
 # Snowball Lab — roadmap and deferred work
 
-**Status: v2.1.2 stable; v2.2.0-dev.18 targeted host layout fix in development.** See [current release validation](RELEASE_VALIDATION.md) for active gates. The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
+**Status: v2.1.2 stable; 2.2.0 — Road to MAX and Beyond in release preparation.** See [current release validation](RELEASE_VALIDATION.md) for active gates. The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
 
 ## Delivered in the 2.1 series
 
@@ -12,7 +12,7 @@
 
 Native CI passed 173/173 for 2.1.1. The preceding 2.1.0 had sampled Phoenix upgrade/restart and UI validation. Repeated host smoke checks for the narrow 2.1.1 patch were deliberately omitted, not passed.
 
-## Active 2.2.0 milestone — Economy Update
+## Active 2.2.0 milestone — Road to MAX and Beyond
 
 Stage rows 1–6 below are historical implementation milestones; deferred UI entries describe their named dev builds. All planned functionality has UI source as of dev.10. Current acceptance status is tracked separately in RELEASE_VALIDATION.md.
 
@@ -206,4 +206,5 @@ Historical gate at the dev.43 planning stage: no unresolved blockers, approved r
 ## Working method
 One coherent block at a time: inspect -> research -> implement -> tests -> self-review -> fix -> commit -> update evidence -> targeted build/host validation. Do not equate implementation with test completion. Recheck main before each change, keep automation branch and user-local files untouched. Do not accumulate many unverified builds.
 
-- dev.18: H04 actual Phoenix stepper overlap blocks release; flat sibling controls, compact two-row navigation and flatter quantile layout. CI and host retest pending. See RELEASE_VALIDATION.md.
+- dev.18: H04 overlap corrected in sampled host layouts H05–H16; CI #98 passed 252 tests, both benchmarks and WASM.
+- dev.19: targeted presentation polish; CI #99 passed 252 tests and H17 sampled English smoke passed. Feature development complete for this release; exact final binary, notices and publication gates remain open. See RELEASE_VALIDATION.md.

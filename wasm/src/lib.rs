@@ -2789,8 +2789,8 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball Lab observer and offline economy",
-    version: "2.2.0-dev.19",
-    author: "Snowball Lab",
+    version: "2.2.0",
+    author: "01M",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {

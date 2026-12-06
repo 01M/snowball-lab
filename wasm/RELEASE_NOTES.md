@@ -1,6 +1,10 @@
 # ❄️ Snowball Lab 2.2.0 — Road to MAX and Beyond
 
+**Plan smarter. Upgrade faster. Go beyond MAX.**
+
 Plan your next upgrade, explore the road to MAX, and understand what happens after your final upgrade — all inside Snowball Lab.
+
+Developed by [01M](https://github.com/01M).
 
 ## What's new
 

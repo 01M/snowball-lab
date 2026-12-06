@@ -2,7 +2,7 @@
 
 ## Scope and versions
 
-Development main is preparing 2.2.0; current contract and acceptance status are in [RELEASE_VALIDATION.md](wasm/RELEASE_VALIDATION.md). Historical version sections describe their named builds. The current stable release is [v2.1.2](https://github.com/01M/snowball-lab/releases/tag/v2.1.2). The canonical implementation is under [wasm](wasm). Push and release CI passed 176 native tests. The push candidate worked in Phoenix; the same-size release WASM has a different digest and repeat live testing was omitted by user decision. The [release evidence ledger](wasm/RELEASE_CHECKLIST.md) records exact limitations. Historical JavaScript, experiments and benchmarks are separate references, not current WASM build inputs. The observer uses only the gateway grant and sends no game requests. Refresh redraws local observations.
+Main contains the release source for 2.2.0 — Road to MAX and Beyond. Dev.19 CI #99 passed 252 native tests and both benchmark suites; sampled Phoenix acceptance H05–H17 covers corrected layouts, MAX analytics and guest timing. Exact final binary and publication remain pending. Current contract and residual gaps are in [RELEASE_VALIDATION.md](wasm/RELEASE_VALIDATION.md). Historical version sections describe their named builds. The current stable release is [v2.1.2](https://github.com/01M/snowball-lab/releases/tag/v2.1.2). The canonical implementation is under [wasm](wasm). Push and release CI passed 176 native tests. The push candidate worked in Phoenix; the same-size release WASM has a different digest and repeat live testing was omitted by user decision. The [release evidence ledger](wasm/RELEASE_CHECKLIST.md) records exact limitations. Historical JavaScript, experiments and benchmarks are separate references, not current WASM build inputs. The observer uses only the gateway grant and sends no game requests. Refresh redraws local observations.
 
 ```text
 Incoming gateway events
@@ -16,6 +16,10 @@ Incoming gateway events
   |     +-- validated shop quote --> catalog / offline model
   +-- native UI reads local snapshots on explicit redraw
 ```
+
+## 2.2.0 architecture at a glance
+
+The existing passive observer and storage paths remain unchanged. `catalog` merges dated reference data with validated observations for display; `progression` evaluates bounded hypothetical plans; `optimizer` ranks candidate sequences and evaluates held-out seeds; `forecast` evaluates a selected plan and paired payback; `planner` owns scoped in-memory results and stale-input checks. `endgame` projects the MAX reference and optionally compares a retained compatible receipt span. `performance` records opt-in aggregate guest timings, with no persistent changes. Explicit requests trigger heavy work; gateway updates only revalidate snapshots. Legacy Comparison and Simulation retain their original scheduler. See the [methodology guides](wasm/README.md#source-status).
 
 ## 2.1.2: two game channels
 

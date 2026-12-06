@@ -1,6 +1,10 @@
 # Changelog
 
-## 2.2.0 — Economy Update (in development)
+## 2.2.0 — Road to MAX and Beyond (release preparation)
+
+**Release summary:** complete 30-level upgrade catalog, remaining-cost estimates, bounded multi-level strategy search, MAX forecast and paired payback, Endgame projections and eligible observed comparisons, two explicit collection policies, bilingual Economy UI and opt-in guest performance diagnostics. Passive observation, plugin identity, permissions and storage formats unchanged. Dev.19 passed 252 native tests and sampled host smoke; final versioned build and publication pending.
+
+- Release preparation: author 01M, Cargo metadata, public documentation refresh and stable distribution checks for exact release-specific notice bundle.
 
 - dev.1: complete dated reference catalog, source-aware read-only merge (matching shop, saved quote, reference), visible deviations and observed extra levels. Existing tracker, storage and simulation unchanged. Four new native regression tests; CI #79 passed 180/180 and WASM packaging. Live UI validation pending.
 - dev.2: reference-compatible remaining cost, levels and affordability in Shop and Catalog; stats-only estimates label unchecked shovel yield, matching shop/saved deviations in remaining levels block totals. Five new regression tests, including all 4,356 level combinations; CI #80 passed 185/185 and WASM packaging.

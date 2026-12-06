@@ -7,11 +7,11 @@ The recommended installation is the ready-made [stable WASM release](https://git
 | Track | Status |
 | --- | --- |
 | Stable installation / distribution | v2.1.2; unchanged. |
-| Development source (main) | 2.2.0-dev.18, targeted fix for dev.17 Planner/Endgame overlap; CI #98 passed; host retest pending. |
-| Latest verified development build | dev.18, CI #98, 252/252 native tests, WASM 398,459 bytes, zero native/guest warnings, both benchmarks passed. |
-| Phoenix acceptance | In progress; dev.17 legacy smoke sampled, blocking Economy layout defect H04. No release acceptance. |
+| Release source (main) | 2.2.0 — Road to MAX and Beyond; author 01M. Final CI and exact release artifact acceptance pending. |
+| Latest verified development build | dev.19, CI #99, 252/252 native tests, WASM 398,760 bytes, both benchmarks and component verification passed. |
+| Phoenix acceptance | H05–H17 sampled corrected layouts, MAX analysis, guest performance and final dev.19 smoke. Residual gaps and exact stable binary verification remain open. |
 
-The Economy Update adds the dated complete reference, remaining-cost estimate, multi-level strategy planner, MAX forecast and paired payback, independent Endgame projection and optional retained receipt comparison. AnySpace remains the default collection rule; FullYield is an explicitly selected alternative. The stable one-step simulator, observer and storage formats are retained. The candidate also includes opt-in performance measurements and isolated synthetic probes.
+Road to MAX and Beyond adds the dated complete reference, remaining-cost estimate, multi-level strategy planner, MAX forecast and paired payback, independent Endgame projection and optional retained receipt comparison. AnySpace remains the default collection rule; FullYield is an explicitly selected alternative. The stable one-step simulator, observer and storage formats are retained. The candidate also includes opt-in performance measurements and isolated synthetic probes.
 
 Use [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md) for the active acceptance and publication gates, [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md) for audit history, and [CHANGELOG.md](../CHANGELOG.md) for version history. See [Planner](PLANNER.md), [Optimizer](OPTIMIZER.md), [Forecast](FORECAST.md), [Endgame](ENDGAME.md), [Performance](PERFORMANCE.md) and [Architecture](../ARCHITECTURE.md) for methodology and limits.
 
@@ -63,7 +63,7 @@ if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
 Get-FileHash -LiteralPath (Join-Path $out "snowball-lab.wasm") -Algorithm SHA256
 ```
 
-The current native suite checks the dated catalog against the actual repository Markdown table. Use the complete checkout, not a copied src directory, for native tests. The build script validates package identity and SDK plugin version against Cargo.toml, discovers all source files, verifies copied hashes and refuses changed or unexpected source or existing output. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout.
+The current native suite checks the dated catalog against the actual repository Markdown table. Use the complete checkout, not a copied src directory, for native tests. The build script validates package identity and SDK plugin version against Cargo.toml, discovers all source files, verifies copied source, package README and manifest hashes and refuses changed or unexpected source or existing output. Use a fresh SDK checkout for changed source; `-Reuse -WorkDir` is suitable only for a dedicated compatible checkout.
 
 Install the verified output via Sunbird's local installer only for development testing. Keep stable binary and pre-upgrade storage backup. Prefer the exact CI candidate artifact with its SHA256SUMS.txt for shared host validation; do not mix local/CI/tag-build evidence. Instructions above do not publish or update the stable distribution. For earlier release builds use the corresponding tag in a separate checkout.
 

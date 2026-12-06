@@ -40,7 +40,7 @@ $plugin = Join-Path $WorkDir 'plugins/snowball-lab'
 # Enumerate the complete source tree instead of a manually maintained module list.
 $sourceRoot = Join-Path $PSScriptRoot 'src'
 $sourceFiles = @(Get-ChildItem -LiteralPath $sourceRoot -File -Recurse | Sort-Object FullName)
-$relativeFiles = @('Cargo.toml') + @($sourceFiles | ForEach-Object {
+$relativeFiles = @('Cargo.toml', 'README.md') + @($sourceFiles | ForEach-Object {
     Join-Path 'src' ([IO.Path]::GetRelativePath($sourceRoot, $_.FullName))
 })
 if ($sourceFiles.Count -eq 0 -or -not (Test-Path -LiteralPath (Join-Path $sourceRoot 'lib.rs') -PathType Leaf)) {
@@ -74,7 +74,7 @@ foreach ($rel in $relativeFiles) {
         throw "Source verification failed: $rel"
     }
 }
-Write-Host "Verified $($sourceFiles.Count) source files plus Cargo.toml"
+Write-Host "Verified $($sourceFiles.Count) source files plus Cargo.toml and package README"
 $manifest = Join-Path $WorkDir 'plugins/Cargo.toml'
 $original = Get-Content -LiteralPath $manifest -Raw
 $anchor = 'members  = ['
