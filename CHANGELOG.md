@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1-dev.1 — Sunbird desktop integration (development)
+
+- Declare desktop platform and minimum Sunbird 0.6.9; clarify plugin-manager description. Platform metadata is a compatibility declaration, not security verification. Windows host smoke pending; Linux/macOS not verified.
+- Pin the earliest identified upstream platform-support commit 9823d96 rather than current head. Add tests and CI verification of the embedded manifest. No observer, storage, permissions, identity or model changes intended. Stable v2.2.0 unchanged. See [integration audit](wasm/SUNBIRD_INTEGRATION.md).
+
 ## 2.2.0 — Road to MAX and Beyond (2026-12-06)
 
 **Release summary:** complete 30-level upgrade catalog, remaining-cost estimates, bounded multi-level strategy search, MAX forecast and paired payback, Endgame projections and eligible observed comparisons, two explicit collection policies, bilingual Economy UI and opt-in guest performance diagnostics. Passive observation, plugin identity, permissions and storage formats unchanged. Tagged release CI passed 252 native tests and both benchmarks; user confirmed final host smoke. The published release includes the verified companion notices; stable distribution #4 passed. See [release evidence](wasm/RELEASE_VALIDATION.md).

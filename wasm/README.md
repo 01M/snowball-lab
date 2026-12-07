@@ -7,7 +7,7 @@ The recommended installation is the ready-made [stable WASM release](https://git
 | Track | Status |
 | --- | --- |
 | Stable installation / distribution | [Latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution). |
-| Release source | 2.2.0 — Road to MAX and Beyond; author 01M. Tag CI, publication and stable distribution passed. See the validation ledger for exact evidence. |
+| Release source | 2.2.1-dev.1 — desktop integration candidate; v2.2.0 remains stable. See [integration audit](SUNBIRD_INTEGRATION.md). |
 | Latest verified development build | dev.19, CI #99, 252/252 native tests, WASM 398,760 bytes, both benchmarks and component verification passed. |
 | Phoenix acceptance | H05–H17 sampled corrected layouts, MAX analysis and guest performance; H18 user-confirmed final release smoke passed. Residual gaps remain documented. |
 
@@ -31,7 +31,7 @@ See [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md) for active candidate checks a
 - Rust via rustup, with the Windows MSVC linker (Visual Studio Build Tools if needed)
 - Binaryen's `wasm-opt` on PATH
 
-The build script pins Sunbird SDK revision `3c0869fec4353e1dd46355c78f9b515c9eb0ffda` and Rust `nightly-2026-11-20`.
+The 2.2.1 development build pins Sunbird SDK revision `9823d96a4de863cc1286d87a01cf9675004e53af` (platform declaration support) and Rust `nightly-2026-11-20`. Stable v2.2.0 retains its original SDK revision. CI and host acceptance of the new SDK remain pending.
 
 ## Build and test
 
@@ -126,7 +126,7 @@ Historical example (already completed for v2.1.1; do not rerun against the publi
 
 ```powershell
 $bundle = Join-Path $env:TEMP "snowball-lab-v2.1.1-THIRD_PARTY_LICENSES.zip"
-py -3 wasm/tools/collect_notices.py --manifest wasm/licenses/v2.1.1.json --out $bundle
+py -3 wasm/tools/collect_notices.py --manifest wasm/licenses/v2.2.0.json --out $bundle
 if ($LASTEXITCODE -ne 0) { throw "Notice collection failed" }
 ```
 

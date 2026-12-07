@@ -125,7 +125,7 @@ Want to explore the source, build the plugin yourself or understand how its numb
 - [Roadmap and deferred work](wasm/ROADMAP.md)
 - [Historical experiments](experiments/README.md)
 
-> **Version status:** [v2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) is published and distributed (2026-12-06). Main contains the release source and subsequent documentation. The [latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution) identify the published and URL-installable builds. See [release validation](wasm/RELEASE_VALIDATION.md) for exact evidence.
+> **Version status:** [v2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) is published and distributed (2026-12-06). Main contains the 2.2.1 development integration candidate; see [integration audit](wasm/SUNBIRD_INTEGRATION.md). The [latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution) identify the published and URL-installable builds. See [release validation](wasm/RELEASE_VALIDATION.md) for exact evidence.
 
 The historical, unmaintained [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available as a separate legacy implementation.
 

@@ -2,6 +2,10 @@
 
 **Status: v2.2.0 — Road to MAX and Beyond published and distributed on 2026-12-06.** See [release validation](RELEASE_VALIDATION.md) for evidence and remaining limitations. The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
 
+## Active 2.2.1 integration follow-up
+
+See [Sunbird integration audit](SUNBIRD_INTEGRATION.md). Candidate metadata, pinned SDK and artifact validation; exact candidate smoke and fresh release-specific license manifest required. No stable change until publication.
+
 ## Delivered in the 2.1 series
 
 - Expanded retention, v3 journal compatibility, cumulative statistics and conservative initial-write protection.

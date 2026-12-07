@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$commit = '3c0869fec4353e1dd46355c78f9b515c9eb0ffda'
+$commit = '9823d96a4de863cc1286d87a01cf9675004e53af'
 # Validate package identity and SDK literal before copying sources.
 $cargoText = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Cargo.toml') -Raw
 $sourceText = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'src/lib.rs') -Raw

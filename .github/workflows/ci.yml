@@ -10,6 +10,8 @@ on:
       - 'GAME_MECHANICS.md'
       - 'wasm/Cargo.toml'
       - 'wasm/build.ps1'
+      - 'wasm/tools/check_manifest.py'
+      - 'wasm/tools/test_check_manifest.py'
       - '.github/workflows/ci.yml'
       - '.github/workflows/release.yml'
   pull_request:
@@ -21,6 +23,8 @@ on:
       - 'GAME_MECHANICS.md'
       - 'wasm/Cargo.toml'
       - 'wasm/build.ps1'
+      - 'wasm/tools/check_manifest.py'
+      - 'wasm/tools/test_check_manifest.py'
       - '.github/workflows/ci.yml'
       - '.github/workflows/release.yml'
   workflow_dispatch:
@@ -93,6 +97,14 @@ jobs:
         shell: pwsh
         run: |
           ./wasm/build.ps1 -OutputDir ./wasm/out/ci
+
+      - name: Test and verify embedded Sunbird manifest
+        shell: pwsh
+        run: |
+          python ./wasm/tools/test_check_manifest.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Manifest tests failed' }
+          python ./wasm/tools/check_manifest.py ./wasm/out/ci/snowball-lab.wasm --cargo ./wasm/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded manifest verification failed' }
 
       - name: Verify component and write checksum
         shell: pwsh

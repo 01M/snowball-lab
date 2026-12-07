@@ -2788,9 +2788,11 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     tags: Hook,
-    description: "Snowball Lab observer and offline economy",
-    version: "2.2.0",
+    description: "Snowball game statistics, leaderboard history and upgrade planner",
+    version: "2.2.1-dev.1",
     author: "01M",
+    platform: "desktop",
+    min_sunbird: "0.6.9",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
