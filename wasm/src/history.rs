@@ -42,7 +42,7 @@ pub fn display_rank<'a>(live:Option<&'a Rank>,saved:Option<&'a Rank>,latest:Opti
 pub fn clear_exact_live(slot:&mut Option<Rank>,message:u64)->bool{
     if slot.as_ref().is_some_and(|r|r.message==message){*slot=None;true}else{false}
 }
-use crate::storage_codec::{checksum,encode_numbers};
+use crate::storage_codec::{checksum,encode_numbers,decode_numbers};
 impl History{
     pub fn new(account:u64)->Self{Self{account,quotes:vec![],ranks:vec![]}}
     fn quote(&mut self,q:Quote)->bool{
@@ -92,12 +92,7 @@ impl History{
     }
     pub fn decode(raw:&str,account:u64)->Option<Self>{
         if raw.len()>MAX_BYTES||account==0{return None;}
-        let mut v=Vec::new();
-        for token in raw.trim().strip_prefix('[')?.strip_suffix(']')?.split(','){
-            if v.len()>=5+7*QUOTE_LIMIT+4*RANK_LIMIT{return None;}
-            let t=token.trim();if t.is_empty()||!t.bytes().all(|b|b.is_ascii_digit()){return None;}
-            v.push(t.parse::<u64>().ok()?);
-        }
+        let mut v=decode_numbers(raw,5+7*QUOTE_LIMIT+4*RANK_LIMIT)?;
         let h=v.pop()?;if v.len()<4||v[0]!=1||v[1]!=account||checksum(&v)!=h{return None;}
         let q=usize::try_from(v[2]).ok()?;let r=usize::try_from(v[3]).ok()?;
         if q>QUOTE_LIMIT||r>RANK_LIMIT||v.len()!=4+7*q+4*r{return None;}

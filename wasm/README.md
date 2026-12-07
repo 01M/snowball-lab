@@ -7,7 +7,7 @@ The recommended installation is the ready-made [stable WASM release](https://git
 | Track | Status |
 | --- | --- |
 | Stable installation / distribution | [Latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution). |
-| Release source | 2.2.1-dev.1 — desktop integration candidate; v2.2.0 remains stable. See [integration audit](SUNBIRD_INTEGRATION.md). |
+| Release source | 2.2.1-dev.2 — shared numeric storage parser; v2.2.0 remains stable. See [integration audit](SUNBIRD_INTEGRATION.md) and [refactoring audit](REFACTORING_AUDIT.md). |
 | Latest verified development build | dev.19, CI #99, 252/252 native tests, WASM 398,760 bytes, both benchmarks and component verification passed. |
 | Phoenix acceptance | H05–H17 sampled corrected layouts, MAX analysis and guest performance; H18 user-confirmed final release smoke passed. Residual gaps remain documented. |
 

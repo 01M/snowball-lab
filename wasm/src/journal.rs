@@ -221,7 +221,7 @@ impl BalancePlot{
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Journal{pub account:u64,pub entries:Vec<Entry>,totals:Totals}
-use crate::storage_codec::{checksum,encode_numbers};
+use crate::storage_codec::{checksum,encode_numbers,decode_numbers};
 impl Journal{
     pub fn new(account:u64)->Self{Self{account,entries:vec![],totals:Totals::default()}}
     pub fn cumulative(&self)->Totals{self.totals}
@@ -323,12 +323,7 @@ impl Journal{
     }
     pub fn decode(raw:&str,account:u64)->Option<Self>{
         if raw.len()>MAX_BYTES||account==0{return None;}
-        let mut v=vec![];
-        for token in raw.trim().strip_prefix('[')?.strip_suffix(']')?.split(','){
-            if v.len()>=4+TOTAL_WIDTH+WIDTH*LIMIT{return None;}
-            let t=token.trim();if t.is_empty()||!t.bytes().all(|b|b.is_ascii_digit()){return None;}
-            v.push(t.parse::<u64>().ok()?);
-        }
+        let mut v=decode_numbers(raw,4+TOTAL_WIDTH+WIDTH*LIMIT)?;
         let h=v.pop()?;if v.len()<3||v[1]!=account||checksum(&v)!=h{return None;}
         let schema=v[0];
         let limit=match schema{3 if raw.len()<=V3_MAX_BYTES=>V3_LIMIT,SCHEMA=>LIMIT,_=>return None};

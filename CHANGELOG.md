@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1-dev.2 — numeric storage parser consolidation (development)
+
+- Replace four identical bounded decimal-array parsing loops with one shared helper. Existing raw-byte and token bounds, grammar, checksum, schema, account and row validation remain in their original locations. Encoding and writes unchanged.
+- Add five regression tests for historical grammar, malformed values, exact token caps, deterministic differential mutations against the frozen old parser, and exact historical encoding roundtrip. CI pending. No new permissions or SDK changes. Stable v2.2.0 unchanged.
+
 ## 2.2.1-dev.1 — Sunbird desktop integration (development)
 
 - Declare desktop platform and minimum Sunbird 0.6.9; clarify plugin-manager description. Platform metadata is a compatibility declaration, not security verification. Windows host smoke pending; Linux/macOS not verified.

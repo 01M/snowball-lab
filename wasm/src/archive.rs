@@ -12,7 +12,7 @@ pub struct Record {
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Archive {pub account:u64,pub records:Vec<Record>}
-use crate::storage_codec::{checksum,encode_numbers};
+use crate::storage_codec::{checksum,encode_numbers,decode_numbers};
 impl Record{
     /// v1 archives can establish successful throws, not absence of other activity.
     pub fn has_throws(&self)->bool{self.hits!=0||self.misses!=0}
@@ -73,14 +73,7 @@ impl Archive{
     }
     pub fn decode(raw:&str,account:u64)->Option<Self>{
         if raw.len()>MAX_BYTES||account==0{return None;}
-        let s=raw.trim().strip_prefix('[')?.strip_suffix(']')?;
-        let mut v=Vec::new();
-        for token in s.split(','){
-            if v.len()>=4+LIMIT*WIDTH{return None;}
-            let token=token.trim();
-            if token.is_empty()||!token.bytes().all(|b|b.is_ascii_digit()){return None;}
-            v.push(token.parse::<u64>().ok()?);
-        }
+        let mut v=decode_numbers(raw,4+LIMIT*WIDTH)?;
         let h=v.pop()?;
         if checksum(&v)!=h||v.len()<3||v[0]!=1||v[1]!=account{return None;}
         let count=usize::try_from(v[2]).ok()?;

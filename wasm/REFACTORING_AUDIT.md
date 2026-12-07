@@ -72,3 +72,7 @@ No new permissions or outgoing game actions. Preserve identity, storage keys, sc
 ## Work log
 
 Baseline audit recorded; implementation changes follow separately.
+
+### Step 1 — shared numeric parser (2.2.1-dev.2)
+
+Consolidated only the decimal-array token loop in archive, board, history and journal into storage_codec::decode_numbers. Individual raw byte/account gates, exact token limits (including checksum), all checksums/schema/row/order validation and encoders are unchanged. Mechanical check: post-token-parsing tails match old source exactly in all four files. Added five tests including deterministic mutation comparison with the frozen original parser. Candidate CI pending; no performance gain asserted. No host routing, UI, SDK, retention, storage frequency or stable distribution changes. Dev version bumped to distinguish artifacts. Next step after CI: examine duplicate shop embed lookup separately.

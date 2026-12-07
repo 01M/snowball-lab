@@ -91,7 +91,7 @@ pub fn parse_board(metric:Metric,desc:&str)->Option<ParsedBoard>{
     }
     (count==10&&valid_scores(&scores)).then_some(ParsedBoard{scores,players})
 }
-use crate::storage_codec::{checksum,encode_numbers};
+use crate::storage_codec::{checksum,encode_numbers,decode_numbers};
 impl Board{
     pub fn push(&mut self,mut s:Snapshot)->Change{
         if s.id==0||s.time==0||!valid_scores(&s.scores){return Change::Invalid;}
@@ -119,12 +119,7 @@ impl Board{
     }
     pub fn decode(raw:&str)->Option<Self>{
         if raw.len()>MAX_BYTES{return None;}
-        let s=raw.trim().strip_prefix('[')?.strip_suffix(']')?;
-        let mut v=Vec::new();
-        for token in s.split(','){
-            if v.len()>=3+LIMIT*WIDTH{return None;}
-            let t=token.trim();if t.is_empty()||!t.bytes().all(|b|b.is_ascii_digit()){return None;}v.push(t.parse::<u64>().ok()?);
-        }
+        let mut v=decode_numbers(raw,3+LIMIT*WIDTH)?;
         let h=v.pop()?;if v.len()<2||v[0]!=1||checksum(&v)!=h{return None;}
         let count=usize::try_from(v[1]).ok()?;
         if count>LIMIT||v.len()!=2+count*WIDTH{return None;}
