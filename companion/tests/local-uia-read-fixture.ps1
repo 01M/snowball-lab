@@ -50,6 +50,14 @@ if ($Fixture) {
         }
         [void]$hostPanel.Children.Add($edit)
         $noise=[Windows.Controls.ListBox]::new()
+        if($NativeTest){
+            [Windows.Automation.AutomationProperties]::SetName($noise,'Local fixture command menu')
+            $candidate=[Windows.Controls.ListBoxItem]::new()
+            $candidate.Content='/collect Local fixture Snowball Bot'
+            [Windows.Automation.AutomationProperties]::SetName($candidate,'/collect Local fixture Snowball Bot')
+            [void]$noise.Items.Add($candidate)
+            $noise.SelectedIndex=0
+        }
         for($i=0;$i -lt (3+($state.Generation%7));$i++){[void]$noise.Items.Add("local item $i")}
         [void]$hostPanel.Children.Add($noise)
         $generation.Text=[string]$state.Generation

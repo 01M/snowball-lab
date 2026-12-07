@@ -897,3 +897,10 @@ The receiver still validates the original sequence, snapshot and command evidenc
 
 ### Desktop 0.11.15 — informational observation isolation
 The authenticated receiver still validates and logs raw sequences and counters. After setup, the local test view excludes exact unchanged snapshots and exact duplicate observations with only the duplicate count advancing. Its logical sequence and duplicate count are internal to result verification; raw receipt logs remain unchanged. Other observations, including changed inventory, stale evidence, unknown results and disconnects, remain visible. Synthetic tests include 50,000 informational frames and adversarial changed-state cases; no public Discord operation is part of the test. The actual reported leaderboard-triggered exit is not reproduced by this fixture.
+
+### Read-boundary audit candidate (tests before packaging)
+
+- Planned UIA control, menu, target, paste and final-submit reads use one read-only stale-reference recovery contract. The original window, focus, deadline, draft and applicable clipboard/Bridge guards remain. No selection, typing, paste or submission is retried after invocation. The standalone one-shot diagnostics retain their original semantics.
+- Startup binds the original window identity before the first snapshot; readiness reads use the existing bounded snapshot recovery. The optional COM-interface policy is unchanged.
+- The local WPF fixture now includes a changing command-like menu. Native read-only tests exercise the production menu lookup, including explicitly injected stale-read errors, and distinguish them from actual provider failures. No fixture sends input. Offline observation tests exercise missing results, informational frames, late matching evidence and sequence discontinuity.
+- This is a tests-only candidate, not an accepted Desktop release. A green run demonstrates these fixture contracts, not the reliability of a live third-party provider or delivery of an unobserved command.

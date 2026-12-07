@@ -95,3 +95,39 @@ fn stats_only_observation_is_not_a_verified_action(){
     let (observed,_)=q.recv_timeout(Duration::ZERO).unwrap();
     assert!(plan::verify(before,observed,Command::Throw).is_err());
 }
+
+#[test]
+fn informational_frames_do_not_settle_missing_result(){
+    let before=event(2,19,100,WireCommand::Stats,ResultCode::Stats);
+    let mut projection=plan::ObservationProjection::new(before);
+    let q=ObservationQueue::default();
+    let mut raw=before;
+    raw.seq+=1;raw.kind=Kind::Snapshot;raw.command=WireCommand::None;raw.result=ResultCode::None;
+    q.publish(raw,||Ok(())).unwrap();
+    let (observed,_)=q.poll().unwrap().unwrap();
+    assert!(projection.observe(observed).unwrap().is_none());
+    assert!(q.recv_timeout(Duration::ZERO).is_err());
+    assert_eq!(cycle::result_wait(cycle::LATE_RESULT_LIMIT,Duration::from_secs(8)),cycle::ResultWait::Expired);
+    // A real missing frame is detectable, not a reason to synthesize a result.
+    let mut gap=event(5,18,110,WireCommand::Throw,ResultCode::Hit);
+    gap.snapshot.counters=before.snapshot.counters;
+    gap.snapshot.counters[0]+=1;
+    assert!(projection.observe(gap).is_err());
+}
+
+#[test]
+fn delayed_matching_frame_after_information_is_still_the_original_result(){
+    let before=event(2,19,100,WireCommand::Stats,ResultCode::Stats);
+    let mut projection=plan::ObservationProjection::new(before);
+    let mut raw=before;
+    raw.seq+=1;raw.kind=Kind::Snapshot;raw.command=WireCommand::None;raw.result=ResultCode::None;
+    assert!(projection.observe(raw).unwrap().is_none());
+    let mut late=event(4,18,110,WireCommand::Throw,ResultCode::Hit);
+    late.snapshot.counters=before.snapshot.counters;
+    late.snapshot.counters[0]+=1;
+    let verified=projection.observe(late).unwrap().unwrap();
+    assert_eq!(verified.seq,3);
+    assert!(plan::verify(before,verified,Command::Throw).is_ok());
+    // Duplicate transport sequences must never confirm a second action.
+    assert!(projection.observe(late).is_err());
+}
