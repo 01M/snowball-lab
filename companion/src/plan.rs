@@ -43,6 +43,58 @@ impl ObservationProjection{
         Ok(Some(view))
     }
 }
+// Only a quiescent, independently verified test boundary may consume these
+// information-only events. Do not classify a changed snapshot as harmless.
+#[cfg(any(windows,test))]
+pub fn idle_information(before:Frame,after:Frame)->bool{
+    before.valid()&&after.valid()&&before.seq.checked_add(1)==Some(after.seq)
+        &&before.snapshot.status==Status::Observed&&after.snapshot.status==Status::Observed
+        &&before.snapshot.inventory==after.snapshot.inventory&&before.snapshot.timing==after.snapshot.timing
+        &&match (after.kind,after.command,after.result){
+            (Kind::Event,WireCommand::Stats,ResultCode::Stats)=>verify_setup(before,after,Command::Stats).is_ok(),
+            (Kind::Event,WireCommand::Upgrade,ResultCode::Shop)=>before.snapshot==after.snapshot,
+            _=>false,
+        }
+}
+
+// An accepted local submission has one lifetime, independent of temporary
+// read failures and elapsed wall time. It cannot emit or replay input.
+// Only the original matching evidence plus fresh readiness may settle it.
+#[cfg(any(windows,test))]
+pub struct PendingResult{
+    before:Frame,
+    command:Command,
+    submitted:std::time::Instant,
+    result:Option<Frame>,
+    gate:crate::cycle::ResumeGate,
+    faulted:bool,
+}
+#[cfg(any(windows,test))]
+impl PendingResult{
+    pub fn new(before:Frame,command:Command,submitted:std::time::Instant)->Self{
+        Self{before,command,submitted,result:None,gate:Default::default(),faulted:false}
+    }
+    pub fn has_result(&self)->bool{self.result.is_some()}
+    pub fn observe(&mut self,frame:Frame,received:std::time::Instant)->Result<(),&'static str>{
+        if self.faulted{return Err("pending result evidence already invalid");}
+        if received<self.submitted||self.result.is_some()||!self.before.valid()||!frame.valid(){
+            self.faulted=true;
+            return Err("pending result evidence is old, multiple or invalid; no retry");
+        }
+        if let Err(e)=verify_cycle_result(self.before,frame,self.command,true){
+            self.faulted=true;
+            return Err(e);
+        }
+        self.result=Some(frame);
+        self.gate.sample(false);
+        Ok(())
+    }
+    pub fn sample(&mut self,ready:bool)->Option<Frame>{
+        let ready=ready&&!self.faulted&&self.result.is_some();
+        if self.gate.sample(ready){self.result}else{None}
+    }
+}
+
 pub fn parse(input:&str)->Result<Vec<Command>, &'static str>{
     let commands=input.split(',').map(Command::parse).collect::<Option<Vec<_>>>()
         .ok_or("plan must be comma-separated collect/throw")?;
@@ -161,6 +213,68 @@ mod tests{
     use crate::bridge_protocol::Snapshot;
     fn frame(seq:u64,b:u32,m:u32,command:WireCommand,result:ResultCode)->Frame{
         Frame{seq,kind:Kind::Event,snapshot:Snapshot::new(false,Some((b,20,m)),[seq as u32,0,0,0]),command,result}
+    }
+    #[test]fn pending_result_survives_read_outages_and_a_late_matching_result(){
+        use std::time::{Instant,Duration};
+        let now=Instant::now();
+        let before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
+        let hit=frame(3,17,434,WireCommand::Throw,ResultCode::Hit);
+        let mut pending=PendingResult::new(before,Command::Throw,now);
+        for i in 0..1000{assert_eq!(pending.sample(i%2==0),None);}
+        assert!(!pending.has_result());
+        pending.observe(hit,now+Duration::from_secs(300)).unwrap();
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(false),None);
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(true),Some(hit));
+    }
+    #[test]fn pending_result_can_arrive_while_the_composer_is_unavailable(){
+        use std::time::Instant;
+        let now=Instant::now();
+        let before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
+        let hit=frame(3,17,434,WireCommand::Throw,ResultCode::Hit);
+        let mut pending=PendingResult::new(before,Command::Throw,now);
+        pending.observe(hit,now).unwrap();
+        for _ in 0..1000{assert_eq!(pending.sample(false),None);}
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(true),Some(hit));
+    }
+    #[test]fn pending_result_never_settles_contradictory_evidence(){
+        use std::time::{Instant,Duration};
+        let now=Instant::now();
+        let before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
+        let hit=frame(3,17,434,WireCommand::Throw,ResultCode::Hit);
+        let mut wrong=hit;wrong.seq+=1;
+        let mut changed=hit;changed.snapshot.inventory=Some((17,20,435));
+        for (f,t) in [(wrong,now),(changed,now),(hit,now-Duration::from_secs(1))]{
+            let mut pending=PendingResult::new(before,Command::Throw,now);
+            assert!(pending.observe(f,t).is_err());
+            assert!(pending.observe(hit,now).is_err());
+            assert_eq!(pending.sample(true),None);
+            assert_eq!(pending.sample(true),None);
+        }
+        let mut pending=PendingResult::new(before,Command::Throw,now);
+        pending.observe(hit,now).unwrap();
+        assert!(pending.observe(hit,now).is_err());
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(true),None);
+    }
+    #[test]fn idle_information_preserves_confirmed_state(){
+        let before=frame(2,18,424,WireCommand::Throw,ResultCode::Hit);
+        let stats=frame(3,18,424,WireCommand::Stats,ResultCode::Stats);
+        assert!(idle_information(before,stats));
+        let mut shop=stats;shop.seq+=1;shop.command=WireCommand::Upgrade;shop.result=ResultCode::Shop;
+        assert!(idle_information(stats,shop));
+        let mut changed=stats;changed.snapshot.inventory=Some((17,20,434));
+        assert!(!idle_information(before,changed));
+        changed=stats;changed.snapshot.timing=Some((18,6));
+        assert!(!idle_information(before,changed));
+        changed=stats;changed.seq+=1;
+        assert!(!idle_information(before,changed));
+        changed=stats;changed.snapshot.counters[1]+=1;
+        assert!(!idle_information(before,changed));
+        let gameplay=frame(3,17,434,WireCommand::Throw,ResultCode::Hit);
+        assert!(!idle_information(before,gameplay));
     }
     #[test]fn informational_observations_are_not_test_results(){
         let before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);

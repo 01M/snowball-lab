@@ -795,12 +795,74 @@ fn perform_paste(events:[INPUT;4])->bool{
 }
 // Keep the original worker and bridge. Never activate a window or clear
 // an unknown draft. Consumers verify buffered observations before new input.
-fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
-    identity:(u32,u32),label:&str,bridge:&PlanBridge,deadline:Option<Instant>)
+// Only read-side recovery is allowed here. Do not activate windows, change
+// drafts, send input or alter the original bound window identity.
+fn refresh_read_client(automation:&mut IUIAutomation,last:&mut Option<Instant>){
+    let now=Instant::now();
+    if last.is_some_and(|t|now.saturating_duration_since(t)<Duration::from_secs(5)){return;}
+    *last=Some(now);
+    let fresh:Result<IUIAutomation>=unsafe{CoCreateInstance(&CUIAutomation,None,CLSCTX_INPROC_SERVER)};
+    if let Ok(fresh)=fresh{*automation=fresh;}
+}
+fn drain_idle_information(bridge:&PlanBridge,baseline:&mut crate::bridge_protocol::Frame)->std::result::Result<(),Box<dyn std::error::Error>>{
+    while let Some((frame,_))=bridge.poll()?{
+        if !crate::plan::idle_information(*baseline,frame){
+            return Err("unexpected state-changing Tracker observation at idle boundary; no input".into());
+        }
+        *baseline=frame;
+        println!("Informational observation #{}: verified unchanged state; not a test result.",frame.seq);
+    }
+    Ok(())
+}
+fn await_unlimited_result(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+    identity:(u32,u32),label:&str,bridge:&PlanBridge,before:crate::bridge_protocol::Frame,
+    command:Command,submitted:Instant,accepted:Instant,normal:Duration)
+    ->std::result::Result<crate::bridge_protocol::Frame,Box<dyn std::error::Error>>{
+    let mut pending=crate::plan::PendingResult::new(before,command,submitted);
+    let mut last_reinit=None;
+    let mut waiting_reported=false;
+    let mut late_reported=false;
+    loop{
+        if window_identity(hwnd)!=Some(identity){return Err("bound window identity changed while awaiting result".into());}
+        // Retain matching evidence even while the UI provider is unavailable.
+        if let Some((frame,received))=bridge.poll()?{
+            pending.observe(frame,received)?;
+            println!("Observed response latency: {} ms",received.saturating_duration_since(submitted).as_millis());
+        }
+        if !pending.has_result()&&!late_reported&&accepted.elapsed()>=normal{
+            println!("Awaiting late Tracker result: no further input; delivery unknown.");
+            late_reported=true;
+        }
+        let mut ready=false;
+        if WindowState::read(hwnd)==WindowState::Foreground{
+            match snapshot_with_reacquisition(automation,hwnd,identity,None){
+                Ok(Some(s))=>ready=result_readiness(&s,label).is_ok(),
+                Ok(None)=>{},
+                Err(_)=>refresh_read_client(automation,&mut last_reinit),
+            }
+        }
+        if window_identity(hwnd)!=Some(identity){return Err("bound window identity changed while reading result".into());}
+        ready&=WindowState::read(hwnd)==WindowState::Foreground;
+        if !ready&&!waiting_reported{
+            println!("Recovery waiting: original result and same empty composer required; no input.");
+            waiting_reported=true;
+        }
+        if let Some(frame)=pending.sample(ready){
+            if let Some((extra,received))=bridge.poll()?{pending.observe(extra,received)?;}
+            if window_identity(hwnd)!=Some(identity){return Err("bound window identity changed before result settlement".into());}
+            if WindowState::read(hwnd)!=WindowState::Foreground{pending.sample(false);continue;}
+            if late_reported||waiting_reported{println!("Recovery settled: original matching observation and fresh empty composer verified.");}
+            return Ok(frame);
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+}
+fn wait_for_focus(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+    identity:(u32,u32),label:&str,bridge:&PlanBridge,baseline:&mut crate::bridge_protocol::Frame,deadline:Option<Instant>)
     ->std::result::Result<(),Box<dyn std::error::Error>>{
     println!("Focus pause: input suspended; return to the same empty composer.");
     let mut readiness=crate::cycle::ResumeGate::default();
-    let mut read_health=crate::cycle::PauseReadHealth::default();
+    let mut last_reinit=None;
     let mut last_absence=None;
     let mut stale_reported=false;
     let mut draft_reported=false;
@@ -810,18 +872,17 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
         if bridge.worker.as_ref().is_some_and(|w|w.is_finished()){
             return Err("diagnostic receiver disconnected while paused".into());
         }
+        drain_idle_information(bridge,baseline)?;
         let mut ready=false;
         if WindowState::read(hwnd)==WindowState::Foreground{
             let observation=unsafe{automation.ElementFromHandle(hwnd)}
                 .and_then(|root|snapshot(automation,&root,true));
             if window_identity(hwnd)!=Some(identity){return Err("paused window closed or identity changed".into());}
             if WindowState::read(hwnd)!=WindowState::Foreground{
-                read_health.clear();
                 stale_reported=false;
             }else{
                 match observation{
                     Ok(ReadObservation::Observed(s))=>{
-                        read_health.clear();
                         stale_reported=false;
                         last_absence=None;
                         ready=setup_readiness(&s,label)==SetupReadiness::Ready;
@@ -831,27 +892,22 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
                         }
                     }
                     Ok(ReadObservation::Unavailable(reason))=>{
-                        read_health.clear();
                         stale_reported=false;
                         if last_absence!=Some(reason){
                             println!("Focus pause: {}; waiting without input.",reason.reason());
                             last_absence=Some(reason);
                         }
                     }
-                    Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>{
+                    Err(e)=>{
                         if !stale_reported{
-                            println!("Focus pause: UIA element unavailable; waiting for fresh observation.");
+                            println!("Focus pause: UIA read unavailable (HRESULT=0x{:08X}); waiting without input.",e.code().0 as u32);
                             stale_reported=true;
                         }
-                        if read_health.stale(){
-                            return Err("focus pause: UIA element repeatedly unavailable; no further input".into());
-                        }
+                        refresh_read_client(automation,&mut last_reinit);
                     }
-                    Err(e)=>return Err(format!("focus pause: UIA read failed (HRESULT=0x{:08X}); no further input",e.code().0 as u32).into()),
                 }
             }
         }else{
-            read_health.clear();
             stale_reported=false;
         }
         if readiness.sample(ready){
@@ -861,9 +917,9 @@ fn wait_for_focus(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWN
         thread::sleep(Duration::from_millis(500));
     }
 }
-fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
+fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
     bridge:&PlanBridge,baseline:crate::bridge_protocol::Frame,template:&crate::template::Template,
-    own:&str,target:&str,deadline:Option<Instant>,automatic:bool,identity:(u32,u32))->std::result::Result<(crate::bridge_protocol::Frame,Option<Instant>),Box<dyn std::error::Error>>{
+    own:&str,target:&str,deadline:Option<Instant>,automatic:bool,unlimited:bool,identity:(u32,u32))->std::result::Result<(crate::bridge_protocol::Frame,Option<Instant>),Box<dyn std::error::Error>>{
     let preparation_started=Instant::now();
     if bridge.poll()?.is_some(){return Err("Tracker changed before paste".into());}
     let clipboard_sequence=crate::clipboard::sequence();
@@ -1019,6 +1075,11 @@ fn run_template_throw(automation:&IUIAutomation,hwnd:windows::Win32::Foundation:
             input_accepted_at=Some(accepted);
             report_preparation_timing(preparation_started,submit_start,accepted);
             println!("Template Enter requested once; awaiting matching Tracker result.");
+            if unlimited{
+                let frame=await_unlimited_result(automation,hwnd,identity,label,bridge,baseline,Command::Throw,
+                    submit_start,accepted,Duration::from_secs(30))?;
+                return Ok((frame,Some(accepted)));
+            }
         }
         thread::sleep(Duration::from_millis(250));
     }
@@ -1200,7 +1261,7 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
     thread::sleep(Duration::from_secs(5));
     if bridge.poll()?.is_some(){return Err("unexpected Tracker update during setup".into());}
     let _apartment=Apartment::new()?;
-    let automation:IUIAutomation=unsafe{CoCreateInstance(&CUIAutomation,None,CLSCTX_INPROC_SERVER)?};
+    let mut automation:IUIAutomation=unsafe{CoCreateInstance(&CUIAutomation,None,CLSCTX_INPROC_SERVER)?};
     let handoff_deadline=Instant::now()+Duration::from_secs(10);
     // Only observe the foreground; never activate or search other windows.
     // Extra handoff time is allowed only with an explicitly configured label.
@@ -1281,11 +1342,12 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
                 if unlimited&&window_identity(hwnd)!=Some(identity){return Err("bound window identity changed".into());}
                 if unsafe{GetForegroundWindow()}!=hwnd{
                     if !unlimited{return Err("cycle stopped: foreground changed".into());}
-                    wait_for_focus(&automation,hwnd,identity,label,bridge,deadline)?;
+                    wait_for_focus(&mut automation,hwnd,identity,label,bridge,&mut baseline,deadline)?;
                     idle_read.reset();
                     continue;
                 }
-                if bridge.poll()?.is_some(){return Err("cycle stopped: unexpected Tracker update while waiting".into());}
+                if unlimited{drain_idle_information(bridge,&mut baseline)?;}
+                else if bridge.poll()?.is_some(){return Err("cycle stopped: unexpected Tracker update while waiting".into());}
                 let (balls,capacity,_)=baseline.snapshot.inventory.ok_or("missing inventory")?;
                 let now=Instant::now();
                 // Only throttle passive observation; never reuse an old
@@ -1294,14 +1356,22 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
                     thread::sleep(Duration::from_millis(250));
                     continue;
                 }
-                let sample=idle_sample(snapshot_with_reacquisition(&automation,hwnd,identity,deadline),unlimited)?;
+                let sample=match idle_sample(snapshot_with_reacquisition(&automation,hwnd,identity,deadline),unlimited){
+                    Ok(sample)=>sample,
+                    Err(_) if unlimited=>{
+                        wait_for_focus(&mut automation,hwnd,identity,label,bridge,&mut baseline,deadline)?;
+                        idle_read.reset();
+                        continue;
+                    }
+                    Err(e)=>return Err(e),
+                };
                 // Diagnostic reason only; the same readiness checks remain mandatory.
                 // Recheck the window after sampling: the user may have switched during UIA.
-                if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label||!s.value.is_empty())){
+                if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|setup_readiness(s,label)!=SetupReadiness::Ready)){
                     // At this boundary no action is in flight. A manual draft
                     // is not ours: suspend input, never clear it, and require
                     // the existing empty-composer resume gate.
-                    wait_for_focus(&automation,hwnd,identity,label,bridge,deadline)?;
+                    wait_for_focus(&mut automation,hwnd,identity,label,bridge,&mut baseline,deadline)?;
                     idle_read.reset();
                     continue;
                 }
@@ -1314,7 +1384,8 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
                 if !s.suggestions.is_empty(){return Err("cycle stopped: slash suggestions visible".into());}
                 if !s.argument_lists.is_empty(){return Err("cycle stopped: argument list visible".into());}
                 if !s.focused{return Err("cycle stopped: composer focus lost".into());}
-                if bridge.poll()?.is_some(){return Err("cycle stopped: unexpected Tracker update while waiting".into());}
+                if unlimited{drain_idle_information(bridge,&mut baseline)?;}
+                else if bridge.poll()?.is_some(){return Err("cycle stopped: unexpected Tracker update while waiting".into());}
                 idle_read.verified(Instant::now());
                 if let Some(command)=scheduler.next(Instant::now(),balls,capacity){break command;}
                 if !waiting_reported{
@@ -1328,7 +1399,7 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
         println!("Plan step {step}/{total_label}: {}",command.text());
         let mut input_accepted_at:Option<Instant>=None;
         if let Some(t)=template.filter(|_|command==Command::Throw){
-            let (frame,accepted_at)=run_template_throw(&automation,hwnd,label,bridge,baseline,t,own,target,deadline,cycle_steps.is_some(),identity)?;
+            let (frame,accepted_at)=run_template_throw(&mut automation,hwnd,label,bridge,baseline,t,own,target,deadline,cycle_steps.is_some(),unlimited,identity)?;
             baseline=frame;
             input_accepted_at=accepted_at;
         }else{
@@ -1470,6 +1541,13 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
                     Outcome::SubmitRequested=>println!("Enter requested once; awaiting matching Tracker observation."),
                     _=>{}
                 }
+                if unlimited{
+                    if let (Some(accepted),Some(sent))=(input_accepted_at,submit_started){
+                        baseline=await_unlimited_result(&mut automation,hwnd,identity,label,bridge,baseline,command,
+                            sent,accepted,Duration::from_secs(8))?;
+                        break;
+                    }
+                }
             }
             thread::sleep(Duration::from_millis(500));
         }
@@ -1503,14 +1581,14 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
             while Instant::now()<next{
                 if crate::cycle::expired(deadline,Instant::now()){return Err("plan stopped: time limit during gap".into());}
                 if unlimited&&unsafe{GetForegroundWindow()}!=hwnd{
-                    wait_for_focus(&automation,hwnd,identity,label,bridge,deadline)?;
+                    wait_for_focus(&mut automation,hwnd,identity,label,bridge,&mut baseline,deadline)?;
                     continue 'cycle;
                 }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
                 if bridge.poll()?.is_some(){return Err("plan stopped: unexpected Tracker update during gap".into());}
                 let sample=focus_aware_sample(snapshot_with_reacquisition(&automation,hwnd,identity,deadline),unlimited,"plan stopped: UI snapshot unavailable")?;
                 if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label)){
-                    wait_for_focus(&automation,hwnd,identity,label,bridge,deadline)?;
+                    wait_for_focus(&mut automation,hwnd,identity,label,bridge,&mut baseline,deadline)?;
                     continue 'cycle;
                 }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
