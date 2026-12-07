@@ -4,7 +4,7 @@
 
 - Reuse the selected interaction resource and its command name, flags and personal identity within a routed MESSAGE_UPDATE instead of reading them again in observe. Keep public leaderboard processing and CREATE's original key fallback.
 - Read primary interaction name once; retain exact legacy fallback when absent/non-text, including primary empty-string precedence. Add 25-case differential selection/call-count test and route invariants to the existing matrix.
-- No changes to account or stats-subject checks, decision predicates, event acceptance, persistence, UI or SDK. No cross-message cache. CI and combined host smoke pending.
+- No changes to account or stats-subject checks, decision predicates, event acceptance, persistence, UI or SDK. No cross-message cache. [CI #113](https://github.com/01M/snowball-lab/actions/runs/47900816580) passed 260/260 native tests, 12/12 manifest tests and both benchmarks. Combined host smoke pending.
 
 ## 2.2.1-dev.4 — testable Gateway update classification (development)
 
