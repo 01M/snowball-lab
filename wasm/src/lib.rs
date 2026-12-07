@@ -22,7 +22,7 @@ use crate::history::{History,Rank,display_rank,clear_exact_live};
 use crate::economy::{Shop,ModelCache,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project};
 use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,inventory_fill,window_rows,trend_range,trend_coords,tile_path,PlotSize};
 use crate::archive::{Archive,Record};
-use crate::core::{Stats,Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,classify_update,UpdateDecision,StatsOwner,stats_owner,stats_title};
+use crate::core::{Stats,Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,UpdateFacts,UpdateDecision,StatsOwner,stats_owner,stats_title};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use exports::sunbird::plugin::ui_handler::Event;
@@ -614,18 +614,15 @@ fn gate_update(v:&Value,me:u64)->bool{
     let content=v.get("content");
     let embeds=v.get("embeds");
     let body_touched=content.is_some()||embeds.is_some();
-    let has_content=content.as_ref().and_then(|c|c.text()).is_some();
-    let nonempty_content=content.as_ref().and_then(|c|c.text()).is_some_and(|s|!s.trim().is_empty());
-    let has_embeds=embeds.is_some();
-    let (context,body)=match command.as_deref(){
-        Some("leaderboard")=>(!known&&flags.is_some_and(|f|f&64==0),has_embeds),
-        Some("stats")=>(caller==Some(me)&&key.is_some()&&flags.is_some_and(|f|f&64!=0),has_embeds),
-        Some("collect")=>(caller==Some(me)&&key.is_some()&&flags.is_some_and(|f|f&64!=0),has_content),
-        Some("throw")=>(caller==Some(me)&&key.is_some()&&flags.is_some(),has_content),
-        Some("upgrade")=>(caller==Some(me)&&key.is_some()&&flags.is_some_and(|f|f&64!=0),nonempty_content||has_embeds),
-        _=>(false,false),
+    let (has_content,nonempty_content)={
+        let text=content.as_ref().and_then(|c|c.text());
+        (text.is_some(),text.as_ref().is_some_and(|s|!s.trim().is_empty()))
     };
-    match classify_update(known,body_touched,context&&author==Some(BOT),body){
+    let has_embeds=embeds.is_some();
+    let facts=UpdateFacts{known,bot_author:author==Some(BOT),own_caller:caller==Some(me),
+        has_key:key.is_some(),command:command.as_deref(),flags,body_touched,has_content,
+        nonempty_content,has_embeds};
+    match facts.decision(){
         UpdateDecision::Route=>{
             UPDATE_ROUTED.set(UPDATE_ROUTED.get().saturating_add(1));true
         }
@@ -2793,7 +2790,7 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.3",
+    version: "2.2.1-dev.4",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.6.9",

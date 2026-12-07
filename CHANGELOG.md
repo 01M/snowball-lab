@@ -1,9 +1,15 @@
 # Changelog
 
+## 2.2.1-dev.4 — testable Gateway update classification (development)
+
+- Extract the existing MESSAGE_UPDATE command/context/body predicate to host-independent UpdateFacts. Preserve the early ID/author gates, counters, stale-state invalidation, metadata precedence, and subsequent observe path.
+- Read the content resource's text once instead of twice when determining presence and nonempty text. Preserve distinction between an empty string, missing/null text and a touched body.
+- Add an exhaustive 10,752-case differential routing matrix against the frozen predicate and a focused test of ownership, ephemeral flags, public leaderboard, empty text and incomplete update rules. CI and host verification pending.
+
 ## 2.2.1-dev.3 — single shop embed lookup (development)
 
 - Reuse the first matching Upgrade Shop embed rather than scanning the same incoming payload twice. Keep matching semantics, field/footer parsing, malformed-shop rejection and content fallback for purchase/refusal replies. Remove the second lookup's expect.
-- No changes to Gateway filters, update classification, ownership, deduplication, persistence or model/UI code. Existing native tests cover parsers, not host JSON resource calls; candidate CI and targeted host smoke pending.
+- No changes to Gateway filters, update classification, ownership, deduplication, persistence or model/UI code. Existing native tests cover parsers, not host JSON resource calls; [CI #110](https://github.com/01M/snowball-lab/actions/runs/47861771188) passed 257/257 native tests, 12/12 manifest tests and both benchmarks; targeted host smoke remains pending.
 
 ## 2.2.1-dev.2 — numeric storage parser consolidation (development)
 

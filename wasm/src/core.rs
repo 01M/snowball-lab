@@ -251,6 +251,37 @@ pub fn classify_update(known_personal:bool,body_touched:bool,complete_context:bo
     if known_personal&&body_touched{return UpdateDecision::Uncertain;}
     UpdateDecision::Ignore
 }
+/// Host-independent routing facts. The host still rejects invalid message IDs
+/// and unknown non-bot authors before collecting these facts or counting updates.
+/// Presence is distinct from a nonempty string: null content may touch a body.
+#[derive(Clone,Copy,Debug)]
+pub struct UpdateFacts<'a>{
+    pub known:bool,
+    pub bot_author:bool,
+    pub own_caller:bool,
+    pub has_key:bool,
+    pub command:Option<&'a str>,
+    pub flags:Option<u64>,
+    pub body_touched:bool,
+    pub has_content:bool,
+    pub nonempty_content:bool,
+    pub has_embeds:bool,
+}
+impl UpdateFacts<'_>{
+    pub fn decision(self)->UpdateDecision{
+        let personal=self.own_caller&&self.has_key;
+        let ephemeral=self.flags.is_some_and(|f|f&64!=0);
+        let (context,body)=match self.command{
+            Some("leaderboard")=>(!self.known&&self.flags.is_some_and(|f|f&64==0),self.has_embeds),
+            Some("stats")=>(personal&&ephemeral,self.has_embeds),
+            Some("collect")=>(personal&&ephemeral,self.has_content),
+            Some("throw")=>(personal&&self.flags.is_some(),self.has_content),
+            Some("upgrade")=>(personal&&ephemeral,self.nonempty_content||self.has_embeds),
+            _=>(false,false),
+        };
+        classify_update(self.known,self.body_touched,context&&self.bot_author,body)
+    }
+}
 impl Tracker {
     /// Restore only an ordering boundary; persisted state is never live state.
     pub fn with_saved_boundary(archive:Option<u64>,journal:Option<u64>)->Self{
@@ -400,6 +431,58 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn update_facts_match_frozen_host_routing_matrix(){
+        // Frozen pre-extraction predicate. Test every boolean combination,
+        // including contradictory inputs, to detect accidental widening.
+        use UpdateDecision::*;
+        for command in [None,Some("leaderboard"),Some("stats"),Some("collect"),Some("throw"),Some("upgrade"),Some("unknown")]{
+            for flags in [None,Some(0),Some(64),Some(128),Some(192),Some(u64::MAX)]{
+                for bits in 0..256u32{
+                    let bit=|n:u32|bits&(1u32<<n)!=0;
+                    let known=bit(0);
+                    let author=bit(1);
+                    let caller=bit(2);
+                    let key=bit(3);
+                    let body_touched=bit(4);
+                    let has_content=bit(5);
+                    let nonempty_content=bit(6);
+                    let has_embeds=bit(7);
+                    let (context,body)=match command{
+                        Some("leaderboard")=>(!known&&flags.is_some_and(|f|f&64==0),has_embeds),
+                        Some("stats")=>(caller&&key&&flags.is_some_and(|f|f&64!=0),has_embeds),
+                        Some("collect")=>(caller&&key&&flags.is_some_and(|f|f&64!=0),has_content),
+                        Some("throw")=>(caller&&key&&flags.is_some(),has_content),
+                        Some("upgrade")=>(caller&&key&&flags.is_some_and(|f|f&64!=0),nonempty_content||has_embeds),
+                        _=>(false,false),
+                    };
+                    let expected=if context&&author&&body{Route}
+                        else if known&&body_touched{Uncertain}else{Ignore};
+                    let facts=UpdateFacts{known,bot_author:author,own_caller:caller,has_key:key,
+                        command,flags,body_touched,has_content,nonempty_content,has_embeds};
+                    assert_eq!(facts.decision(),expected,"{facts:?}");
+                }
+            }
+        }
+    }
+    #[test]fn update_facts_keep_distinct_body_and_ownership_rules(){
+        use UpdateDecision::*;
+        let base=UpdateFacts{known:false,bot_author:true,own_caller:true,has_key:true,
+            command:Some("collect"),flags:Some(64),body_touched:true,
+            has_content:true,nonempty_content:false,has_embeds:false};
+        assert_eq!(base.decision(),Route); // empty but present text
+        assert_eq!(UpdateFacts{command:Some("upgrade"),..base}.decision(),Ignore);
+        assert_eq!(UpdateFacts{command:Some("upgrade"),has_embeds:true,..base}.decision(),Route);
+        assert_eq!(UpdateFacts{command:Some("stats"),has_embeds:true,own_caller:false,..base}.decision(),Ignore);
+        assert_eq!(UpdateFacts{command:Some("throw"),flags:Some(0),..base}.decision(),Route);
+        assert_eq!(UpdateFacts{command:Some("collect"),flags:Some(0),..base}.decision(),Ignore);
+        assert_eq!(UpdateFacts{command:Some("leaderboard"),flags:Some(0),has_embeds:true,
+            own_caller:false,has_key:false,..base}.decision(),Route);
+        assert_eq!(UpdateFacts{known:true,command:Some("leaderboard"),flags:Some(0),
+            has_embeds:true,..base}.decision(),Uncertain);
+        assert_eq!(UpdateFacts{known:true,bot_author:false,..base}.decision(),Uncertain);
+        assert_eq!(UpdateFacts{known:true,bot_author:false,body_touched:false,..base}.decision(),Ignore);
+        assert_eq!(UpdateFacts{known:true,has_content:false,..base}.decision(),Uncertain);
+    }
     fn fields()->Vec<(String,String)>{
         [("Snowballs","2/8"),("Coins","254 🪙"),("Hits","36"),("Misses","40"),
          ("Times hit","2"),("Snowballs collected","75"),("Hit chance","54%"),
