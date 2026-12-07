@@ -251,6 +251,18 @@ pub fn classify_update(known_personal:bool,body_touched:bool,complete_context:bo
     if known_personal&&body_touched{return UpdateDecision::Uncertain;}
     UpdateDecision::Ignore
 }
+/// Keep interaction_metadata precedence when its name is a string (even empty).
+/// Otherwise select the legacy interaction, including one without a name.
+/// Read a selected primary name only once, and do not fetch legacy eagerly.
+pub fn select_interaction<T>(primary:Option<T>,legacy:impl FnOnce()->Option<T>,
+    name:impl Fn(&T)->Option<String>)->(Option<T>,Option<String>){
+    if let Some(meta)=primary{
+        if let Some(command)=name(&meta){return (Some(meta),Some(command));}
+    }
+    let meta=legacy();
+    let command=meta.as_ref().and_then(name);
+    (meta,command)
+}
 /// Host-independent routing facts. The host still rejects invalid message IDs
 /// and unknown non-bot authors before collecting these facts or counting updates.
 /// Presence is distinct from a nonempty string: null content may touch a body.
@@ -431,6 +443,31 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]fn interaction_selection_matches_old_precedence_and_reads_once(){
+        use std::cell::Cell;
+        // Outer None: absent object; inner None: absent/non-text name.
+        // An empty string is still a valid name for precedence.
+        let variants=[None,Some(None),Some(Some("")),Some(Some("stats")),Some(Some("upgrade"))];
+        for primary in variants{
+            for legacy in variants{
+                let old=primary.filter(|m|m.is_some()).or(legacy);
+                let old_name=old.flatten().map(str::to_owned);
+                let legacy_reads=Cell::new(0);
+                let name_reads=Cell::new(0);
+                let selected=select_interaction(primary,||{
+                    legacy_reads.set(legacy_reads.get()+1);legacy
+                },|m|{
+                    name_reads.set(name_reads.get()+1);m.map(str::to_owned)
+                });
+                assert_eq!(selected,(old,old_name));
+                let primary_wins=primary.flatten().is_some();
+                assert_eq!(legacy_reads.get(),usize::from(!primary_wins));
+                let expected_reads=usize::from(primary.is_some())+
+                    usize::from(!primary_wins&&legacy.is_some());
+                assert_eq!(name_reads.get(),expected_reads);
+            }
+        }
+    }
     #[test]fn update_facts_match_frozen_host_routing_matrix(){
         // Frozen pre-extraction predicate. Test every boolean combination,
         // including contradictory inputs, to detect accidental widening.
@@ -460,6 +497,10 @@ mod tests {
                     let facts=UpdateFacts{known,bot_author:author,own_caller:caller,has_key:key,
                         command,flags,body_touched,has_content,nonempty_content,has_embeds};
                     assert_eq!(facts.decision(),expected,"{facts:?}");
+                    if expected==Route{
+                        assert!(author&&command.is_some()&&flags.is_some());
+                        if command!=Some("leaderboard"){assert!(caller&&key);}
+                    }
                 }
             }
         }

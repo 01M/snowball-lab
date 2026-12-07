@@ -22,7 +22,7 @@ use crate::history::{History,Rank,display_rank,clear_exact_live};
 use crate::economy::{Shop,ModelCache,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project};
 use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,inventory_fill,window_rows,trend_range,trend_coords,tile_path,PlotSize};
 use crate::archive::{Archive,Record};
-use crate::core::{Stats,Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,UpdateFacts,UpdateDecision,StatsOwner,stats_owner,stats_title};
+use crate::core::{Stats,Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,select_interaction,UpdateFacts,UpdateDecision,StatsOwner,stats_owner,stats_title};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use exports::sunbird::plugin::ui_handler::Event;
@@ -601,13 +601,20 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
         _=>parse_content(command,&named(v,"content").unwrap_or_default()),
     }
 }
-fn gate_update(v:&Value,me:u64)->bool{
-    let Some(message)=id(v,"id").filter(|n|*n!=0) else{return false;};
+// These values belong to this synchronous callback only. Never reuse
+// interaction identity across messages or infer a missing update field.
+#[derive(Clone,Copy)]
+struct UpdateIdentity{message:u64,caller:Option<u64>,key:Option<u64>}
+struct RoutedUpdate{meta:Value,command:String,flags:u64,identity:UpdateIdentity}
+fn interaction_context(v:&Value)->(Option<Value>,Option<String>){
+    select_interaction(v.get("interaction_metadata"),||v.get("interaction"),|m|named(m,"name"))
+}
+fn gate_update(v:&Value,me:u64)->Option<RoutedUpdate>{
+    let message=id(v,"id").filter(|n|*n!=0)?;
     let known=TRACKER.with_borrow(|t|t.knows_message(message));
     let author=v.get("author").and_then(|a|id(&a,"id"));
-    if !known&&author!=Some(BOT){return false;}
-    let meta=v.get("interaction_metadata").filter(|x|named(x,"name").is_some()).or_else(||v.get("interaction"));
-    let command=meta.as_ref().and_then(|m|named(m,"name"));
+    if !known&&author!=Some(BOT){return None;}
+    let (meta,command)=interaction_context(v);
     let caller=meta.as_ref().and_then(|m|m.get("user")).and_then(|u|id(&u,"id"));
     let key=meta.as_ref().and_then(|m|id(m,"id")).filter(|n|*n!=0);
     let flags=id(v,"flags");
@@ -624,10 +631,14 @@ fn gate_update(v:&Value,me:u64)->bool{
         nonempty_content,has_embeds};
     match facts.decision(){
         UpdateDecision::Route=>{
-            UPDATE_ROUTED.set(UPDATE_ROUTED.get().saturating_add(1));true
+            UPDATE_ROUTED.set(UPDATE_ROUTED.get().saturating_add(1));
+            // Route guarantees a named interaction and flags. Personal routes
+            // also guarantee own caller and a nonzero interaction key.
+            Some(RoutedUpdate{meta:meta?,command:command?,flags:flags?,
+                identity:UpdateIdentity{message,caller,key}})
         }
         UpdateDecision::Ignore=>{
-            UPDATE_IGNORED.set(UPDATE_IGNORED.get().saturating_add(1));false
+            UPDATE_IGNORED.set(UPDATE_IGNORED.get().saturating_add(1));None
         }
         UpdateDecision::Uncertain=>{
             if TRACKER.with_borrow_mut(|t|t.note_partial_update(message)){
@@ -635,7 +646,7 @@ fn gate_update(v:&Value,me:u64)->bool{
                 SHOP.set(None);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());SHOP_STATUS.set("State stale; refresh stats and shop");
                 write(Level::Warn,"Snowball Lab: incomplete update to known response; refresh stats");
             }
-            false
+            None
         }
     }
 }
@@ -643,16 +654,24 @@ fn observe(tag:Hook,payload:&Payload){
     let Some(me)=sync_account() else{return;};
     let v=payload.json();
     if !core::game_channel(id(&v,"channel_id")){return;}
-    if tag==Hook::MessageUpdate&&!gate_update(&v,me){return;}
-    if v.get("author").and_then(|a|id(&a,"id"))!=Some(BOT){return;}
-    let Some(meta)=v.get("interaction_metadata").filter(|x|named(x,"name").is_some()).or_else(||v.get("interaction")) else{return;};
-    let Some(command)=named(&meta,"name") else{return;};
-    let Some(flags)=id(&v,"flags") else{return;};
+    let (meta,command,flags,update)=if tag==Hook::MessageUpdate{
+        let Some(routed)=gate_update(&v,me) else{return;};
+        (routed.meta,routed.command,routed.flags,Some(routed.identity))
+    }else{
+        if v.get("author").and_then(|a|id(&a,"id"))!=Some(BOT){return;}
+        let (Some(meta),Some(command))=interaction_context(&v) else{return;};
+        let Some(flags)=id(&v,"flags") else{return;};
+        (meta,command,flags,None)
+    };
     if command=="leaderboard"{observe_board(&v,&meta,me,flags);return;}
     if !matches!(command.as_str(),"stats"|"collect"|"throw"|"upgrade"){return;}
-    if meta.get("user").and_then(|u|id(&u,"id"))!=Some(me){return;}
+    let caller=match update{Some(u)=>u.caller,None=>meta.get("user").and_then(|u|id(&u,"id"))};
+    if caller!=Some(me){return;}
     if command!="throw" && flags&64==0{return;}
-    let Some(message)=id(&v,"id").filter(|n|*n!=0) else{return;};
+    let message=match update{
+        Some(u)=>u.message,
+        None=>{let Some(message)=id(&v,"id").filter(|n|*n!=0) else{return;};message}
+    };
     if TRACKER.with_borrow(|t|t.predates_saved(message)){
         RESTORED_SKIPPED.set(RESTORED_SKIPPED.get().saturating_add(1));return;
     }
@@ -673,7 +692,10 @@ fn observe(tag:Hook,payload:&Payload){
         }
         e
     }else{None};
-    let key=id(&meta,"id").unwrap_or(message);
+    // CREATE retains its original missing-key fallback, including passing a
+    // present zero key through to Tracker rejection. UPDATE never falls back
+    // on a second lookup; its personal routes already require a nonzero key.
+    let key=match update{Some(u)=>u.key,None=>id(&meta,"id")}.unwrap_or(message);
     let result=response(&v,&command,stats.as_ref());
     let event=if let Response::Purchase(p)=&result{
         TRACKER.with_borrow(|t|t.state.as_ref().and_then(|s|s.coins.checked_sub(p.balance)))
@@ -2790,7 +2812,7 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.4",
+    version: "2.2.1-dev.5",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.6.9",

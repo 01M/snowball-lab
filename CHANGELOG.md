@@ -1,10 +1,16 @@
 # Changelog
 
+## 2.2.1-dev.5 — reuse routed Gateway metadata (development)
+
+- Reuse the selected interaction resource and its command name, flags and personal identity within a routed MESSAGE_UPDATE instead of reading them again in observe. Keep public leaderboard processing and CREATE's original key fallback.
+- Read primary interaction name once; retain exact legacy fallback when absent/non-text, including primary empty-string precedence. Add 25-case differential selection/call-count test and route invariants to the existing matrix.
+- No changes to account or stats-subject checks, decision predicates, event acceptance, persistence, UI or SDK. No cross-message cache. CI and combined host smoke pending.
+
 ## 2.2.1-dev.4 — testable Gateway update classification (development)
 
 - Extract the existing MESSAGE_UPDATE command/context/body predicate to host-independent UpdateFacts. Preserve the early ID/author gates, counters, stale-state invalidation, metadata precedence, and subsequent observe path.
 - Read the content resource's text once instead of twice when determining presence and nonempty text. Preserve distinction between an empty string, missing/null text and a touched body.
-- Add an exhaustive 10,752-case differential routing matrix against the frozen predicate and a focused test of ownership, ephemeral flags, public leaderboard, empty text and incomplete update rules. CI and host verification pending.
+- Add an exhaustive 10,752-case differential routing matrix against the frozen predicate and a focused test of ownership, ephemeral flags, public leaderboard, empty text and incomplete update rules. [CI #111](https://github.com/01M/snowball-lab/actions/runs/47879982581) passed 259/259 native tests and 12/12 manifest tests; host verification pending.
 
 ## 2.2.1-dev.3 — single shop embed lookup (development)
 
