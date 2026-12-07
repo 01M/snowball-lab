@@ -31,6 +31,13 @@ internal sealed class SessionReportStore(string directory)
         if (report.State == "Error") WriteFile("last-error.json", bytes);
         if (report.State == "Delivery unknown") WriteFile("last-uncertain.json", bytes);
     }
+    internal void WritePaused(SessionReport report)
+    {
+        Directory.CreateDirectory(directory);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true });
+        WriteFile("last-paused.json", bytes);
+        if (report.State == "Delivery unknown") WriteFile("last-uncertain.json", bytes);
+    }
     private void WriteFile(string name, byte[] bytes)
     {
         var temp = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");

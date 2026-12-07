@@ -70,6 +70,18 @@ impl ObservationQueue{
     }
 }
 
+// Passive observation is independent of the input loop. A quiet receiver
+// is not a disconnect; keep consuming until the transport actually ends.
+#[cfg(any(windows,test))]
+pub fn drain_passive(mut receive:impl FnMut()->Result<Observation,&'static str>){
+    loop{
+        match receive(){
+            Ok(_)|Err("diagnostic observation wait timed out")=>{},
+            Err(_)=>break,
+        }
+    }
+}
+
 fn headers(raw: &[u8], key: &str) -> Result<usize, &'static str> {
     let text=std::str::from_utf8(raw).map_err(|_|"invalid HTTP header encoding")?;
     let mut lines=text.split("\r\n");
@@ -215,6 +227,25 @@ mod tests{
     }
     fn fixture_frame()->Frame{
         Frame::parse(b"v3,1,start,missing,-,-,-,0,0,0,0,none,none,-,-").unwrap()
+    }
+    #[test]fn passive_drain_survives_idle_periods_and_preserves_receiver_order(){
+        let q=ObservationQueue::default();
+        for seq in 1..=4{
+            let mut f=fixture_frame();f.seq=seq;
+            q.publish(f,||Ok(())).unwrap();
+        }
+        q.finish(false);
+        let mut calls=0;
+        let mut seen=Vec::new();
+        drain_passive(||{
+            calls+=1;
+            if matches!(calls,1|3|5){return Err("diagnostic observation wait timed out");}
+            let observation=q.recv_timeout(Duration::ZERO)?;
+            seen.push(observation.0.seq);
+            Ok(observation)
+        });
+        assert_eq!(seen,vec![1,2,3,4]);
+        assert_eq!(calls,8);
     }
     #[test]fn observation_queue_reserves_capacity_before_ack(){
         let q=ObservationQueue::default();

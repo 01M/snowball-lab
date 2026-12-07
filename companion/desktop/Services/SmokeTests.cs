@@ -447,6 +447,33 @@ internal static class SmokeTests
             exhaustedBridge.Observe("Error: Companion: Bridge recovery exhausted; delivery unknown; stop and inspect plugin stream");
             if (exhaustedBridge.ReadinessFailureKind != "bridge_recovery_exhausted" ||
                 exhaustedBridge.Finish(1, false).State != "Delivery unknown") return 117;
+            // Passive continuation cannot confirm additional local actions,
+            // even if new tracker observations arrive in another stream.
+            var paused = new SessionOutcome(null);
+            paused.Observe("Step 1/unlimited: matching Tracker event observed (hit)");
+            paused.Observe("Input suspended: Tracker result timed out; delivery may be unknown; no retry");
+            if (!paused.InputSuspended || !paused.DeliveryUnverified || paused.Confirmed != 1 ||
+                paused.SuspensionFailureKind != "tracker_result_timeout") return 118;
+            paused.Observe("Error: Bridge: fixture transport failure");
+            paused.Observe(SessionOutcome.PassiveReset);
+            if (paused.SuspensionFailureKind != "tracker_result_timeout" || paused.Faulted) return 119;
+            var passiveReader = new ObservationReader();
+            var passiveHistory = new ObservationHistory();
+            for (var epoch = 0; epoch < 2; epoch++)
+            {
+                if (epoch != 0) { passiveReader.Reset(); passiveHistory.BeginStream(); }
+                passiveReader.Read("#1 start | observed | none / none");
+                passiveReader.Read("inventory: 19/20 | coins: 434");
+                var obs = passiveReader.Read("accepted: 1 | rejected: 0 | cooldowns: 0 | duplicates: 0");
+                if (obs is null || passiveReader.Faulted) return 120;
+                passiveHistory.Observe(obs.Header);
+                passiveHistory.Observe($"inventory: {obs.Inventory} | coins: {obs.Coins}");
+            }
+            if (passiveHistory.Coins.Length != 3 || passiveHistory.Coins[1] is not null) return 121;
+            paused.RequestStop();
+            if (paused.Finish(1, false).State != "Stopped") return 122;
+            paused.Observe("Step 2/unlimited: matching Tracker event observed (hit)");
+            if (!paused.Faulted || paused.Confirmed != 1) return 123;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

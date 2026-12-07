@@ -17,6 +17,11 @@ internal sealed class ObservationHistory
     {
         inventory.Clear(); coins.Clear(); lastSequence = 0; pending = false;
     }
+    internal bool BeginStream()
+    {
+        lastSequence = 0;
+        return Gap();
+    }
     private void Add(double? fill, double? balance)
     {
         if (inventory.Count >= Limit) { inventory.RemoveAt(0); coins.RemoveAt(0); }

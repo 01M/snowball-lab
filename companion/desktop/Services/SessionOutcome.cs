@@ -14,6 +14,12 @@ internal sealed class SessionOutcome(int? expectedSteps)
     internal bool Faulted { get; private set; }
     internal bool CompleteMarker { get; private set; }
     internal bool UserStopped { get; private set; }
+    internal bool InputSuspended { get; private set; }
+    internal string? SuspensionReason { get; private set; }
+    internal string SuspensionFailureKind => ReadinessFailureKind ?? "input_suspended";
+    internal bool DeliveryUnverified => ReadinessFailureKind is "tracker_result_timeout" or "draft_clearance_timeout" or "bridge_recovery_exhausted";
+    internal const string SuspensionPrefix = "Input suspended: ";
+    internal const string PassiveReset = "Passive stream reset: waiting for fresh authenticated observations.";
     internal string? LastError { get; private set; }
     internal void RequestStop() => UserStopped = true;
     // Exact worker messages only. A focus stop can happen in flight;
@@ -54,7 +60,19 @@ internal sealed class SessionOutcome(int? expectedSteps)
     };
     internal void Observe(string line)
     {
-        if (line.StartsWith("Error: ", StringComparison.Ordinal)) LastError = line;
+        if (expectedSteps is null && line.StartsWith(SuspensionPrefix, StringComparison.Ordinal))
+        {
+            if (InputSuspended) { Faulted = true; return; }
+            InputSuspended = true;
+            SuspensionReason = line[SuspensionPrefix.Length..];
+            LastError = "Error: Companion: " + SuspensionReason;
+            return;
+        }
+        // Keep the original suspension cause, even if passive transport fails.
+        if (!InputSuspended && line.StartsWith("Error: ", StringComparison.Ordinal)) LastError = line;
+        if (InputSuspended && (line.StartsWith("Step ", StringComparison.Ordinal) ||
+            line.StartsWith("Plan finished:", StringComparison.Ordinal) || line.StartsWith("Cycle finished:", StringComparison.Ordinal)))
+        { Faulted = true; return; }
         // A broken sequence cannot be repaired by subsequent log lines.
         // Preserve the last confirmed prefix for the diagnostic report.
         if (Faulted) return;
@@ -100,7 +118,11 @@ internal sealed class SessionOutcome(int? expectedSteps)
         if (observationsFaulted || Faulted)
             return ("Error", count + "Observation or completion evidence is incomplete. Start a fresh session.");
         if (UserStopped)
-            return ("Stopped", count + "Stopped by user. No automatic retry; any in-flight result may be unknown.");
+            return ("Stopped", count + (InputSuspended
+                ? "Stopped by user after passive observation. Original input suspension: " + SuspensionReason + ". No automatic retry."
+                : "Stopped by user. No automatic retry; any in-flight result may be unknown."));
+        if (InputSuspended)
+            return (DeliveryUnverified ? "Delivery unknown" : "Error", count + "Passive receiver ended. Original input suspension: " + SuspensionReason + ". No automatic retry.");
         if (exitCode == 1 && (ReadinessFailureKind is "foreground_changed" or "composer_focus_lost"))
             return ("Focus lost", count + "Input stopped because the window or composer lost focus. Any in-flight result may be unknown. No automatic retry.");
         if (exitCode == 1 && (ReadinessFailureKind is "tracker_result_timeout" or "draft_clearance_timeout" or "bridge_recovery_exhausted"))

@@ -28,6 +28,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private readonly ObservationHistory history = new();
     private readonly ObservationReader observationReader = new();
     private SessionOutcome? sessionOutcome;
+    private TemplateClipboard.Lease? activeLease;
+    private Task? pauseCleanup;
     private Observation? lastObserved;
     private bool metricsHistorical;
     public bool MetricsHistorical => metricsHistorical;
@@ -127,6 +129,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         "Completed" or "Stopped" => "Local receiver stopped",
         "Focus lost" => "Input stopped; no automatic restart",
         "Awaiting late result" => "Waiting for original response; no new input",
+        "Monitoring only" => "Input suspended; passive observations only. Stop to start a new session.",
         "Recovering" => "Waiting for service; gameplay paused",
         "Paused" => "Return to the same empty composer",
         "Delivery unknown" => "Result unverified; check original interaction",
@@ -136,7 +139,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     };
     public Avalonia.Media.IBrush StateBrush => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(State switch
     {
-        "Receiving" => "#6FD9B0", "Error" => "#F2A5A9", "Idle stream" or "Stopping" or "Focus lost" or "Awaiting late result" or "Delivery unknown" or "Recovering" or "Paused" => "#EDBD79",
+        "Receiving" => "#6FD9B0", "Error" => "#F2A5A9", "Idle stream" or "Stopping" or "Focus lost" or "Awaiting late result" or "Delivery unknown" or "Recovering" or "Paused" or "Monitoring only" => "#EDBD79",
         "Listening" or "Connecting" => "#82D6FA", _ => "#8491A7"
     }));
     private void HistoryChanged()
@@ -348,15 +351,16 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         Inventory = Coins = Cooldown = Batch = Progress = "—"; Channel = "Not bound"; Counters = "Waiting for observation";
         finalizing = false;
         SetRunning(true); State = "Connecting"; BridgeStatus = "Waiting for stream";
-        TemplateClipboard.Lease? lease = null;
+        activeLease = null;
+        pauseCleanup = null;
         try
         {
             SaveSettings();
             failureKind = "clipboard_stage";
             if (request.Template is { } template)
             {
-                lease = TemplateClipboard.Lease.Stage(template);
-                if (lease.OriginalCannotBeRestored)
+                activeLease = TemplateClipboard.Lease.Stage(template);
+                if (activeLease.OriginalCannotBeRestored)
                     Report("Unsupported original clipboard contents replaced by saved template; no backup available.");
                 Report("Template staged. Do not copy other content during the session.");
             }
@@ -369,6 +373,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             var result = outcome.Finish(exitCode.Value, observationReader.Faulted || observationReader.HasIncompleteFrame);
             if (result.State is "Focus lost" or "Delivery unknown") failureKind = outcome.ReadinessFailureKind ?? "worker_exit";
             if (result.State == "Error") failureKind = observationReader.Faulted || observationReader.HasIncompleteFrame ? "observation_integrity" : outcome.Faulted ? "completion_integrity" : exitCode != 0 ? outcome.ReadinessFailureKind ?? "worker_exit" : "missing_completion";
+            if (outcome.InputSuspended && failureKind == "none") failureKind = outcome.SuspensionFailureKind;
             State = result.State;
             var evidence = reportBuilder is { } builder && request.ExpectedSteps != 0 && builder.TrackerEvents != outcome.Confirmed
                 ? $" Tracker observed {builder.TrackerEvents} gameplay events; {outcome.Confirmed} steps fully confirmed."
@@ -392,8 +397,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (history.Gap()) HistoryChanged();
             try
             {
+                if (pauseCleanup is not null) await pauseCleanup;
                 await SessionCleanup.RunAsync(
-                    lease is null ? null : lease.RestoreAsync,
+                    activeLease is null ? null : activeLease.RestoreAsync,
                     () =>
                     {
                         if (reportBuilder is not { } builder) throw new InvalidOperationException("Report builder missing.");
@@ -406,6 +412,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             finally
             {
                 reportBuilder = null;
+                activeLease = null;
+                pauseCleanup = null;
                 BridgeStatus = BridgeStatus == "Observation lost" ? "Disconnected · observation lost" : "Disconnected";
                 Changed(nameof(DiskLogStatus));
                 SetRunning(false);
@@ -427,6 +435,14 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         while (running && elapsed.Elapsed < timeout) await Task.Delay(50);
         return !running;
     }
+    private async Task ReleaseSuspendedClipboardAsync()
+    {
+        var lease = activeLease;
+        activeLease = null;
+        if (lease is null) return;
+        try { Report(await lease.RestoreAsync()); }
+        catch (Exception ex) { Report("Could not finish clipboard restoration: " + ex.GetType().Name); }
+    }
     internal bool Drain()
     {
         var lines = worker.Drain().ToArray();
@@ -435,8 +451,42 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         foreach (var line in lines)
         {
             var completionWasFaulted = sessionOutcome?.Faulted == true;
+            var wasFaulted = observationReader.Faulted;
+            var wasSuspended = sessionOutcome?.InputSuspended == true;
             sessionOutcome?.Observe(line);
             reportBuilder?.ObserveLine(line);
+            if (!wasSuspended && sessionOutcome is { InputSuspended: true } suspended)
+            {
+                if (!suspended.UserStopped) State = "Monitoring only";
+                Activity = line;
+                InvalidateObservation();
+                graphChanged |= history.Gap();
+                // Persist the confirmed prefix immediately, not hours later
+                // when the passive receiver is stopped by the user.
+                try
+                {
+                    if (reportBuilder is { } builder)
+                        SessionReportStore.Default().WritePaused(builder.Finish(
+                            suspended.DeliveryUnverified ? "Delivery unknown" : "Monitoring only", null, suspended,
+                            observationReader.Faulted, suspended.SuspensionFailureKind));
+                }
+                catch (Exception ex) { AddLog("Could not save pause summary: " + ex.GetType().Name); }
+                pauseCleanup = ReleaseSuspendedClipboardAsync();
+            }
+            if (line == SessionOutcome.PassiveReset && sessionOutcome?.InputSuspended == true &&
+                !observationReader.Faulted && !sessionOutcome.Faulted)
+            {
+                if (observationReader.HasIncompleteFrame)
+                    observationReader.Fault();
+                else
+                {
+                    observationReader.Reset();
+                    graphChanged |= history.BeginStream();
+                    InvalidateObservation();
+                    lastObserved = null;
+                    BridgeStatus = "Waiting for fresh stream";
+                }
+            }
             if (!completionWasFaulted && sessionOutcome?.Faulted == true)
             {
                 State = "Error";
@@ -444,7 +494,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                 try { worker.Stop(); }
                 catch (Exception ex) { Report("Error: stop failed: " + ex.GetType().Name); }
             }
-            var wasFaulted = observationReader.Faulted;
             var observation = observationReader.Read(line);
             if (!wasFaulted && observationReader.Faulted)
             {
@@ -495,12 +544,30 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         Inventory = observation.Inventory; Coins = observation.Coins;
         InventoryPercent = observation.Percent; Cooldown = observation.Cooldown; Batch = observation.Batch;
         Counters = observation.Counters;
-        State = observation.Counters == "Stream ended" ? "Ending" :
+        if (sessionOutcome?.InputSuspended == true)
+        {
+            if (State != "Stopping") State = "Monitoring only";
+        }
+        else State = observation.Counters == "Stream ended" ? "Ending" :
             (State is "Recovering" or "Paused" or "Awaiting late result") ? State : observation.Inventory == "—" ? "Idle stream" : "Receiving";
         Activity = observation.Header;
     }
     private void Observe(string line)
     {
+        if (sessionOutcome?.InputSuspended == true)
+        {
+            if (sessionOutcome.Faulted || observationReader.Faulted) return;
+            if (State != "Stopping") State = "Monitoring only";
+            if (line == SessionOutcome.PassiveReset || line.StartsWith("Bridge v3 listening"))
+            { BridgeStatus = "Waiting for fresh stream"; Activity = line; }
+            if (line.StartsWith("Passive receiver unavailable:") || line.Contains("No snapshot for 60s"))
+            { BridgeStatus = "Observation lost"; InvalidateObservation(); Activity = line; }
+            if (line.StartsWith("Passive stream ended") || line.StartsWith("Bridge ended"))
+            { BridgeStatus = "Stream ended"; InvalidateObservation(); Activity = line; }
+            if (line.StartsWith("Rejected bridge request")) { BridgeStatus = "Request rejected · awaiting evidence"; Activity = line; }
+            if (line.Contains("pairing key mismatch")) PairStatus = "Key mismatch. Stop, copy the key and update Sunbird.";
+            return;
+        }
         if (line.StartsWith("Bridge v3 listening")) { State = "Listening"; Activity = line; }
         if (line.StartsWith("Bound composer: ")) Channel = line["Bound composer: ".Length..];
         if (sessionOutcome?.Faulted == true || observationReader.Faulted) return;

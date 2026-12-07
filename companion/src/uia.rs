@@ -1112,6 +1112,40 @@ fn configured_label_matches(requested:&str,observed:&str)->bool{
     requested==observed||known_snowball_label(requested).is_some_and(|expected|known_snowball_label(observed)==Some(expected))
 }
 fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>,cycle_steps:Option<crate::cycle::Limit>,auto_setup:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
+    let unlimited=matches!(cycle_steps,Some(crate::cycle::Limit::Unlimited));
+    let bridge=PlanBridge::start(unlimited);
+    let result=run_plan_input(&bridge,commands,requested_label,own,target,gap,confirm_target,dynamic_target,template,cycle_steps,auto_setup);
+    match result{
+        Err(error) if unlimited=>{
+            // The input function has returned; all UIA handles and draft
+            // state have been dropped. There is no route back into input.
+            println!("Input suspended: {error}");
+            // Continue draining the original stream. Frames are already
+            // printed by the receiver, so do not print or apply them twice.
+            crate::bridge::drain_passive(||bridge.queue.recv_timeout(Duration::from_secs(1)));
+            drop(bridge);
+            // After a real disconnect, listen for a fresh authenticated
+            // stream in passive mode. No queue, plan, clipboard or UIA.
+            observe_after_disconnect()
+        },
+        other=>other,
+    }
+}
+fn observe_after_disconnect()->std::result::Result<(),Box<dyn std::error::Error>>{
+    use std::io::Write;
+    loop{
+        // All previous receiver output is complete before resetting sequence.
+        println!("Passive stream reset: waiting for fresh authenticated observations.");
+        let result=crate::bridge::serve(true,||false,|_,stream,reply|
+            stream.write_all(reply).map_err(|_|"snapshot acknowledgement failed"));
+        match result{
+            Ok(())=>println!("Passive stream ended; no input."),
+            Err(e)=>println!("Passive receiver unavailable: {e}; no input."),
+        }
+        thread::sleep(Duration::from_secs(5));
+    }
+}
+fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>,cycle_steps:Option<crate::cycle::Limit>,auto_setup:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
     use crate::{plan,bridge_protocol::Kind};
     let unlimited=matches!(cycle_steps,Some(crate::cycle::Limit::Unlimited));
     let total=cycle_steps.map_or(Some(commands.len() as u64),crate::cycle::Limit::total);
@@ -1127,7 +1161,6 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     }else{
         println!("Start diagnostic stream, then manually run /stats. If cycle setup requests a shop quote, run /upgrade without arguments before input begins.");
     }
-    let bridge=PlanBridge::start(unlimited);
     let mut baseline=if auto_setup{
         let (baseline,_)=bridge.queue.recv_timeout(Duration::from_secs(120))?;
         if baseline.kind!=Kind::Start{return Err("setup requires a fresh bridge start".into());}
@@ -1222,10 +1255,10 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
     // They never count as gameplay steps or accept purchase arguments.
     if auto_setup{
         let query_deadline=Instant::now()+Duration::from_secs(60);
-        baseline=run_setup_query(&automation,hwnd,label,&bridge,baseline,Command::Stats,query_deadline,identity)?;
+        baseline=run_setup_query(&automation,hwnd,label,bridge,baseline,Command::Stats,query_deadline,identity)?;
         println!("Fresh stats observed.");
         if cycle_steps.is_some()&&baseline.snapshot.timing.is_none(){
-            baseline=run_setup_query(&automation,hwnd,label,&bridge,baseline,Command::Shop,query_deadline,identity)?;
+            baseline=run_setup_query(&automation,hwnd,label,bridge,baseline,Command::Shop,query_deadline,identity)?;
             println!("Validated shop quote received.");
         }
     }
@@ -1248,7 +1281,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                 if unlimited&&window_identity(hwnd)!=Some(identity){return Err("bound window identity changed".into());}
                 if unsafe{GetForegroundWindow()}!=hwnd{
                     if !unlimited{return Err("cycle stopped: foreground changed".into());}
-                    wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline)?;
+                    wait_for_focus(&automation,hwnd,identity,label,bridge,deadline)?;
                     idle_read.reset();
                     continue;
                 }
@@ -1268,7 +1301,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     // At this boundary no action is in flight. A manual draft
                     // is not ours: suspend input, never clear it, and require
                     // the existing empty-composer resume gate.
-                    wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline)?;
+                    wait_for_focus(&automation,hwnd,identity,label,bridge,deadline)?;
                     idle_read.reset();
                     continue;
                 }
@@ -1295,7 +1328,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
         println!("Plan step {step}/{total_label}: {}",command.text());
         let mut input_accepted_at:Option<Instant>=None;
         if let Some(t)=template.filter(|_|command==Command::Throw){
-            let (frame,accepted_at)=run_template_throw(&automation,hwnd,label,&bridge,baseline,t,own,target,deadline,cycle_steps.is_some(),identity)?;
+            let (frame,accepted_at)=run_template_throw(&automation,hwnd,label,bridge,baseline,t,own,target,deadline,cycle_steps.is_some(),identity)?;
             baseline=frame;
             input_accepted_at=accepted_at;
         }else{
@@ -1384,7 +1417,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
                     if bridge.poll()?.is_some(){return Err("Tracker changed before target confirmation".into());}
                     let fixed=if dynamic_target{None}else{Some(target)};
                     match confirm_highlighted_target(&automation,hwnd,label,&s.value,own,fixed,chosen_target.as_deref(),identity,
-                        crate::cycle::read_retry_deadline(deadline,Some(phase_start+Duration::from_secs(30))),&bridge)?{
+                        crate::cycle::read_retry_deadline(deadline,Some(phase_start+Duration::from_secs(30))),bridge)?{
                         TargetConfirmation::Selected(name)=>{chosen_target=Some(name);thread::sleep(Duration::from_millis(500));continue;},
                         TargetConfirmation::Accepted(name)=>{chosen_target=Some(name);target_tab_sent=true;thread::sleep(Duration::from_millis(500));continue;},
                         TargetConfirmation::NoEligible=>{
@@ -1470,14 +1503,14 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             while Instant::now()<next{
                 if crate::cycle::expired(deadline,Instant::now()){return Err("plan stopped: time limit during gap".into());}
                 if unlimited&&unsafe{GetForegroundWindow()}!=hwnd{
-                    wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline)?;
+                    wait_for_focus(&automation,hwnd,identity,label,bridge,deadline)?;
                     continue 'cycle;
                 }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
                 if bridge.poll()?.is_some(){return Err("plan stopped: unexpected Tracker update during gap".into());}
                 let sample=focus_aware_sample(snapshot_with_reacquisition(&automation,hwnd,identity,deadline),unlimited,"plan stopped: UI snapshot unavailable")?;
                 if unlimited&&(sample.is_none()||unsafe{GetForegroundWindow()}!=hwnd||sample.as_ref().is_some_and(|s|!s.focused||s.composer_name!=label)){
-                    wait_for_focus(&automation,hwnd,identity,label,&bridge,deadline)?;
+                    wait_for_focus(&automation,hwnd,identity,label,bridge,deadline)?;
                     continue 'cycle;
                 }
                 if unsafe{GetForegroundWindow()}!=hwnd{return Err("plan stopped: foreground changed during gap".into());}
