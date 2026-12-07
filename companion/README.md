@@ -894,3 +894,6 @@ The planned session's final guard now performs one read-only reacquisition after
 
 ### Desktop 0.11.14 — observation diagnostics
 The receiver still validates the original sequence, snapshot and command evidence. Separate failure messages distinguish a discontinuity, stale/missing state and a snapshot in place of a result. The authenticated loopback wire format and input/stop policy remain unchanged. The paired experimental WASM build adds passive window occupancy and source diagnostics; no automatic recovery queries or blind input replay were added.
+
+### Desktop 0.11.15 — informational observation isolation
+The authenticated receiver still validates and logs raw sequences and counters. After setup, the local test view excludes exact unchanged snapshots and exact duplicate observations with only the duplicate count advancing. Its logical sequence and duplicate count are internal to result verification; raw receipt logs remain unchanged. Other observations, including changed inventory, stale evidence, unknown results and disconnects, remain visible. Synthetic tests include 50,000 informational frames and adversarial changed-state cases; no public Discord operation is part of the test. The actual reported leaderboard-triggered exit is not reproduced by this fixture.

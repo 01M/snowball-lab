@@ -538,6 +538,7 @@ fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::H
 // The bridge remains receive-only. The plan is supplied locally at launch;
 // no network frame can enqueue a new action.
 struct PlanBridge{
+    projection:std::cell::RefCell<Option<crate::plan::ObservationProjection>>,
     queue:std::sync::Arc<crate::bridge::ObservationQueue>,
     stop:std::sync::Arc<std::sync::atomic::AtomicBool>,
     worker:Option<thread::JoinHandle<()>>,
@@ -554,10 +555,16 @@ impl PlanBridge{
             producer.finish(outcome.is_err());
             if let Err(e)=outcome{eprintln!("Bridge: {e}");}
         });
-        Self{queue,stop,worker:Some(worker)}
+        Self{projection:std::cell::RefCell::new(None),queue,stop,worker:Some(worker)}
     }
     fn poll(&self)->std::result::Result<Option<(crate::bridge_protocol::Frame,Instant)>,Box<dyn std::error::Error>>{
-        Ok(self.queue.poll()?)
+        loop{
+            let Some((raw,received))=self.queue.poll()? else{return Ok(None);};
+            let mut projection=self.projection.borrow_mut();
+            let Some(view)=projection.as_mut() else{return Ok(Some((raw,received)));};
+            if let Some(frame)=view.observe(raw)?{return Ok(Some((frame,received)));}
+            println!("Informational observation #{}: no state change; not a test result.",raw.seq);
+        }
     }
 }
 impl Drop for PlanBridge{
@@ -1134,6 +1141,7 @@ fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&
             println!("Validated shop quote received.");
         }
     }
+    bridge.projection.replace(Some(plan::ObservationProjection::new(baseline)));
     let started=Instant::now();
     let deadline=cycle_steps.map_or(Some(started+Duration::from_secs(180)),|mode|mode.deadline(started));
     let mut scheduler=if cycle_steps.is_some(){

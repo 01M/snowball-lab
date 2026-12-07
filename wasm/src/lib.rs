@@ -2188,7 +2188,7 @@ fn diagnostics_status_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let limit=core::MAX_SEEN;
     text(root,&lf!("Deduplication: {entries}/{limit} tracked responses","Дедупликация: {entries}/{limit} ответов"),TextStyle::Muted,None)?;
     if t.seen_len()>=limit/2{
-        text(root,&lf!("A fresh verified /stats can retire the old window.","Новый подтверждённый /stats позволяет освободить старое окно."),TextStyle::Body,Some(GOLD))?;
+        text(root,&lf!("Recent evidence is bounded; older uncertain responses require a fresh /stats.","Хранится ограниченное окно недавних ответов; неопределённые старые события требуют нового /stats."),TextStyle::Muted,None)?;
     }
     text(root,t.stale.unwrap_or("No parser warning"),TextStyle::Body,Some(if t.stale.is_some(){GOLD}else{ICE}))?;
     text(root,&lf!("Reconciliation: {}","Сверка: {}",tr(t.reconciliation)),TextStyle::Muted,None)?;
@@ -2940,7 +2940,7 @@ struct Preview;
     grants: [gateway, http],
     tags: Hook,
     description: "Snowball Lab observer and offline economy",
-    version: "2.2.1-dev.1.auto.2",
+    version: "2.2.1-dev.1.auto.3",
     author: "01M",
 )]
 impl Plugin for Preview {

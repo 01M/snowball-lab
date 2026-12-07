@@ -299,17 +299,24 @@ impl Tracker {
         if key<=self.retired_key_max{
             return self.reject("interaction key predates retired window; refresh stats");
         }
-        // A verified, newer stats snapshot is an authoritative checkpoint.
-        // Retire the existing window before exhaustion when such evidence is
-        // already available. Never invent a checkpoint or discard unverified
-        // accounting just to stay within the memory bound.
+        // A verified stats snapshot is an authoritative checkpoint. For
+        // an ordered, healthy observation stream, the cache is only a
+        // bounded recent-evidence window, not a limit on total observations.
+        // Eviction does not advance the authoritative message checkpoint.
+        // Old/ambiguous keys still fail closed rather than being reapplied.
         let stats=matches!(&response,Response::Stats(_));
-        if self.seen.len()>=MAX_SEEN&&!stats{
-            return self.reject("window full; refresh stats");
-        }
         if stats&&self.seen.len()>=MAX_SEEN/2{
             self.seen.clear();self.checkpoint=id;
             self.retired_key_max=self.retired_key_max.max(previous_highest_key);
+        }else if self.seen.len()>=MAX_SEEN{
+            if self.stale.is_some()||self.state.is_none()||key<=previous_highest_key{
+                return self.reject("window full; refresh stats");
+            }
+            for _ in 0..MAX_SEEN/2{
+                if let Some((retired,_))=self.seen.pop_first(){
+                    self.retired_key_max=self.retired_key_max.max(retired);
+                }
+            }
         }
         self.seen.insert(key,(id,response.clone()));
         if let Response::Stats(fresh)=response {
@@ -559,8 +566,9 @@ mod tests {
         assert_eq!(v.cooldowns,t.cooldowns);
         assert_eq!(v.review.coins,t.review.coins);
         assert!(std::mem::size_of::<TrackerView>()<256);
-        t.apply(4097,4097,Response::Shop);
-        assert!(t.stale.is_some());assert!(v.stale.is_none());
+        assert_eq!(t.apply(4097,4097,Response::Shop),"shop observed; not imported");
+        assert_eq!(t.seen_len(),MAX_SEEN/2+1);
+        assert!(t.stale.is_none());assert!(v.stale.is_none());
         t.apply(4098,4098,Response::Stats(parse_stats(&fields()).unwrap()));
         assert_eq!(t.view().seen_len(),1);assert_eq!(v.seen_len(),4096);
     }
@@ -585,7 +593,17 @@ mod tests {
     #[test]fn duplicates_and_edits(){let mut t=seeded();let r=Response::Throw{hit:true,reward:10,left:1};t.apply(2,2,r.clone());t.apply(2,2,r);assert_eq!(t.state.as_ref().unwrap().coins,264);assert_eq!(t.duplicates,1);t.apply(2,2,Response::Cooldown);assert!(t.stale.is_some());}
     #[test]fn mismatch_recovery(){let mut t=seeded();t.apply(2,2,Response::Throw{hit:true,reward:3,left:1});assert_eq!(t.state.as_ref().unwrap().coins,254);assert!(t.stale.is_some());t.apply(3,3,Response::Stats(parse_stats(&fields()).unwrap()));assert!(t.stale.is_none());assert_eq!(t.reconciliation,"recovered from stale");}
     #[test]fn malformed(){assert!(matches!(parse_content("throw","# 🎯 HIT!\n-# +10 🪙 coins / 4 snowballs left"),Response::Invalid(_)));assert!(matches!(parse_content("collect","unknown"),Response::Invalid(_)));}
-    #[test]fn bounded(){let mut t=seeded();for i in 2..=4096{t.apply(i,i,Response::Shop);}assert_eq!(t.seen_len(),4096);t.apply(4097,4097,Response::Shop);assert!(t.stale.is_some());t.apply(4098,4098,Response::Stats(parse_stats(&fields()).unwrap()));assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());t.apply(2,2,Response::Shop);assert_eq!(t.seen_len(),1);}
+    #[test]fn bounded(){
+        let mut t=full_window();let n=MAX_SEEN as u64;
+        assert_eq!(t.apply(n+1,n+1,Response::Shop),"shop observed; not imported");
+        assert_eq!(t.seen_len(),MAX_SEEN/2+1);assert!(t.stale.is_none());
+        assert_eq!(t.apply(n+1,n+1,Response::Shop),"duplicate");
+        assert_eq!(t.apply(n+2,2,Response::Shop),"interaction key predates retired window; refresh stats");
+        assert!(t.stale.is_some());
+        assert_eq!(t.apply(n+3,n+3,Response::Stats(parse_stats(&fields()).unwrap())),"stats accepted");
+        assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());
+        assert_eq!(t.apply(2,2,Response::Shop),"ignored old response");
+    }
     fn full_window()->Tracker{
         let mut t=seeded();
         for id in 2..=MAX_SEEN as u64{assert_eq!(t.apply(id,id,Response::Shop),"shop observed; not imported");}
@@ -593,6 +611,7 @@ mod tests {
     }
     #[test]fn full_window_recovery_must_follow_rejected_observation(){
         let mut t=full_window();let n=MAX_SEEN as u64;let before=t.state.clone().unwrap();
+        assert!(t.note_partial_update(n));
         assert_eq!(t.apply(n+3,n+3,Response::Throw{hit:true,reward:10,left:1}),"window full; refresh stats");
         assert_eq!(t.apply(n+2,n+2,Response::Stats(before.clone())),"out of order; refresh stats");
         assert_eq!(t.state,Some(before.clone()));assert!(t.stale.is_some());
@@ -606,6 +625,7 @@ mod tests {
         for old_key in [2,MAX_SEEN as u64+1]{
             let mut t=full_window();let n=MAX_SEEN as u64;
             let fresh=t.state.clone().unwrap();
+            assert!(t.note_partial_update(n));
             assert_eq!(t.apply(n+1,n+1,Response::Shop),"window full; refresh stats");
             assert_eq!(t.apply(n+2,n+2,Response::Stats(fresh.clone())),"stats accepted");
             let r=Response::Throw{hit:true,reward:10,left:1};
@@ -642,6 +662,49 @@ mod tests {
         assert_eq!(t.state,Some(initial));
         assert_eq!(t.apply(checkpoint+1,2,Response::Shop),"interaction key predates retired window; refresh stats");
         assert!(t.stale.is_some());
+    }
+    #[test]fn rolling_window_does_not_invent_authoritative_checkpoint(){
+        let mut t=full_window();let n=MAX_SEEN as u64;
+        let old_checkpoint=t.checkpoint;
+        assert_eq!(t.apply(n+1,n+1,Response::Shop),"shop observed; not imported");
+        assert_eq!(t.checkpoint,old_checkpoint);
+        assert_eq!(t.apply(n,n,Response::Shop),"duplicate");
+        let before=t.state.clone();
+        assert_eq!(t.apply(2,2,Response::Shop),"out of order; refresh stats");
+        assert_eq!(t.state,before);assert!(t.stale.is_some());
+    }
+    #[test]fn long_passive_observation_without_checkpoints(){
+        let mut t=seeded();let mut expected=t.state.clone().unwrap();
+        let initial=expected.clone();
+        let mut j=crate::journal::Journal::new(42);
+        let mut duplicates=0;
+        for id in 2..=100_001u64{
+            let (response,event)=if expected.balls==0{
+                expected.balls=expected.capacity;expected.collected+=expected.capacity;
+                (Response::Collect{gained:expected.capacity,left:expected.balls,capacity:expected.capacity},crate::journal::Event::Collect(expected.capacity))
+            }else{
+                expected.balls-=1;expected.coins+=10;expected.hits+=1;
+                (Response::Throw{hit:true,reward:10,left:expected.balls},crate::journal::Event::Hit)
+            };
+            let outcome=t.apply(id,id,response.clone());
+            assert_eq!(outcome,"event accepted");
+            assert!(j.push(crate::journal::Entry::accepted(&t,event,outcome,id,id).unwrap()));
+            if id%17==0{
+                assert_eq!(t.apply(id,id,response),"duplicate");
+                duplicates+=1;
+            }
+            assert_eq!(t.state.as_ref(),Some(&expected));
+            assert!(t.stale.is_none());assert!(t.seen_len()<=MAX_SEEN);
+        }
+        assert_eq!(t.accepted,100_001);assert_eq!(t.duplicates,duplicates);
+        assert_eq!(t.rejected,0);assert_eq!(t.segment,1);
+        assert_eq!(t.review.hits,expected.hits-initial.hits);
+        assert_eq!(t.review.coins,expected.coins-initial.coins);
+        assert_eq!(j.entries.len(),crate::journal::LIMIT);
+        assert_eq!(j.cumulative().observations,100_000);
+        assert_eq!(j.cumulative().hits,u64::from(t.review.hits));
+        assert_eq!(j.cumulative().collected,u64::from(expected.collected-initial.collected));
+        assert_eq!(crate::journal::Journal::decode(&j.encode(),42),Some(j));
     }
     #[test]fn long_passive_observation_with_authoritative_checkpoints(){
         let mut t=seeded();let mut expected=t.state.clone().unwrap();
