@@ -2185,7 +2185,11 @@ fn diagnostics_status_view(root:&Node,t:&TrackerView)->Result<(),String>{
     divider(root)?;text(root,"Parser",TextStyle::Heading,Some(ICE))?;
     let entries=t.seen_len().to_string();let accepted=t.accepted.to_string();let duplicates=t.duplicates.to_string();let rejected=t.rejected.to_string();let cooldowns=t.cooldowns.to_string();
     grid_metrics(root,4,&[("ACCEPTED",&accepted,GREEN),("REJECTED",&rejected,if t.rejected>0{GOLD}else{ICE}),("DUPLICATES",&duplicates,ICE),("COOLDOWNS",&cooldowns,ICE)])?;
-    text(root,&lf!("Deduplication: {entries} tracked responses","Дедупликация: отслеживается ответов — {entries}"),TextStyle::Muted,None)?;
+    let limit=core::MAX_SEEN;
+    text(root,&lf!("Deduplication: {entries}/{limit} tracked responses","Дедупликация: {entries}/{limit} ответов"),TextStyle::Muted,None)?;
+    if t.seen_len()>=limit/2{
+        text(root,&lf!("A fresh verified /stats can retire the old window.","Новый подтверждённый /stats позволяет освободить старое окно."),TextStyle::Body,Some(GOLD))?;
+    }
     text(root,t.stale.unwrap_or("No parser warning"),TextStyle::Body,Some(if t.stale.is_some(){GOLD}else{ICE}))?;
     text(root,&lf!("Reconciliation: {}","Сверка: {}",tr(t.reconciliation)),TextStyle::Muted,None)?;
     if let Some(reason)=t.last_rejection{let reason=tr(reason);text(root,&lf!("Last rejection (this account session): {reason}","Последнее отклонение (сеанс аккаунта): {reason}"),TextStyle::Body,Some(GOLD))?;}
@@ -2936,7 +2940,7 @@ struct Preview;
     grants: [gateway, http],
     tags: Hook,
     description: "Snowball Lab observer and offline economy",
-    version: "2.2.1-dev.1.auto.1",
+    version: "2.2.1-dev.1.auto.2",
     author: "01M",
 )]
 impl Plugin for Preview {
@@ -2978,7 +2982,26 @@ impl Plugin for Preview {
             let event=observe(tag,payload);
             if BRIDGE_SESSION.with_borrow(|s|s.publishing()){
                 let snapshot=bridge_snapshot();
-                BRIDGE_SESSION.with_borrow_mut(|s|s.observe(snapshot,event,false));
+                let unsolicited=BRIDGE_SESSION.with_borrow_mut(|s|{
+                    let unsolicited=event.is_none()&&s.snapshot_changed(snapshot);
+                    s.observe(snapshot,event,false);
+                    unsolicited
+                });
+                if unsolicited{
+                    // Only fixed classifications and aggregate counters, no
+                    // message bodies, identities, paths or pairing secrets.
+                    let v=payload.json();
+                    let meta=v.get("interaction_metadata").filter(|x|named(x,"name").is_some()).or_else(||v.get("interaction"));
+                    let command=match meta.as_ref().and_then(|m|named(m,"name")).as_deref(){
+                        Some("leaderboard")=>"leaderboard",
+                        Some("stats")=>"stats",
+                        Some("collect")=>"collect",
+                        Some("throw")=>"throw",
+                        Some("upgrade")=>"upgrade",
+                        _=>"other",
+                    };
+                    write(Level::Warn,&format!("Snowball {VERSION}: snapshot changed without classified result; source={command}; state={:?}; counters={:?}",snapshot.status,snapshot.counters));
+                }
                 schedule_bridge();
             }
         }

@@ -34,9 +34,9 @@ pub fn verify_setup(before:Frame,after:Frame,command:Command)->Result<(),&'stati
     }
 }
 pub fn verify(before:Frame,after:Frame,command:Command)->Result<(),&'static str>{
-    if before.seq.checked_add(1)!=Some(after.seq)||after.kind!=Kind::Event||after.snapshot.status!=Status::Observed{
-        return Err("unexpected sequence, frame type, or stale state");
-    }
+    if before.seq.checked_add(1)!=Some(after.seq){return Err("Tracker sequence discontinuity");}
+    if after.snapshot.status!=Status::Observed{return Err("Tracker state unavailable or stale");}
+    if after.kind!=Kind::Event{return Err("received snapshot instead of command result");}
     let wire=match command{Command::Collect=>WireCommand::Collect,Command::Throw=>WireCommand::Throw,
         Command::Stats|Command::Shop=>return Err("setup query is not a gameplay step")};
     if after.command!=wire{return Err("different command observed");}

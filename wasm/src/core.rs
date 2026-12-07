@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 pub const NAMES: [&str; 4] = ["Bigger Pockets", "Snow Shovel", "Aim Training", "Warm Mittens"];
-const MAX_SEEN: usize = 4096;
+pub const MAX_SEEN: usize = 4096;
 
 // Exact allowlist: keep the host subscriptions and guest routing in sync.
 pub const GAME_CHANNELS: [u64; 2] = [1575194420809048094, 1578079430520209449];
@@ -299,8 +299,15 @@ impl Tracker {
         if key<=self.retired_key_max{
             return self.reject("interaction key predates retired window; refresh stats");
         }
-        if self.seen.len()>=MAX_SEEN {
-            if !matches!(&response,Response::Stats(_)){return self.reject("window full; refresh stats");}
+        // A verified, newer stats snapshot is an authoritative checkpoint.
+        // Retire the existing window before exhaustion when such evidence is
+        // already available. Never invent a checkpoint or discard unverified
+        // accounting just to stay within the memory bound.
+        let stats=matches!(&response,Response::Stats(_));
+        if self.seen.len()>=MAX_SEEN&&!stats{
+            return self.reject("window full; refresh stats");
+        }
+        if stats&&self.seen.len()>=MAX_SEEN/2{
             self.seen.clear();self.checkpoint=id;
             self.retired_key_max=self.retired_key_max.max(previous_highest_key);
         }
@@ -619,6 +626,61 @@ mod tests {
         assert_eq!(t.apply(3,2,r),"duplicate");assert!(t.stale.is_some());
         assert_eq!(t.apply(7,7,Response::Stats(s)),"stats accepted");assert!(t.stale.is_none());
         assert_eq!(t.review.coins,0);
+    }
+    #[test]fn verified_checkpoint_retires_window_before_capacity(){
+        let mut t=seeded();
+        let initial=t.state.clone().unwrap();
+        for id in 2..=(MAX_SEEN/2) as u64{
+            assert_eq!(t.apply(id,id,Response::Shop),"shop observed; not imported");
+        }
+        let checkpoint=(MAX_SEEN/2) as u64+1;
+        assert_eq!(t.apply(checkpoint,checkpoint,Response::Stats(initial.clone())),"stats accepted");
+        assert_eq!(t.reconciliation,"matched");
+        assert_eq!(t.seen_len(),1);
+        assert!(t.stale.is_none());
+        assert_eq!(t.apply(2,2,Response::Shop),"ignored old response");
+        assert_eq!(t.state,Some(initial));
+        assert_eq!(t.apply(checkpoint+1,2,Response::Shop),"interaction key predates retired window; refresh stats");
+        assert!(t.stale.is_some());
+    }
+    #[test]fn long_passive_observation_with_authoritative_checkpoints(){
+        let mut t=seeded();let mut expected=t.state.clone().unwrap();
+        let opening=expected.clone();
+        let mut id=1u64;
+        let mut checkpoints=0u32;
+        let mut collected=0u32;
+        let mut hits=0u32;
+        for _ in 0..50_000{
+            // The input fixture supplies read-only snapshots, not commands.
+            if t.seen_len()>=MAX_SEEN/2{
+                id+=1;
+                assert_eq!(t.apply(id,id,Response::Stats(expected.clone())),"stats accepted");
+                assert_eq!(t.reconciliation,"matched");
+                assert_eq!(t.seen_len(),1);
+                checkpoints+=1;
+            }
+            id+=1;
+            let response=if expected.balls==0{
+                expected.balls=expected.capacity;
+                expected.collected+=expected.capacity;
+                collected+=1;
+                Response::Collect{gained:expected.capacity,left:expected.balls,capacity:expected.capacity}
+            }else{
+                expected.balls-=1;expected.coins+=10;expected.hits+=1;hits+=1;
+                Response::Throw{hit:true,reward:10,left:expected.balls}
+            };
+            assert_eq!(t.apply(id,id,response),"event accepted");
+            assert_eq!(t.state.as_ref(),Some(&expected));
+            assert!(t.stale.is_none());
+            assert!(t.seen_len()<=MAX_SEEN/2);
+        }
+        assert!(checkpoints>20);
+        assert_eq!(t.accepted,50_001+checkpoints);
+        assert_eq!(t.review.hits,hits);
+        assert_eq!(t.review.collections,collected);
+        assert_eq!(t.review.coins,expected.coins-opening.coins);
+        assert_eq!(t.rejected,0);
+        assert_eq!(t.segment,1);
     }
     #[test]fn normal_rotation_preserves_review_and_current_key(){
         let mut t=seeded();

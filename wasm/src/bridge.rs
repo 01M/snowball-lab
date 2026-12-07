@@ -53,6 +53,7 @@ impl Session{
     }
     pub fn pop(&mut self)->Option<Frame>{if self.live(){self.queue.pop_front()}else{None}}
     pub fn has_pending(&self)->bool{!self.queue.is_empty()}
+    pub fn snapshot_changed(&self,snapshot:Snapshot)->bool{self.last_snapshot!=Some(snapshot)}
     pub fn acknowledged(&mut self,frame:Frame,time:u64){
         if !self.live(){return;}
         if self.last_ack.unwrap_or(0).checked_add(1)!=Some(frame.seq){self.fail("Bridge stopped: unexpected acknowledgement");return;}
@@ -154,6 +155,21 @@ mod tests{
     #[test]fn unchanged_state_does_not_send(){
         let mut s=started();s.pop();s.observe(Snapshot::EMPTY,None,false);assert!(!s.has_pending());
         s.observe(Snapshot::EMPTY,None,true);assert_eq!(s.pop().unwrap().kind,Kind::Snapshot);
+    }
+    #[test]fn unrelated_passive_observations_do_not_consume_sequence_or_queue(){
+        let snapshot=Snapshot::new(false,Some((12,20,424)),[1,0,0,0]).with_timing(18,6);
+        let mut s=Session::default();s.start(1,"key".into(),snapshot);
+        let f=s.pop().unwrap();s.acknowledged(f,1);
+        for _ in 0..50_000{
+            assert!(!s.snapshot_changed(snapshot));
+            s.observe(snapshot,None,false);
+        }
+        assert!(!s.has_pending());assert_eq!(s.phase,Phase::Active);
+        let changed=Snapshot::new(false,Some((11,20,434)),[2,0,0,0]).with_timing(18,6);
+        assert!(s.snapshot_changed(changed));
+        s.observe(changed,Some((Command::Throw,ResultCode::Hit)),false);
+        assert_eq!(s.pop().unwrap().seq,2);
+        assert!(!s.has_pending());
     }
     #[test]fn queue_overflow_fails_closed(){
         let mut s=started();for _ in 0..LIMIT{s.observe(Snapshot::EMPTY,None,true);}
