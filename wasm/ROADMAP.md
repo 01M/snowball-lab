@@ -6,6 +6,10 @@
 
 See [Sunbird integration audit](SUNBIRD_INTEGRATION.md). Candidate metadata, pinned SDK and artifact validation; exact candidate smoke and fresh release-specific license manifest required. No stable change until publication.
 
+## Active refactoring and performance work
+
+[Refactoring audit and baseline](REFACTORING_AUDIT.md): staged cleanup with compatibility and measurement gates. Stable release preparation paused by maintainer; no new feature work implied.
+
 ## Delivered in the 2.1 series
 
 - Expanded retention, v3 journal compatibility, cumulative statistics and conservative initial-write protection.
