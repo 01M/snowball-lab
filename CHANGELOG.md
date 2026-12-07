@@ -1,9 +1,14 @@
 # Changelog
 
+## 2.2.1-dev.3 — single shop embed lookup (development)
+
+- Reuse the first matching Upgrade Shop embed rather than scanning the same incoming payload twice. Keep matching semantics, field/footer parsing, malformed-shop rejection and content fallback for purchase/refusal replies. Remove the second lookup's expect.
+- No changes to Gateway filters, update classification, ownership, deduplication, persistence or model/UI code. Existing native tests cover parsers, not host JSON resource calls; candidate CI and targeted host smoke pending.
+
 ## 2.2.1-dev.2 — numeric storage parser consolidation (development)
 
 - Replace four identical bounded decimal-array parsing loops with one shared helper. Existing raw-byte and token bounds, grammar, checksum, schema, account and row validation remain in their original locations. Encoding and writes unchanged.
-- Add five regression tests for historical grammar, malformed values, exact token caps, deterministic differential mutations against the frozen old parser, and exact historical encoding roundtrip. CI pending. No new permissions or SDK changes. Stable v2.2.0 unchanged.
+- Add five regression tests for historical grammar, malformed values, exact token caps, deterministic differential mutations against the frozen old parser, and exact historical encoding roundtrip. [CI #109](https://github.com/01M/snowball-lab/actions/runs/47857988970) passed 257/257 native tests, both benchmark suites and 12/12 manifest tests. No new permissions or SDK changes. Stable v2.2.0 unchanged.
 
 ## 2.2.1-dev.1 — Sunbird desktop integration (development)
 

@@ -7,8 +7,8 @@ The recommended installation is the ready-made [stable WASM release](https://git
 | Track | Status |
 | --- | --- |
 | Stable installation / distribution | [Latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution). |
-| Release source | 2.2.1-dev.2 — shared numeric storage parser; v2.2.0 remains stable. See [integration audit](SUNBIRD_INTEGRATION.md) and [refactoring audit](REFACTORING_AUDIT.md). |
-| Latest verified development build | dev.19, CI #99, 252/252 native tests, WASM 398,760 bytes, both benchmarks and component verification passed. |
+| Release source | 2.2.1-dev.3 — single shop embed lookup; v2.2.0 remains stable. See [integration audit](SUNBIRD_INTEGRATION.md) and [refactoring audit](REFACTORING_AUDIT.md). |
+| Latest verified development build | 2.2.1-dev.2, [CI #109](https://github.com/01M/snowball-lab/actions/runs/47857988970), 257/257 native tests, 12/12 manifest tests, WASM 398,134 bytes, both benchmarks and component verification passed. |
 | Phoenix acceptance | H05–H17 sampled corrected layouts, MAX analysis and guest performance; H18 user-confirmed final release smoke passed. Residual gaps remain documented. |
 
 Road to MAX and Beyond adds the dated complete reference, remaining-cost estimate, multi-level strategy planner, MAX forecast and paired payback, independent Endgame projection and optional retained receipt comparison. AnySpace remains the default collection rule; FullYield is an explicitly selected alternative. The stable one-step simulator, observer and storage formats are retained. The candidate also includes opt-in performance measurements and isolated synthetic probes.

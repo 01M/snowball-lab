@@ -76,3 +76,33 @@ Baseline audit recorded; implementation changes follow separately.
 ### Step 1 — shared numeric parser (2.2.1-dev.2)
 
 Consolidated only the decimal-array token loop in archive, board, history and journal into storage_codec::decode_numbers. Individual raw byte/account gates, exact token limits (including checksum), all checksums/schema/row/order validation and encoders are unchanged. Mechanical check: post-token-parsing tails match old source exactly in all four files. Added five tests including deterministic mutation comparison with the frozen original parser. Candidate CI pending; no performance gain asserted. No host routing, UI, SDK, retention, storage frequency or stable distribution changes. Dev version bumped to distinguish artifacts. Next step after CI: examine duplicate shop embed lookup separately.
+
+#### Step 1 evidence — CI #109, 2026-12-07
+
+[CI #109](https://github.com/01M/snowball-lab/actions/runs/47857988970), source 05cfb3ca3e22edaa1bedf04976b0097a7c59b311, job 146764055578: 257/257 native tests (1.75s), all five new numeric parser tests, including 75,264 differential comparisons (256 inputs × 49 cases × 6 caps), 12/12 manifest tests and both benchmark suites passed. No compiler warnings found in retrieved log. WASM 398134 bytes (766 fewer than dev.1), SHA-256 a8cca6c98d8b452794979d30b2b30ce4d891e7ec896b99fc411c177f7520c5b7; [artifact](https://github.com/01M/snowball-lab/actions/runs/47857988970/artifacts/16076901762), ZIP digest 1a5e7d79fdf0cb1ea2c0be01b8cb6be432071ed6b2c14cb92b4b7dd536e1abe1. Same fixture lengths (213020/28190/73502/7206 bytes), full object roundtrips passed. No claim of identical entire fixture bytes across CI based solely on lengths. Native Fastest MAX actions for the three baseline cases remain 431304/2110709/4290143.
+
+| Operation | dev.2 median ms | dev.2 P95 ms |
+| --- | ---: | ---: |
+| Board encode | 0.7018 | 0.7836 |
+| Board decode | 0.8043 | 0.8326 |
+| Archive encode | 0.1691 | 0.2462 |
+| Archive decode | 0.1707 | 0.1956 |
+| Journal encode | 0.3092 | 0.4956 |
+| Journal decode | 0.3148 | 0.3306 |
+| History encode | 0.0218 | 0.0256 |
+| History decode | 0.0243 | 0.0248 |
+| Journal JSON export | 0.3649 | 0.3947 |
+| Journal CSV export | 0.2978 | 0.3131 |
+| Five trend paths Compact | 0.9334 | 0.9618 |
+| Five trend paths Wide | 1.4371 | 1.4788 |
+| Balance tiles Compact | 0.2151 | 0.2458 |
+| Balance tiles Wide | 0.3993 | 0.4290 |
+| Simulation uncached | 6.3372 | 6.6433 |
+| Simulation same cache | 0.0002 | 0.0003 |
+| Simulation one changed interval | 3.0214 | 3.0846 |
+
+Unchanged operations also ran faster (CSV export slower); different runners and timing variance preclude attributing improvement to this patch. Host smoke not independently established for dev.2. Stable v2.2.0 and distribution unchanged.
+
+### Step 2a — single shop lookup (2.2.1-dev.3)
+
+In response(), the upgrade arm now binds the first matching shop embed once and falls back to the same content parser if absent. Existing embed selector is unchanged (first title containing Upgrade Shop), as are the stats arm, shop field/footer parsing, invalid-shop result and fallback. Removes an unnecessary repeat host lookup and expect; no asserted measured speedup. Mechanical check of the source after response() up to the plugin macro confirms other routing/UI functions unchanged. Native tests exercise the pure parsers but not this host-dependent branch. CI pending. Focused host smoke: fresh self /stats, /upgrade shop response, normal no-shop reply if naturally available, observed history intact. No purchase necessary, do not manufacture a refusal. No changes to gate_update(), account/owner checks, storage or UI. Dev version bumped; no stable release preparation.

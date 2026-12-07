@@ -585,8 +585,12 @@ fn response(v:&Value,command:&str,stats:Option<&Value>)->Response{
                 }
             }
         }
-        "upgrade" if embed(v,"Upgrade Shop").is_some()=>{
-            let e=embed(v,"Upgrade Shop").expect("checked");
+        "upgrade"=>{
+            // Select the first matching shop embed once; reuse that resource.
+            // Non-shop upgrade replies still use the ordinary content parser.
+            let Some(e)=embed(v,"Upgrade Shop") else{
+                return parse_content(command,&named(v,"content").unwrap_or_default());
+            };
             let fields:Option<Vec<_>>=e.get("fields").map(|f|f.items()).and_then(|f|f.iter().map(|x|Some((named(x,"name")?,named(x,"value")?))).collect());
             let footer=e.get("footer").and_then(|f|named(&f,"text"));
             match fields.zip(footer).and_then(|(f,footer)|parse_shop(&f,&footer)){
@@ -2789,7 +2793,7 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.2",
+    version: "2.2.1-dev.3",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.6.9",
