@@ -10,6 +10,18 @@ See [Sunbird integration audit](SUNBIRD_INTEGRATION.md). Candidate metadata, pin
 
 [Refactoring audit and baseline](REFACTORING_AUDIT.md): staged cleanup with compatibility and measurement gates. Stable release preparation paused by maintainer; no new feature work implied.
 
+## Native UI migration — agreed 2026-12-08
+
+Follow this order, without mixing SDK migration, mechanical extraction and UI redesign:
+
+1. Finish useful decomposition of lib.rs on the existing pinned SDK; keep moves mechanical, with explicit dependency imports and full WASM CI. Do not split further solely to reach a line-count target.
+2. Select a pinned upstream revision that includes the new controls and has a compatible installable Sunbird host. Update SDK/build and minimum host metadata separately, leaving UI and grants unchanged. Review WIT, dependency changes and artifact compatibility.
+3. Validate native regression tests, manifest and actual component, and focused host smoke including both channels, account isolation, history, UI, model outputs and reload. Record limitations. Preserve stable installation.
+4. Adopt native controls incrementally: progress bars, interval/inventory sliders, horizon select, segmented controls, radios/checkboxes where useful. Preserve all exact scenario values, EN/RU labels, explicit Planner calculations and existing SVG/text chart fallback. Handle unsupported controls locally where possible; older hosts may fail to instantiate newer imports even with a runtime fallback, so declare and test actual minimum version. Extend existing stale-body/account guards to Input/Toggled; avoid full rerenders or expensive searches on each drag event. Keep read-only game observer and no extra grants.
+5. Compare paired measurements on the same host/build and equivalent scenario: resource/node counts, render/update latency, artifact size, and host CPU/RAM/frame behavior where measurable. No claim of speedup from different CI runners.
+
+Upstream [v0.8.0](https://github.com/sunbird-tools/sunbird/releases/tag/v0.8.0) published 2026-12-08 13:16 UTC; native UI methods landed later in [91705fc](https://github.com/sunbird-tools/sunbird/commit/91705fcea2e60ca9d70b6059f5556a178d384590) at 13:42 UTC. [UI WIT](https://github.com/sunbird-tools/sunbird/blob/91705fcea2e60ca9d70b6059f5556a178d384590/wit/ui.wit) adds native select/segmented/progress/slider/radio/checkbox/badge and dialogs. Exact v0.8.0 tag lacks these methods; do not treat it as sufficient. Availability on Phoenix build 2498 and actual minimum compatible Sunbird release not yet verified. No SDK bump or native-control change during stage 1.
+
 ## Delivered in the 2.1 series
 
 - Expanded retention, v3 journal compatibility, cumulative statistics and conservative initial-write protection.

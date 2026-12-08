@@ -7,8 +7,8 @@ The recommended installation is the ready-made [stable WASM release](https://git
 | Track | Status |
 | --- | --- |
 | Stable installation / distribution | [Latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution). |
-| Release source | 2.2.1-dev.6 — shared UI components; v2.2.0 remains stable. See [integration audit](SUNBIRD_INTEGRATION.md) and [refactoring audit](REFACTORING_AUDIT.md). |
-| Latest verified development build | 2.2.1-dev.5, [CI #113](https://github.com/01M/snowball-lab/actions/runs/47900816580), 260/260 native tests, 12/12 manifest tests, WASM 397,986 bytes, both benchmarks and component verification passed. Combined Gateway host smoke reported working by maintainer on 2026-12-08; exact local digest and all UPDATE paths not independently verified. |
+| Release source | 2.2.1-dev.7 — leaderboard presentation module; v2.2.0 remains stable. See [integration audit](SUNBIRD_INTEGRATION.md) and [refactoring audit](REFACTORING_AUDIT.md). |
+| Latest verified development build | 2.2.1-dev.6, [CI #128](https://github.com/01M/snowball-lab/actions/runs/47958233786), 260/260 native tests, 12/12 manifest tests, WASM 397,986 bytes, both benchmarks and component verification passed. Combined Gateway host smoke reported working for dev.5; exact local digest and all UPDATE paths not independently verified. |
 | Phoenix acceptance | H05–H17 sampled corrected layouts, MAX analysis and guest performance; H18 user-confirmed final release smoke passed. Residual gaps remain documented. |
 
 Road to MAX and Beyond adds the dated complete reference, remaining-cost estimate, multi-level strategy planner, MAX forecast and paired payback, independent Endgame projection and optional retained receipt comparison. AnySpace remains the default collection rule; FullYield is an explicitly selected alternative. The stable one-step simulator, observer and storage formats are retained. The candidate also includes opt-in performance measurements and isolated synthetic probes.

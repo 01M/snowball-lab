@@ -1,0 +1,141 @@
+//! Leaderboard presentation: scores, trend charts and saved personal ranks.
+use crate::{
+    board, history, locale, ui_state, BoardSection, HistoryKind,
+    BOARD, BOARD_DETAILS, BOARD_METRIC, BOARD_SECTION, BOARD_STATUS, BOARD_WINDOW,
+    EXTRA_RANK, EXTRA_RANK_STATUS, HISTORY, HISTORY_STATUS, PERSONAL, PREFERENCES,
+    TREND_CHART, ICE, GREEN, GOLD, display_span, grouped, history_controls,
+    receipt_label, russian, signed_ui, tr,
+};
+use crate::board::{Metric, PlotSize, trend_range, utc, window_rows};
+use crate::history::display_rank;
+use crate::sunbird::plugin::{host::now, ui::{Node, TextStyle}};
+use std::rc::Rc;
+use super::components::{
+    cell, chart_size_button, compact_column, divider, fractional_bar, grid,
+    grid_metrics, grid_node, metric_column, text, trend,
+};
+
+fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
+    let kind=HistoryKind::Rank;
+    text(root,"My rank history",TextStyle::Heading,Some(ICE))?;
+    let rows=if metric==Metric::Hits{
+        HISTORY.with_borrow(|h|h.as_ref().map(|h|h.ranks.clone()).unwrap_or_default())
+    }else{
+        EXTRA_RANK.with_borrow(|h|h[metric.index()-1].as_ref().map(|h|h.ranks.clone()).unwrap_or_default())
+    };
+    let p=kind.slice(rows.len());
+    if rows.is_empty(){
+        let status=if metric==Metric::Hits{HISTORY_STATUS.with_borrow(|s|*s)}else{EXTRA_RANK_STATUS.with_borrow(|s|s[metric.index()-1])};
+        text(root,status,TextStyle::Muted,None)?;
+        text(root,if ui_state::storage_count_known(status){"No saved personal rank in this category yet. Run /leaderboard for yourself."}else{"Saved personal rank history unavailable."},TextStyle::Muted,None)?;return Ok(());
+    }
+    if let Some(s)=history::rank_summary(&rows){
+        let last=format!("#{}",s.last);let best=format!("#{}",s.best);let worst=format!("#{}",s.worst);
+        let change=s.change.map_or("—".to_owned(),|v|if v==0{"0".into()}else{format!("{v:+}")});
+        grid_metrics(root,4,&[("LAST OBSERVED",&last,ICE),("BEST OBSERVED",&best,GREEN),("WORST OBSERVED",&worst,GOLD),("RANK CHANGE",&change,match s.change{Some(v) if v>0=>GREEN,Some(v) if v<0=>GOLD,_=>ICE})])?;
+        text(root,&lf!("{} retained observations · + means improved rank","Сохранено наблюдений: {} · плюс означает улучшение места",rows.len()),TextStyle::Muted,None)?;
+    }
+    let table=grid_node(4)?;
+    for label in ["OBSERVED UTC","RANK",metric.label(),"RANK CHANGE"]{cell(&table,label,TextStyle::Label,None)?;}
+    for (offset,r) in p.newest_first(&rows).enumerate(){
+        let index=rows.len()-1-p.start-offset;
+        let change=index.checked_sub(1).map(|k|i64::from(rows[k].rank)-i64::from(r.rank));
+        cell(&table,&utc(r.time),TextStyle::Body,None)?;
+        cell(&table,&format!("#{}",r.rank),TextStyle::Body,Some(ICE))?;
+        cell(&table,&r.hits.to_string(),TextStyle::Body,None)?;
+        cell(&table,&change.map_or("—".to_owned(),|v|if v==0{"0".into()}else{format!("{v:+}")}),TextStyle::Body,match change{Some(v) if v>0=>Some(GREEN),Some(v) if v<0=>Some(GOLD),_=>None})?;
+    }
+    history_controls(root,kind,p)?;
+    root.insert(&table,None);text(root,"Historical personal responses · newest first. Refresh may shift rows as new observations arrive.",TextStyle::Muted,None)?;Ok(())
+}
+fn personal_rank_view(root:&Node,metric:Metric,latest:Option<u64>)->Result<(),String>{
+    let live=PERSONAL.with_borrow(|p|p[metric.index()].clone());
+    let saved=if metric==Metric::Hits{
+        HISTORY.with_borrow(|h|h.as_ref().and_then(|h|h.ranks.last()).cloned())
+    }else{
+        EXTRA_RANK.with_borrow(|h|h[metric.index()-1].as_ref().and_then(|h|h.ranks.last()).cloned())
+    };
+    if let Some((r,current))=display_rank(live.as_ref(),saved.as_ref(),latest){
+        let rank=format!("#{}",r.rank);let score=r.hits.to_string();
+        grid(root,&[(if current{"YOUR RANK"}else{"YOUR RANK · HISTORICAL"},&rank,if current{ICE}else{GOLD}),(metric.label(),&score,if current{GREEN}else{GOLD})])?;
+        let receipt=if BOARD_DETAILS.get(){receipt_label(r.time,now())}else{now().checked_sub(r.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("{} ago","{} назад",display_span(ms)))};
+        text(root,&format!("{} · {}",tr(if current{"From latest observed own response"}else{"Last known own rank; not verified for current table"}),receipt),TextStyle::Muted,None)?;
+    }else{text(root,"Your rank unavailable until an own leaderboard response in this category is observed.",TextStyle::Muted,None)?;}
+    Ok(())
+}
+fn board_methodology(root:&Node,trends:bool)->Result<(),String>{
+    text(root,"Position scores, not individual player trajectories.",TextStyle::Muted,None)?;
+    if BOARD_DETAILS.get(){
+        if trends{text(root,"Lines connect retained observations; intermediate values are not measured. Window ends at last receipt.",TextStyle::Muted,None)?;}
+        text(root,"Position totals, not individual player trajectories. Coins are balance, not lifetime earnings. Dense history is thinned at the retention limit.",TextStyle::Muted,None)?;
+    }
+    Ok(())
+}
+pub(crate) fn board_view(root:&Node)->Result<(),String>{
+    let metric=BOARD_METRIC.with_borrow(|m|*m);
+    let window=BOARD_WINDOW.with_borrow(|w|*w);
+    let section=BOARD_SECTION.with_borrow(|v|*v);
+    if section==BoardSection::History{return rank_history_view(root,metric);}
+    text(root,metric.title(),TextStyle::Heading,Some(ICE))?;
+    // Cheap immutable render snapshot; no RefCell borrow across host UI calls.
+    let b=BOARD.with_borrow(|b|b[metric.index()].as_ref().map(Rc::clone));
+    let status=BOARD_STATUS.with_borrow(|s|s[metric.index()]);
+    let Some(b)=b else{text(root,status,TextStyle::Body,Some(GOLD))?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
+    let Some(last)=b.rows.last() else{text(root,status,TextStyle::Muted,None)?;text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
+    let age=now().checked_sub(last.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("Received {} ago","Получено {} назад",display_span(ms)));
+    text(root,&age,TextStyle::Muted,None)?;
+    if BOARD_DETAILS.get(){text(root,&lf!("{} · {} / {} snapshots","{} · {} / {} снимков",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;}
+    let rows=window_rows(&b.rows,window);
+    let first=rows.first().filter(|s|s.time<last.time);
+    if let Some(first)=first{
+        let span=last.time-first.time;
+        let details=BOARD_DETAILS.get();
+        let coverage=match window.millis(){
+            Some(ms) if span<ms&&(details||ms-span>=60_000)=>" · partial coverage",
+            Some(ms) if span>ms&&(details||span-ms>=60_000)=>" · baseline older than requested window",
+            _=>"",
+        };
+        let duration=if details{locale::precise_duration(PREFERENCES.get().language,span)}else{display_span(span)};
+        text(root,&lf!("{} window · actual {}{}","Период {} · фактически {}{}",tr(window.label()),duration,tr(coverage)),TextStyle::Muted,None)?;
+        if details{text(root,&lf!("Baseline: {}","База: {}",utc(first.time)),TextStyle::Muted,None)?;}
+    }else{text(root,"Not enough distinct timestamps for changes in this window.",TextStyle::Muted,None)?;}
+    if metric==Metric::Coins{text(root,"Coins are current balances, not lifetime earnings.",TextStyle::Muted,None)?;}
+    text(root,"Window ends at last receipt.",TextStyle::Muted,None)?;
+    if section==BoardSection::Trends{
+    if let Some(first)=first{
+        divider(root)?;text(root,"Score trends",TextStyle::Heading,Some(ICE))?;
+        let (size,is_text)=TREND_CHART.get();chart_size_button(root,size,is_text)?;
+        let ranks=[0,1,2,4,9];let (lo,hi)=trend_range(rows,&ranks);
+        text(root,&lf!("Shared scale: {lo:+} to {hi:+} {}","Общая шкала: {lo:+}…{hi:+} {}",tr(metric.unit())),TextStyle::Label,Some(ICE))?;
+        let scope=lf!("Elapsed: 0 → {} · {} observations","Время: 0 → {} · наблюдений: {}",display_span(last.time-first.time),rows.len());
+        text(root,&scope,TextStyle::Muted,None)?;
+        let plots=grid_node(if size==PlotSize::Wide&&!is_text{2}else{1})?;
+        for i in ranks{
+            let panel=compact_column()?;
+            let d=i64::from(last.scores[i])-i64::from(first.scores[i]);
+            text(&panel,&format!("#{} · {} {}",i+1,signed_ui(d),tr(metric.unit())),TextStyle::Label,Some(if d>0{GREEN}else if d<0{GOLD}else{ICE}))?;
+            trend(&panel,rows,i,lo,hi,size,is_text)?;
+            plots.insert(&panel,None);
+        }
+        // Keep the odd final tiled chart at the same width; no technical text in the grid.
+        if size==PlotSize::Wide&&!is_text{plots.insert(&compact_column()?,None);}
+        root.insert(&plots,None);
+    }
+        board_methodology(root,true)?;
+        return Ok(());
+    }
+    personal_rank_view(root,metric,Some(last.id))?;
+    divider(root)?;
+    let table=grid_node(4)?;
+    for label in ["RANK",metric.label(),"RELATIVE SCORE","CHANGE"]{cell(&table,label,TextStyle::Label,None)?;}
+    for (i,n) in last.scores.iter().enumerate(){
+        cell(&table,&format!("#{:02}",i+1),TextStyle::Body,Some(if i==0{GOLD}else{ICE}))?;
+        cell(&table,&grouped(u128::from(*n)),TextStyle::Heading,None)?;
+        let c=metric_column()?;fractional_bar(&c,*n,last.scores[0],5)?;table.insert(&c,None);
+        let d=first.map(|p|i64::from(*n)-i64::from(p.scores[i]));
+        cell(&table,&d.map_or("—".to_owned(),signed_ui),TextStyle::Body,match d{Some(v) if v>0=>Some(GREEN),Some(v) if v<0=>Some(GOLD),_=>None})?;
+    }
+    root.insert(&table,None);divider(root)?;
+    board_methodology(root,false)?;
+    if BOARD_DETAILS.get(){text(root,status,TextStyle::Muted,None)?;}Ok(())
+}

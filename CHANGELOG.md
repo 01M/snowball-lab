@@ -1,9 +1,14 @@
 # Changelog
 
+## 2.2.1-dev.7 — leaderboard presentation module (development)
+
+- Move the leaderboard scores, trend charts and personal rank history rendering into ui/leaderboard.rs, leaving shared pagination, receipt formatting, state and observer unchanged. Only board_view is exported within the crate; use explicit imports and crate-root SDK bindings.
+- Preserve function bodies, translations, chart fallback, shared Rc snapshot and UI call sites. SDK unchanged. CI pending. No stable release preparation.
+
 ## 2.2.1-dev.6 — shared UI components (development)
 
 - Move common node, layout, text, button, metric grid, inventory/upgrade bar and chart helpers into ui/components.rs. Function bodies, SVG literals, UI labels and call sites unchanged. Keep shared state, tags, plugin metadata declaration and handlers in lib.rs.
-- Scope only the necessary helper exports within the crate; no SDK, storage, routing or calculation changes. Mechanical source reconstruction matches dev.5 exactly except imports/module declarations and version. CI pending.
+- Scope only the necessary helper exports within the crate; no SDK, storage, routing or calculation changes. Mechanical source reconstruction matches dev.5 exactly except imports/module declarations and version. Initial CI #127 exposed a generated-binding import scope error; corrected with crate::sunbird in f4c705b. [CI #128](https://github.com/01M/snowball-lab/actions/runs/47958233786) passed 260/260 native tests, 12/12 manifest tests, both benchmarks and WASM build.
 
 ## 2.2.1-dev.5 — reuse routed Gateway metadata (development)
 
