@@ -952,3 +952,7 @@ The TCP listener is now replaceable without reconstructing the authenticated rec
 ### Unlimited test-cycle timing
 
 After a verified throw result, the unlimited test cycle uses local Enter acceptance as an estimated timing reference, retaining the existing 3000–3200 ms interval. Eligibility cannot precede verified settlement. This is not a measured server acceptance timestamp. Bounded cycles, collect timing, checkpoint recovery and confirmed cooldown refusal handling keep their existing conservative timing. The new log reports remaining wait, not the full interval. No changes to Bridge or UIA readiness checks.
+
+### Bounded repeated UIA guard reads
+
+Planned read-only guard preparation may reacquire the UIA element more than once for the specific element-unavailable HRESULT (0x80040201). The existing 500 ms pause, original phase/session deadline, window identity and foreground requirements remain. Without an explicit deadline the previous single-retry budget remains. Refusals, other HRESULTs, changed context and exhausted deadlines still stop the guard. The effect boundary and Bridge/clipboard rechecks are unchanged; no input effect is replayed. The regression test covers two consecutive stale reads followed by fresh evidence, refusal, a different error or budget exhaustion. This addresses the observed two-read failure path, not permanent provider outages or every other UIA read path. Native/live behavior still requires validation.

@@ -404,12 +404,14 @@ fn send_submit_once()->bool{
 }
 // Only the read closure may be repeated, and only for the known stale HRESULT.
 // A guard refusal, unknown provider failure or input failure is never retried.
-fn retry_stale_read<T>(mut read:impl FnMut()->Result<T>,pause:impl FnOnce()->bool)->Result<T>{
-    match read(){
-        Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>{
-            if pause(){read()}else{Err(e)}
-        },
-        other=>other,
+fn retry_stale_read<T>(mut read:impl FnMut()->Result<T>,mut pause:impl FnMut()->bool)->Result<T>{
+    loop{
+        match read(){
+            Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>{
+                if !pause(){return Err(e);}
+            },
+            other=>return other,
+        }
     }
 }
 // One common read boundary. The closure must only inspect the provider;
@@ -419,14 +421,19 @@ fn read_guard<T>(hwnd:windows::Win32::Foundation::HWND,identity:(u32,u32),deadli
     ->std::result::Result<Option<T>,Box<dyn std::error::Error>>{
     let valid=||input_context_valid(hwnd,identity,deadline);
     if !valid(){return Ok(None);}
+    let mut retries=0u32;
     let ready=retry_stale_read(||{
         if !valid(){return Ok(None);}
         control_read(stage,read())
     },||{
+        // Retain the single retry if the caller has no explicit phase budget.
+        // Otherwise use the existing deadline, not a new unbounded wait.
+        if deadline.is_none()&&retries!=0{return false;}
         let remaining=deadline.map(|d|d.saturating_duration_since(Instant::now()));
         let Some(delay)=crate::cycle::stale_read_delay(crate::cycle::ELEMENT_NOT_AVAILABLE,remaining)else{return false;};
         if !valid(){return false;}
-        println!("UIA read interrupted: {stage}; HRESULT=0x80040201; reacquiring once after {} ms; no input.",delay.as_millis());
+        retries+=1;
+        println!("UIA read interrupted: {stage}; HRESULT=0x80040201; reacquiring after {} ms (retry {retries}); no input.",delay.as_millis());
         thread::sleep(delay);
         valid()
     })?;
@@ -2211,7 +2218,7 @@ mod optional_read_tests{
     }
 
     #[test]
-    fn submit_read_reacquires_only_once_on_stale_element(){
+    fn submit_read_honors_single_retry_budget(){
         use std::cell::Cell;
         let stale=crate::cycle::ELEMENT_NOT_AVAILABLE;
         // Only reads are injected. No keyboard events or UI mutations.
@@ -2230,10 +2237,44 @@ mod optional_read_tests{
             let actual=retry_stale_read(||{
                 let n=reads.get();reads.set(n+1);
                 (if n==0{first}else{second}).map_err(|code|if code==0{Error::empty()}else{Error::from_hresult(HRESULT(code as i32))})
-            },||{pauses.set(pauses.get()+1);allow}).map_err(|e|e.code().0 as u32);
+            },||{
+                if pauses.get()!=0{return false;}
+                pauses.set(pauses.get()+1);
+                allow
+            }).map_err(|e|e.code().0 as u32);
             assert_eq!(actual,expected);
             assert_eq!(reads.get(),expected_reads);
             assert_eq!(pauses.get(),expected_pauses);
+        }
+    }
+
+    #[test]
+    fn repeated_stale_reads_respect_budget_and_stop_on_refusal(){
+        use std::cell::Cell;
+        let stale=crate::cycle::ELEMENT_NOT_AVAILABLE;
+        let other=0x80010108u32;
+        // Two consecutive stale reads are the observed failure. Only fresh
+        // evidence may succeed; exhausted budget or any other result ends reads.
+        for (outcomes,budget,expected) in [
+            (vec![Err(stale),Err(stale),Ok(true)],2,Ok(true)),
+            (vec![Err(stale),Err(stale),Ok(false)],2,Ok(false)),
+            (vec![Err(stale),Err(stale),Err(other)],3,Err(other)),
+            (vec![Err(stale),Err(stale),Err(stale)],2,Err(stale)),
+        ]{
+            let reads=Cell::new(0usize);
+            let pauses=Cell::new(0usize);
+            let actual=retry_stale_read(||{
+                let n=reads.get();
+                reads.set(n+1);
+                outcomes[n].map_err(|code|Error::from_hresult(HRESULT(code as i32)))
+            },||{
+                if pauses.get()>=budget{return false;}
+                pauses.set(pauses.get()+1);
+                true
+            }).map_err(|e|e.code().0 as u32);
+            assert_eq!(actual,expected);
+            assert_eq!(reads.get(),outcomes.len());
+            assert_eq!(pauses.get(),outcomes.len()-1);
         }
     }
 
@@ -2333,7 +2374,7 @@ mod optional_read_tests{
                     return Err(Error::from_hresult(HRESULT(crate::cycle::ELEMENT_NOT_AVAILABLE as i32)));
                 }
                 Ok(candidate)
-            },||{guard();true});
+            },||{guard();attempts.get()==1});
             guard();
             match menu{
                 Ok(Some(pattern))=>{
