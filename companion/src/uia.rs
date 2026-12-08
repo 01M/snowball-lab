@@ -1712,7 +1712,13 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
                     }
                 }
             }
-            thread::sleep(Duration::from_millis(500));
+            // Match the template preparation polling interval in the unlimited
+            // authorized test cycle. Keep post-submit and other paths unchanged.
+            let poll_ms=if unlimited&&command==Command::Collect
+                &&p.phase.can_reacquire_before_submit(submit_started.is_some()||input_accepted_at.is_some()){
+                250
+            }else{500};
+            thread::sleep(Duration::from_millis(poll_ms));
         }
         }
         let confirmed_result=settled_result.unwrap_or(baseline.result);
