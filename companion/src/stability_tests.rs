@@ -158,3 +158,28 @@ fn accepted_result_recovers_through_ack_loss_information_and_read_outage(){
     let next=event(6,17,113,WireCommand::Throw,ResultCode::Miss);
     assert!(plan::verify(settled.baseline,next,Command::Throw).is_ok());
 }
+
+#[test]
+fn unverified_checkpoint_preserves_state_but_not_action_count(){
+    let now=Instant::now();
+    let before=event(2,19,100,WireCommand::Stats,ResultCode::Stats);
+    let stats=event(3,18,110,WireCommand::Stats,ResultCode::Stats);
+    let q=ObservationQueue::default();
+    let mut projection=plan::ObservationProjection::new(before);
+    let mut pending=plan::PendingResult::new(before,Command::Throw,now);
+    pending.begin_checkpoint_after(now).unwrap();
+    q.publish(stats,||Ok(())).unwrap();
+    let (raw,received)=q.poll().unwrap().unwrap();
+    assert_eq!(pending.observe(projection.observe(raw).unwrap().unwrap(),received),Ok(false));
+    assert!(!pending.has_result());
+    assert_eq!(pending.sample(ready(ReadObservation::Unavailable(ReadAbsence::MissingComposer))),None);
+    assert_eq!(pending.sample(true),None);
+    let settled=pending.sample(true).unwrap();
+    assert!(settled.checkpoint);assert_eq!(settled.result,ResultCode::None);
+    assert_eq!(settled.baseline,stats);
+    let (cooldown,batch)=settled.baseline.snapshot.timing.unwrap();
+    let scheduler=cycle::Scheduler::new(now,cooldown,batch).unwrap();
+    assert_eq!(scheduler.next(now,18,20),None);
+    let next=event(4,17,113,WireCommand::Throw,ResultCode::Miss);
+    assert!(plan::verify_cycle_result(settled.baseline,next,Command::Throw,true).is_ok());
+}

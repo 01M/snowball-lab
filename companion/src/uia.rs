@@ -824,6 +824,8 @@ fn await_unlimited_result(automation:&mut IUIAutomation,hwnd:windows::Win32::Fou
     let mut last_reinit=None;
     let mut waiting_reported=false;
     let mut late_reported=false;
+    let mut probe_attempted=false;
+    let mut probe_gate=crate::cycle::ResumeGate::default();
     loop{
         if window_identity(hwnd)!=Some(identity){return Err("bound window identity changed while awaiting result".into());}
         // Retain matching evidence even while the UI provider is unavailable.
@@ -831,10 +833,10 @@ fn await_unlimited_result(automation:&mut IUIAutomation,hwnd:windows::Win32::Fou
             if pending.observe(frame,received)?{
                 println!("Observed response latency: {} ms",received.saturating_duration_since(submitted).as_millis());
             }else{
-                println!("Informational observation #{}: verified unchanged state; not a test result.",frame.seq);
+                println!("Informational observation #{}: not a confirmed test result.",frame.seq);
             }
         }
-        if !pending.has_result()&&!late_reported&&accepted.elapsed()>=normal{
+        if !pending.has_result()&&!pending.has_checkpoint()&&!late_reported&&accepted.elapsed()>=normal{
             println!("Awaiting late Tracker result: no further input; delivery unknown.");
             late_reported=true;
         }
@@ -862,8 +864,35 @@ fn await_unlimited_result(automation:&mut IUIAutomation,hwnd:windows::Win32::Fou
             }
             if window_identity(hwnd)!=Some(identity){return Err("bound window identity changed before result settlement".into());}
             if WindowState::read(hwnd)!=WindowState::Foreground{pending.sample(false);continue;}
-            if late_reported||waiting_reported{println!("Recovery settled: original matching observation and fresh empty composer verified.");}
+            if settled.result!=crate::bridge_protocol::ResultCode::None{
+                if probe_attempted{println!("Recovery settled: original result verified.");}
+                else if late_reported||waiting_reported{println!("Late Tracker result verified; original action settled.");}
+            }
             return Ok(settled);
+        }
+        // A missing response does not imply failure or success. A single
+        // guarded read-only probe can establish the current state.
+        let can_probe=!probe_attempted&&!pending.has_result()&&!pending.has_checkpoint()
+            &&accepted.elapsed()>=crate::cycle::LATE_RESULT_LIMIT&&ready;
+        if probe_gate.sample(can_probe){
+            let mut observed=None;
+            drain_recovery_frames(bridge,&mut pending,&mut observed)?;
+            if pending.has_result()||pending.has_checkpoint(){probe_gate.sample(false);continue;}
+            probe_attempted=true;
+            println!("Recovery started: original result unverified; gameplay input paused.");
+            println!("Recovery probe: guarded read-only /stats; no gameplay retry.");
+            let latest=pending.latest();
+            match run_setup_query(automation,hwnd,label,bridge,latest,Command::Stats,
+                Instant::now()+Duration::from_secs(60),identity,Some(&mut pending)){
+                Ok(_)=>{},
+                Err(e) if pending.faulted()=>return Err(e),
+                Err(e)=>{
+                    if e.to_string().contains("timeout"){println!("Recovery probe timed out: no gameplay input.");}
+                    println!("Recovery waiting: read-only probe incomplete; {e}; no gameplay input.");
+                }
+            }
+            pending.sample(false);
+            continue;
         }
         thread::sleep(Duration::from_millis(500));
     }
@@ -930,7 +959,7 @@ fn wait_for_focus(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundation:
 }
 fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
     bridge:&PlanBridge,baseline:crate::bridge_protocol::Frame,template:&crate::template::Template,
-    own:&str,target:&str,deadline:Option<Instant>,automatic:bool,unlimited:bool,identity:(u32,u32))->std::result::Result<(crate::bridge_protocol::Frame,Option<Instant>,crate::bridge_protocol::ResultCode),Box<dyn std::error::Error>>{
+    own:&str,target:&str,deadline:Option<Instant>,automatic:bool,unlimited:bool,identity:(u32,u32))->std::result::Result<(crate::bridge_protocol::Frame,Option<Instant>,crate::bridge_protocol::ResultCode,bool),Box<dyn std::error::Error>>{
     let preparation_started=Instant::now();
     if bridge.poll()?.is_some(){return Err("Tracker changed before paste".into());}
     let clipboard_sequence=crate::clipboard::sequence();
@@ -1005,7 +1034,7 @@ fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundat
             passive_read.verified(Instant::now());
             if let Some(frame)=result{
                 if late_reported{println!("Late Tracker result verified; original action settled.");}
-                return Ok((frame,input_accepted_at,frame.result));
+                return Ok((frame,input_accepted_at,frame.result,false));
             }
         }
         if automatic&&cleared&&result.is_none()&&input_accepted_at.is_some(){
@@ -1050,7 +1079,7 @@ fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundat
             if cleared&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){
                 if let Some(frame)=result{
                     if late_reported{println!("Late Tracker result verified; original action settled.");}
-                    return Ok((frame,input_accepted_at,frame.result));
+                    return Ok((frame,input_accepted_at,frame.result,false));
                 }
             }
         }else if verified.is_none(){
@@ -1089,7 +1118,7 @@ fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundat
             if unlimited{
                 let settled=await_unlimited_result(automation,hwnd,identity,label,bridge,baseline,Command::Throw,
                     submit_start,accepted,Duration::from_secs(30))?;
-                return Ok((settled.baseline,Some(accepted),settled.result));
+                return Ok((settled.baseline,Some(accepted),settled.result,settled.checkpoint));
             }
         }
         thread::sleep(Duration::from_millis(250));
@@ -1097,10 +1126,24 @@ fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundat
 }
 // Bounded startup query: reuse the existing guarded preparation machine.
 // A matching Tracker result and cleared composer are both required.
+// Preserve matching late action evidence during a read-only recovery probe.
+fn drain_recovery_frames(bridge:&PlanBridge,pending:&mut crate::plan::PendingResult,
+    observed:&mut Option<crate::bridge_protocol::Frame>)->std::result::Result<(),Box<dyn std::error::Error>>{
+    while let Some((frame,received))=bridge.poll()?{
+        if pending.observe(frame,received)?{
+            println!("Recovery evidence: original matching observation retained.");
+        }
+        if pending.has_checkpoint(){*observed=Some(pending.latest());}
+    }
+    Ok(())
+}
 fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
-    bridge:&PlanBridge,before:crate::bridge_protocol::Frame,command:Command,deadline:Instant,identity:(u32,u32))
+    bridge:&PlanBridge,before:crate::bridge_protocol::Frame,command:Command,deadline:Instant,identity:(u32,u32),
+    mut recovery:Option<&mut crate::plan::PendingResult>)
     ->std::result::Result<crate::bridge_protocol::Frame,Box<dyn std::error::Error>>{
-    if !matches!(command,Command::Stats|Command::Shop){return Err("invalid setup query".into());}
+    if !matches!(command,Command::Stats|Command::Shop)||recovery.is_some()&&command!=Command::Stats{
+        return Err("invalid setup query".into());
+    }
     println!("Setup query: {}",command.text());
     let mut p=Preparation::with_send_once(command,true);
     let mut phase_start=Instant::now();
@@ -1112,7 +1155,9 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
             return Err(format!("setup query {} timeout in {:?}; no retry",command.text(),p.phase).into());
         }
         if unsafe{GetForegroundWindow()}!=hwnd{return Err("setup query foreground changed".into());}
-        if let Some((frame,received))=bridge.poll()?{
+        if let Some(pending)=recovery.as_deref_mut(){
+            drain_recovery_frames(bridge,pending,&mut observed)?;
+        }else if let Some((frame,received))=bridge.poll()?{
             let sent=submitted_at.ok_or("Tracker changed before setup query submission")?;
             if received<sent||observed.is_some(){return Err("unexpected setup response; no retry".into());}
             crate::plan::verify_setup(before,frame,command)?;
@@ -1135,6 +1180,11 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
         if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){
             return Err("setup query composer changed or inconsistent".into());
         }
+        if p.phase==Phase::Initial&&setup_readiness(&s,label)==SetupReadiness::Ready{
+            if let Some(pending)=recovery.as_deref(){
+                if pending.has_result(){return Ok(pending.latest());}
+            }
+        }
         if p.phase==Phase::Finished{
             if !s.focused&&s.value.is_empty()&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){return Err("setup query composer focus lost".into());}
             if setup_readiness(&s,label)!=SetupReadiness::Ready{return Err("setup query composer no longer ready".into());}
@@ -1148,14 +1198,23 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
             let old=p.phase;
             let mut outcome=p.observe(&s,label);
             if let Outcome::Act(action)=outcome{
-                if bridge.poll()?.is_some(){return Err("Tracker changed before setup UI action".into());}
+                if let Some(pending)=recovery.as_deref_mut(){
+                    drain_recovery_frames(bridge,pending,&mut observed)?;
+                }else if bridge.poll()?.is_some(){return Err("Tracker changed before setup UI action".into());}
                 let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
                 if action==Action::Submit{submitted_at=Some(Instant::now());}
                 let accepted=checked_control(automation,hwnd,label,probe,&s.value,identity,
                     Some(deadline.min(phase_start+Duration::from_secs(8))),||{
-                        if bridge.poll()?.is_some(){return Err("Tracker changed during setup guard".into());}
+                        if let Some(pending)=recovery.as_deref_mut(){
+                            drain_recovery_frames(bridge,pending,&mut observed)?;
+                        }else if bridge.poll()?.is_some(){return Err("Tracker changed during setup guard".into());}
                         Ok(())
                     })?;
+                if accepted&&action==Action::Submit{
+                    if let Some(pending)=recovery.as_deref_mut(){
+                        pending.begin_checkpoint_after(submitted_at.ok_or("missing recovery probe submission time")?)?;
+                    }
+                }
                 outcome=p.action_result(action,accepted);
             }
             if old!=p.phase{phase_start=Instant::now();println!("phase: setup {} {:?}",command.text(),p.phase);}
@@ -1329,10 +1388,10 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
     // They never count as gameplay steps or accept purchase arguments.
     if auto_setup{
         let query_deadline=Instant::now()+Duration::from_secs(60);
-        baseline=run_setup_query(&automation,hwnd,label,bridge,baseline,Command::Stats,query_deadline,identity)?;
+        baseline=run_setup_query(&automation,hwnd,label,bridge,baseline,Command::Stats,query_deadline,identity,None)?;
         println!("Fresh stats observed.");
         if cycle_steps.is_some()&&baseline.snapshot.timing.is_none(){
-            baseline=run_setup_query(&automation,hwnd,label,bridge,baseline,Command::Shop,query_deadline,identity)?;
+            baseline=run_setup_query(&automation,hwnd,label,bridge,baseline,Command::Shop,query_deadline,identity,None)?;
             println!("Validated shop quote received.");
         }
     }
@@ -1412,11 +1471,13 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
         println!("Plan step {step}/{total_label}: {}",command.text());
         let mut input_accepted_at:Option<Instant>=None;
         let mut settled_result=None;
+        let mut refreshed_checkpoint=false;
         if let Some(t)=template.filter(|_|command==Command::Throw){
-            let (frame,accepted_at,result)=run_template_throw(&mut automation,hwnd,label,bridge,baseline,t,own,target,deadline,cycle_steps.is_some(),unlimited,identity)?;
+            let (frame,accepted_at,result,checkpoint)=run_template_throw(&mut automation,hwnd,label,bridge,baseline,t,own,target,deadline,cycle_steps.is_some(),unlimited,identity)?;
             baseline=frame;
             input_accepted_at=accepted_at;
             settled_result=Some(result);
+            refreshed_checkpoint=checkpoint;
         }else{
         let preparation_started=Instant::now();
         let mut p=Preparation::with_send_once(command,true);
@@ -1562,6 +1623,7 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
                             sent,accepted,Duration::from_secs(8))?;
                         baseline=settled.baseline;
                         settled_result=Some(settled.result);
+                        refreshed_checkpoint=settled.checkpoint;
                         break;
                     }
                 }
@@ -1570,6 +1632,20 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
         }
         }
         let confirmed_result=settled_result.unwrap_or(baseline.result);
+        if refreshed_checkpoint{
+            // The refreshed inventory is authoritative; the original
+            // operation may still be unverified. Rebuild timers rather
+            // than guessing an outcome or replaying the action.
+            let (cooldown,batch)=baseline.snapshot.timing.ok_or("recovery checkpoint timing unavailable")?;
+            scheduler=Some(crate::cycle::Scheduler::new(Instant::now(),cooldown,batch).ok_or("recovery checkpoint timing invalid")?);
+            if confirmed_result==crate::bridge_protocol::ResultCode::None{
+                println!("Recovery resynchronized: fresh stats verified; original result remains unverified.");
+                continue 'cycle;
+            }
+        }
+        if confirmed_result==crate::bridge_protocol::ResultCode::None{
+            return Err("unverified result without authoritative checkpoint; no input".into());
+        }
         if confirmed_result==crate::bridge_protocol::ResultCode::Cooldown{
             let s=scheduler.as_mut().ok_or("server cooldown; fixed test plan stopped")?;
             input_accepted_at.ok_or("cooldown missing local acceptance time")?;

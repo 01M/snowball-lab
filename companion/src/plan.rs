@@ -64,7 +64,9 @@ pub fn idle_information(before:Frame,after:Frame)->bool{
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct SettledResult{
     pub baseline:Frame,
+    // None denotes an authoritative state refresh, not a confirmed action.
     pub result:ResultCode,
+    pub checkpoint:bool,
 }
 #[cfg(any(windows,test))]
 pub struct PendingResult{
@@ -72,24 +74,48 @@ pub struct PendingResult{
     command:Command,
     submitted:std::time::Instant,
     result:Option<ResultCode>,
+    checkpoint_after:Option<std::time::Instant>,
+    checkpoint:bool,
     gate:crate::cycle::ResumeGate,
     faulted:bool,
 }
 #[cfg(any(windows,test))]
 impl PendingResult{
     pub fn new(before:Frame,command:Command,submitted:std::time::Instant)->Self{
-        Self{latest:before,command,submitted,result:None,gate:Default::default(),faulted:false}
+        Self{latest:before,command,submitted,result:None,checkpoint_after:None,checkpoint:false,gate:Default::default(),faulted:false}
     }
     pub fn has_result(&self)->bool{self.result.is_some()}
-    // True means matching action evidence, false means unchanged informational
-    // evidence. Keep the latest logical baseline separate from the result.
+    pub fn has_checkpoint(&self)->bool{self.checkpoint}
+    pub fn latest(&self)->Frame{self.latest}
+    pub fn faulted(&self)->bool{self.faulted}
+    // Called only after a guarded read-only probe has been locally accepted.
+    pub fn begin_checkpoint_after(&mut self,sent:std::time::Instant)->Result<(),&'static str>{
+        if self.faulted||self.checkpoint_after.is_some()||self.checkpoint||sent<self.submitted{
+            return Err("invalid recovery probe boundary");
+        }
+        self.checkpoint_after=Some(sent);
+        self.gate.sample(false);
+        Ok(())
+    }
+    // True means matching action evidence. False means informational or
+    // checkpoint evidence, never a successful action.
     pub fn observe(&mut self,frame:Frame,received:std::time::Instant)->Result<bool,&'static str>{
         if self.faulted{return Err("pending result evidence already invalid");}
+        if !self.checkpoint&&self.checkpoint_after.is_some_and(|sent|received>=sent)&&fresh_stats(frame){
+            if !self.latest.valid()||frame.snapshot.timing.is_none()||verify_setup(self.latest,frame,Command::Stats).is_err(){
+                self.faulted=true;
+                return Err("recovery stats checkpoint invalid or timing missing; no gameplay input");
+            }
+            self.latest=frame;
+            self.checkpoint=true;
+            self.gate.sample(false);
+            return Ok(false);
+        }
         if idle_information(self.latest,frame){
             self.latest=frame;
             return Ok(false);
         }
-        if received<self.submitted||self.result.is_some()||!self.latest.valid()||!frame.valid(){
+        if received<self.submitted||self.result.is_some()||self.checkpoint||!self.latest.valid()||!frame.valid(){
             self.faulted=true;
             return Err("pending result evidence is old, multiple or invalid; no retry");
         }
@@ -103,9 +129,9 @@ impl PendingResult{
         Ok(true)
     }
     pub fn sample(&mut self,ready:bool)->Option<SettledResult>{
-        let ready=ready&&!self.faulted&&self.result.is_some();
+        let ready=ready&&!self.faulted&&(self.result.is_some()||self.checkpoint);
         if self.gate.sample(ready){
-            self.result.map(|result|SettledResult{baseline:self.latest,result})
+            Some(SettledResult{baseline:self.latest,result:self.result.unwrap_or(ResultCode::None),checkpoint:self.checkpoint})
         }else{None}
     }
 }
@@ -241,7 +267,7 @@ mod tests{
         assert_eq!(pending.sample(true),None);
         assert_eq!(pending.sample(false),None);
         assert_eq!(pending.sample(true),None);
-        assert_eq!(pending.sample(true),Some(SettledResult{baseline:hit,result:ResultCode::Hit}));
+        assert_eq!(pending.sample(true),Some(SettledResult{baseline:hit,result:ResultCode::Hit,checkpoint:false}));
     }
     #[test]fn pending_result_can_arrive_while_the_composer_is_unavailable(){
         use std::time::Instant;
@@ -252,7 +278,7 @@ mod tests{
         pending.observe(hit,now).unwrap();
         for _ in 0..1000{assert_eq!(pending.sample(false),None);}
         assert_eq!(pending.sample(true),None);
-        assert_eq!(pending.sample(true),Some(SettledResult{baseline:hit,result:ResultCode::Hit}));
+        assert_eq!(pending.sample(true),Some(SettledResult{baseline:hit,result:ResultCode::Hit,checkpoint:false}));
     }
     #[test]fn information_before_and_after_a_result_keeps_action_identity_and_latest_baseline(){
         use std::time::Instant;
@@ -270,7 +296,7 @@ mod tests{
         assert_eq!(pending.observe(after,now),Ok(false));
         assert_eq!(pending.observe(shop,now),Ok(false));
         assert_eq!(pending.sample(true),None);
-        assert_eq!(pending.sample(true),Some(SettledResult{baseline:shop,result:ResultCode::Hit}));
+        assert_eq!(pending.sample(true),Some(SettledResult{baseline:shop,result:ResultCode::Hit,checkpoint:false}));
         let mut next=frame(7,16,437,WireCommand::Throw,ResultCode::Miss);
         next.snapshot.counters=shop.snapshot.counters;next.snapshot.counters[0]+=1;
         assert!(verify(shop,next,Command::Throw).is_ok());
@@ -283,6 +309,71 @@ mod tests{
         let mut pending=PendingResult::new(before,Command::Throw,now);
         assert!(pending.observe(changed,now).is_err());
         assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(true),None);
+    }
+    #[test]fn authoritative_checkpoint_recovers_state_without_confirming_lost_action(){
+        use std::time::{Instant,Duration};
+        let now=Instant::now();
+        let mut before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
+        before.snapshot=before.snapshot.with_timing(18,6);
+        let mut stats=frame(3,17,434,WireCommand::Stats,ResultCode::Stats);
+        stats.snapshot=stats.snapshot.with_timing(18,6);
+        let mut pending=PendingResult::new(before,Command::Throw,now);
+        let probe=now+Duration::from_secs(120);
+        pending.begin_checkpoint_after(probe).unwrap();
+        assert_eq!(pending.observe(stats,probe+Duration::from_secs(1)),Ok(false));
+        assert!(pending.has_checkpoint());assert!(!pending.has_result());
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(false),None);
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(true),Some(SettledResult{baseline:stats,result:ResultCode::None,checkpoint:true}));
+        let mut next=frame(4,16,437,WireCommand::Throw,ResultCode::Miss);
+        next.snapshot=next.snapshot.with_timing(18,6);
+        assert!(verify_cycle_result(stats,next,Command::Throw,true).is_ok());
+    }
+    #[test]fn late_matching_result_before_checkpoint_remains_confirmed(){
+        use std::time::{Instant,Duration};
+        let now=Instant::now();
+        let mut before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
+        before.snapshot=before.snapshot.with_timing(18,6);
+        let mut hit=frame(3,17,434,WireCommand::Throw,ResultCode::Hit);
+        hit.snapshot=hit.snapshot.with_timing(18,6);
+        let mut stats=frame(4,17,434,WireCommand::Stats,ResultCode::Stats);
+        stats.snapshot=stats.snapshot.with_timing(18,6);
+        let mut pending=PendingResult::new(before,Command::Throw,now);
+        let probe=now+Duration::from_secs(120);
+        pending.begin_checkpoint_after(probe).unwrap();
+        assert_eq!(pending.observe(hit,probe),Ok(true));
+        assert_eq!(pending.observe(stats,probe+Duration::from_secs(1)),Ok(false));
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(true),Some(SettledResult{baseline:stats,result:ResultCode::Hit,checkpoint:true}));
+    }
+    #[test]fn checkpoint_requires_fresh_ordered_stats_and_valid_timing(){
+        use std::time::{Instant,Duration};
+        let now=Instant::now();let probe=now+Duration::from_secs(120);
+        let mut before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
+        before.snapshot=before.snapshot.with_timing(18,6);
+        let mut stats=frame(3,17,434,WireCommand::Stats,ResultCode::Stats);
+        stats.snapshot=stats.snapshot.with_timing(18,6);
+        let mut pending=PendingResult::new(before,Command::Throw,now);
+        assert!(pending.observe(stats,probe).is_err());
+        let mut bad_timing=stats;bad_timing.snapshot.timing=None;
+        let mut bad_counter=stats;bad_counter.snapshot.counters[0]+=1;
+        let mut gap=stats;gap.seq+=1;
+        for (f,received) in [(stats,now),(bad_timing,probe),(bad_counter,probe),(gap,probe)]{
+            let mut pending=PendingResult::new(before,Command::Throw,now);
+            pending.begin_checkpoint_after(probe).unwrap();
+            assert!(pending.observe(f,received).is_err());
+            assert!(pending.faulted());assert!(!pending.has_checkpoint());
+            assert_eq!(pending.sample(true),None);
+        }
+        let mut pending=PendingResult::new(before,Command::Throw,now);
+        pending.begin_checkpoint_after(probe).unwrap();
+        assert!(pending.begin_checkpoint_after(probe).is_err());
+        pending.observe(stats,probe).unwrap();
+        let mut late=frame(4,16,444,WireCommand::Throw,ResultCode::Hit);
+        late.snapshot=late.snapshot.with_timing(18,6);
+        assert!(pending.observe(late,probe).is_err());
         assert_eq!(pending.sample(true),None);
     }
     #[test]fn pending_result_never_settles_contradictory_evidence(){
