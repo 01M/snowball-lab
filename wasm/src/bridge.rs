@@ -2,7 +2,7 @@
 use crate::bridge_protocol::{Command,Frame,Kind,ResultCode,Snapshot};
 use std::collections::VecDeque;
 const LIMIT:usize=16;
-const TRANSPORT_RETRY_LIMIT:u32=8;
+const ENDING_RETRY_LIMIT:u32=8;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Phase{Idle,Starting,Active,Ending,Ended,Failed}
 pub struct Session{
@@ -51,6 +51,9 @@ impl Session{
     pub fn end(&mut self){
         if !self.publishing(){return;}
         self.phase=Phase::Ending;self.status="Bridge stopping";
+        // Explicit stop must not inherit an exhausted retry count from an
+        // earlier active outage. Give the terminal drain its own budget.
+        self.transport_failures=0;
         self.enqueue(Kind::End,Snapshot::EMPTY,Command::None,ResultCode::None);
     }
     // The head is retained until its exact acknowledgement arrives. No
@@ -59,12 +62,15 @@ impl Session{
     pub fn transport_retry(&mut self,frame:Frame)->Option<u32>{
         if !self.live(){return None;}
         if self.pending()!=Some(frame){self.fail("Bridge stopped: retry frame mismatch");return None;}
-        if self.transport_failures>=TRANSPORT_RETRY_LIMIT{
-            self.fail("Bridge stopped: transport retry budget exhausted");return None;
+        // Active observation delivery is not a finite attempt budget:
+        // a transport outage does not invalidate already queued evidence.
+        // Explicitly ending a stream remains bounded.
+        if self.phase==Phase::Ending&&self.transport_failures>=ENDING_RETRY_LIMIT{
+            self.fail("Bridge stopped: terminal transport retry budget exhausted");return None;
         }
         let delay=500u32.checked_shl(self.transport_failures.min(4)).unwrap_or(8000);
-        self.transport_failures+=1;
-        self.status="Bridge waiting: transport retry";
+        self.transport_failures=self.transport_failures.saturating_add(1);
+        self.status=if self.phase==Phase::Ending{"Bridge stopping: transport retry"}else{"Bridge waiting: transport retry"};
         Some(delay)
     }
     pub fn has_pending(&self)->bool{!self.queue.is_empty()}
@@ -194,7 +200,7 @@ mod tests{
         let mut s=started();let first=s.pending().unwrap();
         s.observe(Snapshot::EMPTY,None,true);
         let mut delays=Vec::new();
-        for _ in 0..TRANSPORT_RETRY_LIMIT{
+        for _ in 0..8{
             delays.push(s.transport_retry(first).unwrap());
             assert_eq!(s.pending(),Some(first));
             assert_eq!(s.last_ack,None);
@@ -205,11 +211,33 @@ mod tests{
         assert_eq!(s.transport_retry(second),Some(500));
         s.acknowledged(second,12);assert!(!s.has_pending());assert_eq!(s.last_ack,Some(2));
     }
-    #[test]fn retry_exhaustion_and_changed_frame_fail_closed(){
+    #[test]fn long_active_outage_preserves_exact_frame_and_bounded_backoff(){
         let mut s=started();let first=s.pending().unwrap();
-        for _ in 0..TRANSPORT_RETRY_LIMIT{assert!(s.transport_retry(first).is_some());}
+        s.acknowledged(first,1);
+        s.observe(Snapshot::EMPTY,None,true);
+        let held=s.pending().unwrap();
+        for i in 0..10_000{
+            let delay=s.transport_retry(held).unwrap();
+            assert!(delay<=8000);
+            if i>=4{assert_eq!(delay,8000);}
+            assert_eq!(s.pending(),Some(held));
+            assert_eq!(s.last_ack,Some(1));
+            assert_eq!(s.phase,Phase::Active);
+        }
+        s.acknowledged(held,2);assert!(!s.has_pending());
+        s.observe(Snapshot::EMPTY,None,true);
+        let next=s.pending().unwrap();assert_eq!(next.seq,3);
+        assert_eq!(s.transport_retry(next),Some(500));
+    }
+    #[test]fn explicit_stop_still_has_a_finite_retry_budget(){
+        let mut s=started();let first=s.pending().unwrap();
+        for _ in 0..100{assert!(s.transport_retry(first).is_some());}
+        s.end();assert_eq!(s.phase,Phase::Ending);
+        for _ in 0..ENDING_RETRY_LIMIT{assert!(s.transport_retry(first).is_some());}
         assert_eq!(s.transport_retry(first),None);assert_eq!(s.phase,Phase::Failed);
         assert_eq!(s.last_ack,None);assert!(!s.has_pending());assert!(s.key.is_empty());
+    }
+    #[test]fn changed_frame_fails_closed(){
         let mut s=started();let mut wrong=s.pending().unwrap();wrong.snapshot.counters[0]+=1;
         assert_eq!(s.transport_retry(wrong),None);assert_eq!(s.phase,Phase::Failed);
         let mut s=started();s.acknowledged(wrong,1);assert_eq!(s.phase,Phase::Failed);

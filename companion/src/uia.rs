@@ -819,7 +819,7 @@ fn drain_idle_information(bridge:&PlanBridge,baseline:&mut crate::bridge_protoco
 fn await_unlimited_result(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
     identity:(u32,u32),label:&str,bridge:&PlanBridge,before:crate::bridge_protocol::Frame,
     command:Command,submitted:Instant,accepted:Instant,normal:Duration)
-    ->std::result::Result<crate::bridge_protocol::Frame,Box<dyn std::error::Error>>{
+    ->std::result::Result<crate::plan::SettledResult,Box<dyn std::error::Error>>{
     let mut pending=crate::plan::PendingResult::new(before,command,submitted);
     let mut last_reinit=None;
     let mut waiting_reported=false;
@@ -827,9 +827,12 @@ fn await_unlimited_result(automation:&mut IUIAutomation,hwnd:windows::Win32::Fou
     loop{
         if window_identity(hwnd)!=Some(identity){return Err("bound window identity changed while awaiting result".into());}
         // Retain matching evidence even while the UI provider is unavailable.
-        if let Some((frame,received))=bridge.poll()?{
-            pending.observe(frame,received)?;
-            println!("Observed response latency: {} ms",received.saturating_duration_since(submitted).as_millis());
+        while let Some((frame,received))=bridge.poll()?{
+            if pending.observe(frame,received)?{
+                println!("Observed response latency: {} ms",received.saturating_duration_since(submitted).as_millis());
+            }else{
+                println!("Informational observation #{}: verified unchanged state; not a test result.",frame.seq);
+            }
         }
         if !pending.has_result()&&!late_reported&&accepted.elapsed()>=normal{
             println!("Awaiting late Tracker result: no further input; delivery unknown.");
@@ -849,12 +852,18 @@ fn await_unlimited_result(automation:&mut IUIAutomation,hwnd:windows::Win32::Fou
             println!("Recovery waiting: original result and same empty composer required; no input.");
             waiting_reported=true;
         }
-        if let Some(frame)=pending.sample(ready){
-            if let Some((extra,received))=bridge.poll()?{pending.observe(extra,received)?;}
+        if let Some(settled)=pending.sample(ready){
+            if let Some((extra,received))=bridge.poll()?{
+                pending.observe(extra,received)?;
+                // Never return the previous baseline after consuming a new
+                // frame. Recheck readiness with the latest observation.
+                pending.sample(false);
+                continue;
+            }
             if window_identity(hwnd)!=Some(identity){return Err("bound window identity changed before result settlement".into());}
             if WindowState::read(hwnd)!=WindowState::Foreground{pending.sample(false);continue;}
             if late_reported||waiting_reported{println!("Recovery settled: original matching observation and fresh empty composer verified.");}
-            return Ok(frame);
+            return Ok(settled);
         }
         thread::sleep(Duration::from_millis(500));
     }
@@ -921,7 +930,7 @@ fn wait_for_focus(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundation:
 }
 fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
     bridge:&PlanBridge,baseline:crate::bridge_protocol::Frame,template:&crate::template::Template,
-    own:&str,target:&str,deadline:Option<Instant>,automatic:bool,unlimited:bool,identity:(u32,u32))->std::result::Result<(crate::bridge_protocol::Frame,Option<Instant>),Box<dyn std::error::Error>>{
+    own:&str,target:&str,deadline:Option<Instant>,automatic:bool,unlimited:bool,identity:(u32,u32))->std::result::Result<(crate::bridge_protocol::Frame,Option<Instant>,crate::bridge_protocol::ResultCode),Box<dyn std::error::Error>>{
     let preparation_started=Instant::now();
     if bridge.poll()?.is_some(){return Err("Tracker changed before paste".into());}
     let clipboard_sequence=crate::clipboard::sequence();
@@ -996,7 +1005,7 @@ fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundat
             passive_read.verified(Instant::now());
             if let Some(frame)=result{
                 if late_reported{println!("Late Tracker result verified; original action settled.");}
-                return Ok((frame,input_accepted_at));
+                return Ok((frame,input_accepted_at,frame.result));
             }
         }
         if automatic&&cleared&&result.is_none()&&input_accepted_at.is_some(){
@@ -1041,7 +1050,7 @@ fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundat
             if cleared&&s.suggestions.is_empty()&&s.argument_lists.is_empty(){
                 if let Some(frame)=result{
                     if late_reported{println!("Late Tracker result verified; original action settled.");}
-                    return Ok((frame,input_accepted_at));
+                    return Ok((frame,input_accepted_at,frame.result));
                 }
             }
         }else if verified.is_none(){
@@ -1078,9 +1087,9 @@ fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundat
             report_preparation_timing(preparation_started,submit_start,accepted);
             println!("Template Enter requested once; awaiting matching Tracker result.");
             if unlimited{
-                let frame=await_unlimited_result(automation,hwnd,identity,label,bridge,baseline,Command::Throw,
+                let settled=await_unlimited_result(automation,hwnd,identity,label,bridge,baseline,Command::Throw,
                     submit_start,accepted,Duration::from_secs(30))?;
-                return Ok((frame,Some(accepted)));
+                return Ok((settled.baseline,Some(accepted),settled.result));
             }
         }
         thread::sleep(Duration::from_millis(250));
@@ -1402,10 +1411,12 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
         if !plan::ready(baseline,command){return Err("plan stopped: inventory precondition failed; no input".into());}
         println!("Plan step {step}/{total_label}: {}",command.text());
         let mut input_accepted_at:Option<Instant>=None;
+        let mut settled_result=None;
         if let Some(t)=template.filter(|_|command==Command::Throw){
-            let (frame,accepted_at)=run_template_throw(&mut automation,hwnd,label,bridge,baseline,t,own,target,deadline,cycle_steps.is_some(),unlimited,identity)?;
+            let (frame,accepted_at,result)=run_template_throw(&mut automation,hwnd,label,bridge,baseline,t,own,target,deadline,cycle_steps.is_some(),unlimited,identity)?;
             baseline=frame;
             input_accepted_at=accepted_at;
+            settled_result=Some(result);
         }else{
         let preparation_started=Instant::now();
         let mut p=Preparation::with_send_once(command,true);
@@ -1547,8 +1558,10 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
                 }
                 if unlimited{
                     if let (Some(accepted),Some(sent))=(input_accepted_at,submit_started){
-                        baseline=await_unlimited_result(&mut automation,hwnd,identity,label,bridge,baseline,command,
+                        let settled=await_unlimited_result(&mut automation,hwnd,identity,label,bridge,baseline,command,
                             sent,accepted,Duration::from_secs(8))?;
+                        baseline=settled.baseline;
+                        settled_result=Some(settled.result);
                         break;
                     }
                 }
@@ -1556,7 +1569,7 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
             thread::sleep(Duration::from_millis(500));
         }
         }
-        let confirmed_result=baseline.result;
+        let confirmed_result=settled_result.unwrap_or(baseline.result);
         if confirmed_result==crate::bridge_protocol::ResultCode::Cooldown{
             let s=scheduler.as_mut().ok_or("server cooldown; fixed test plan stopped")?;
             input_accepted_at.ok_or("cooldown missing local acceptance time")?;

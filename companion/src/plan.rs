@@ -61,37 +61,52 @@ pub fn idle_information(before:Frame,after:Frame)->bool{
 // read failures and elapsed wall time. It cannot emit or replay input.
 // Only the original matching evidence plus fresh readiness may settle it.
 #[cfg(any(windows,test))]
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct SettledResult{
+    pub baseline:Frame,
+    pub result:ResultCode,
+}
+#[cfg(any(windows,test))]
 pub struct PendingResult{
-    before:Frame,
+    latest:Frame,
     command:Command,
     submitted:std::time::Instant,
-    result:Option<Frame>,
+    result:Option<ResultCode>,
     gate:crate::cycle::ResumeGate,
     faulted:bool,
 }
 #[cfg(any(windows,test))]
 impl PendingResult{
     pub fn new(before:Frame,command:Command,submitted:std::time::Instant)->Self{
-        Self{before,command,submitted,result:None,gate:Default::default(),faulted:false}
+        Self{latest:before,command,submitted,result:None,gate:Default::default(),faulted:false}
     }
     pub fn has_result(&self)->bool{self.result.is_some()}
-    pub fn observe(&mut self,frame:Frame,received:std::time::Instant)->Result<(),&'static str>{
+    // True means matching action evidence, false means unchanged informational
+    // evidence. Keep the latest logical baseline separate from the result.
+    pub fn observe(&mut self,frame:Frame,received:std::time::Instant)->Result<bool,&'static str>{
         if self.faulted{return Err("pending result evidence already invalid");}
-        if received<self.submitted||self.result.is_some()||!self.before.valid()||!frame.valid(){
+        if idle_information(self.latest,frame){
+            self.latest=frame;
+            return Ok(false);
+        }
+        if received<self.submitted||self.result.is_some()||!self.latest.valid()||!frame.valid(){
             self.faulted=true;
             return Err("pending result evidence is old, multiple or invalid; no retry");
         }
-        if let Err(e)=verify_cycle_result(self.before,frame,self.command,true){
+        if let Err(e)=verify_cycle_result(self.latest,frame,self.command,true){
             self.faulted=true;
             return Err(e);
         }
-        self.result=Some(frame);
+        self.latest=frame;
+        self.result=Some(frame.result);
         self.gate.sample(false);
-        Ok(())
+        Ok(true)
     }
-    pub fn sample(&mut self,ready:bool)->Option<Frame>{
+    pub fn sample(&mut self,ready:bool)->Option<SettledResult>{
         let ready=ready&&!self.faulted&&self.result.is_some();
-        if self.gate.sample(ready){self.result}else{None}
+        if self.gate.sample(ready){
+            self.result.map(|result|SettledResult{baseline:self.latest,result})
+        }else{None}
     }
 }
 
@@ -226,7 +241,7 @@ mod tests{
         assert_eq!(pending.sample(true),None);
         assert_eq!(pending.sample(false),None);
         assert_eq!(pending.sample(true),None);
-        assert_eq!(pending.sample(true),Some(hit));
+        assert_eq!(pending.sample(true),Some(SettledResult{baseline:hit,result:ResultCode::Hit}));
     }
     #[test]fn pending_result_can_arrive_while_the_composer_is_unavailable(){
         use std::time::Instant;
@@ -237,7 +252,38 @@ mod tests{
         pending.observe(hit,now).unwrap();
         for _ in 0..1000{assert_eq!(pending.sample(false),None);}
         assert_eq!(pending.sample(true),None);
-        assert_eq!(pending.sample(true),Some(hit));
+        assert_eq!(pending.sample(true),Some(SettledResult{baseline:hit,result:ResultCode::Hit}));
+    }
+    #[test]fn information_before_and_after_a_result_keeps_action_identity_and_latest_baseline(){
+        use std::time::Instant;
+        let now=Instant::now();
+        let before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
+        let stats=frame(3,18,424,WireCommand::Stats,ResultCode::Stats);
+        let hit=frame(4,17,434,WireCommand::Throw,ResultCode::Hit);
+        let after=frame(5,17,434,WireCommand::Stats,ResultCode::Stats);
+        let mut shop=after;shop.seq+=1;shop.command=WireCommand::Upgrade;shop.result=ResultCode::Shop;
+        let mut pending=PendingResult::new(before,Command::Throw,now);
+        assert_eq!(pending.observe(stats,now),Ok(false));
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.observe(hit,now),Ok(true));
+        assert_eq!(pending.observe(after,now),Ok(false));
+        assert_eq!(pending.observe(shop,now),Ok(false));
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(true),Some(SettledResult{baseline:shop,result:ResultCode::Hit}));
+        let mut next=frame(7,16,437,WireCommand::Throw,ResultCode::Miss);
+        next.snapshot.counters=shop.snapshot.counters;next.snapshot.counters[0]+=1;
+        assert!(verify(shop,next,Command::Throw).is_ok());
+    }
+    #[test]fn state_changing_information_never_settles_unknown_action(){
+        use std::time::Instant;
+        let now=Instant::now();
+        let before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
+        let changed=frame(3,17,434,WireCommand::Stats,ResultCode::Stats);
+        let mut pending=PendingResult::new(before,Command::Throw,now);
+        assert!(pending.observe(changed,now).is_err());
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(true),None);
     }
     #[test]fn pending_result_never_settles_contradictory_evidence(){
         use std::time::{Instant,Duration};

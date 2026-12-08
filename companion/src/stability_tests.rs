@@ -131,3 +131,30 @@ fn delayed_matching_frame_after_information_is_still_the_original_result(){
     // Duplicate transport sequences must never confirm a second action.
     assert!(projection.observe(late).is_err());
 }
+
+#[test]
+fn accepted_result_recovers_through_ack_loss_information_and_read_outage(){
+    let now=Instant::now();
+    let baseline=event(2,19,100,WireCommand::Stats,ResultCode::Stats);
+    let q=ObservationQueue::default();
+    let mut projection=plan::ObservationProjection::new(baseline);
+    let mut pending=plan::PendingResult::new(baseline,Command::Throw,now);
+    let stats=event(3,19,100,WireCommand::Stats,ResultCode::Stats);
+    let hit=event(4,18,110,WireCommand::Throw,ResultCode::Hit);
+    let latest=event(5,18,110,WireCommand::Stats,ResultCode::Stats);
+    q.publish(stats,||Ok(())).unwrap();
+    q.publish_recoverable(hit,||Err(std::io::Error::other("fixture lost ACK"))).unwrap();
+    q.publish(latest,||Ok(())).unwrap();
+    for expected in [false,true,false]{
+        let (raw,received)=q.poll().unwrap().unwrap();
+        let logical=projection.observe(raw).unwrap().unwrap();
+        assert_eq!(pending.observe(logical,received),Ok(expected));
+        assert_eq!(pending.sample(ready(ReadObservation::Unavailable(ReadAbsence::MissingComposer))),None);
+    }
+    for _ in 0..1000{assert_eq!(pending.sample(false),None);}
+    assert_eq!(pending.sample(ready(ReadObservation::Observed(empty()))),None);
+    let settled=pending.sample(ready(ReadObservation::Observed(empty()))).unwrap();
+    assert_eq!(settled.result,ResultCode::Hit);assert_eq!(settled.baseline,latest);
+    let next=event(6,17,113,WireCommand::Throw,ResultCode::Miss);
+    assert!(plan::verify(settled.baseline,next,Command::Throw).is_ok());
+}
