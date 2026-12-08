@@ -1,5 +1,5 @@
 use crate::model::{argument_like, is_command_label, ArgumentList, Command, Snapshot, Suggestion, ReadAbsence, ReadObservation};
-use crate::prepare::{Action, Outcome, Phase, Preparation, SetupReadiness, setup_readiness, result_readiness};
+use crate::prepare::{Action, Outcome, Phase, Preparation, SetupReadiness, setup_readiness, result_readiness, ComposerFault, composer_integrity};
 use std::{thread, time::{Duration, Instant}};
 use windows::{
     core::{Interface, Result, VARIANT},
@@ -376,8 +376,7 @@ fn read_submit_guard(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::
         // Independent re-read immediately before the final key event.
         let root = control_read("submit.ElementFromHandle",automation.ElementFromHandle(hwnd))?;
         let Some(fresh) = control_read("submit.independent_snapshot",snapshot(automation, &root, true))?.into_option() else { return Ok(false); };
-        if fresh.composer_name != expected_name || fresh.value != expected_draft
-            || fresh.document.as_ref() != Some(&fresh.value) || fresh.read_only
+        if composer_integrity(&fresh,expected_name).is_err() || fresh.value != expected_draft
             || !fresh.focused || !fresh.suggestions.is_empty() || !fresh.argument_lists.is_empty() {
             return Ok(false);
         }
@@ -1023,9 +1022,12 @@ fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundat
         if window_identity(hwnd)!=Some(identity)||unsafe{GetForegroundWindow()}!=hwnd{
             return Err("foreground changed during template test; no retry".into());
         }
-        if s.composer_name!=label{return Err("template composer label changed".into());}
-        if s.read_only{return Err("template composer read-only".into());}
-        if s.document.as_ref()!=Some(&s.value){return Err("template composer text inconsistent".into());}
+        match composer_integrity(&s,label){
+            Ok(())=>{},
+            Err(ComposerFault::Changed)=>return Err("template composer label changed".into()),
+            Err(ComposerFault::ReadOnly)=>return Err("template composer read-only".into()),
+            Err(ComposerFault::Inconsistent)=>return Err("template composer text inconsistent".into()),
+        }
         if !s.focused{return Err("template composer focus lost".into());}
         // Previously observed clearance is not permission to use a changed
         // composer at a result or recovery boundary.
@@ -1611,7 +1613,7 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
             if window_identity(hwnd)!=Some(identity)||unsafe{GetForegroundWindow()}!=hwnd{
                 return Err("plan stopped: foreground changed during read".into());
             }
-            if s.composer_name!=label||s.read_only||s.document.as_ref()!=Some(&s.value){return Err("plan stopped: composer changed or inconsistent".into());}
+            if composer_integrity(&s,label).is_err(){return Err("plan stopped: composer changed or inconsistent".into());}
             // Validate current readiness before any result timeout can
             // transfer control to recovery. A Finished phase is historical.
             if p.phase==Phase::Finished{

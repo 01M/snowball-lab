@@ -45,6 +45,18 @@ pub enum Outcome {
     Inactive,
 }
 
+// Shared integrity checks for a snapshot, independent of the command or
+// preparation method. Focus and command-specific readiness remain separate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComposerFault { Changed, ReadOnly, Inconsistent }
+
+pub fn composer_integrity(s: &Snapshot, expected: &str) -> Result<(), ComposerFault> {
+    if s.composer_name != expected { return Err(ComposerFault::Changed); }
+    if s.read_only { return Err(ComposerFault::ReadOnly); }
+    if s.document.as_ref() != Some(&s.value) { return Err(ComposerFault::Inconsistent); }
+    Ok(())
+}
+
 // Read-only setup readiness. Never changes focus, clears a draft, or
 // accepts a different composer. Two consecutive ready samples are
 // required before the test may bind.
@@ -52,8 +64,7 @@ pub enum Outcome {
 pub enum SetupReadiness { Wait, Ready, Stop }
 
 pub fn setup_readiness(s: &Snapshot, expected: &str) -> SetupReadiness {
-    if expected.trim().is_empty() || s.composer_name != expected ||
-        s.read_only || s.document.as_ref() != Some(&s.value) ||
+    if expected.trim().is_empty() || composer_integrity(s, expected).is_err() ||
         !s.value.is_empty() || !s.suggestions.is_empty() || !s.argument_lists.is_empty() {
         return SetupReadiness::Stop;
     }
@@ -155,9 +166,11 @@ impl Preparation {
 
     pub fn observe(&mut self, s: &Snapshot, expected_name: &str) -> Outcome {
         if !self.active() { return Outcome::Inactive; }
-        if s.composer_name != expected_name { return self.stop("composer changed"); }
-        if s.read_only || s.document.as_ref() != Some(&s.value) {
-            return self.stop("unwritable composer or inconsistent text readings");
+        match composer_integrity(s, expected_name) {
+            Ok(()) => {},
+            Err(ComposerFault::Changed) => return self.stop("composer changed"),
+            Err(ComposerFault::ReadOnly | ComposerFault::Inconsistent) =>
+                return self.stop("unwritable composer or inconsistent text readings"),
         }
         let no_slash_menu = s.suggestions.is_empty();
         match self.phase {
@@ -304,6 +317,23 @@ mod tests {
         }
         assert_eq!(unpaired_release_index(1,3),None);
         assert_eq!(unpaired_release_index(0,0),None);
+    }
+
+    #[test]
+    fn composer_integrity_is_independent_of_command_and_focus() {
+        for draft in ["", "/collect ", "/throw target:@fixture"] {
+            let mut s = sample(draft);
+            s.focused = false;
+            assert_eq!(composer_integrity(&s, "test"), Ok(()));
+            assert_eq!(composer_integrity(&s, "other"), Err(ComposerFault::Changed));
+            s.read_only = true;
+            s.document = None;
+            assert_eq!(composer_integrity(&s, "test"), Err(ComposerFault::ReadOnly));
+            s.read_only = false;
+            assert_eq!(composer_integrity(&s, "test"), Err(ComposerFault::Inconsistent));
+            s.document = Some("different".into());
+            assert_eq!(composer_integrity(&s, "test"), Err(ComposerFault::Inconsistent));
+        }
     }
 
     #[test]
