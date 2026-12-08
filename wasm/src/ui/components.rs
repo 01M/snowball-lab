@@ -1,7 +1,7 @@
 //! Shared UI construction and chart rendering. No runtime state ownership.
 use crate::{Hook, ICE, GOLD, tr, russian, ui_state, chart_text};
 use crate::board::{Snapshot, PlotSize, inventory_fill, trend_coords, tile_path};
-use sunbird::plugin::{
+use crate::sunbird::plugin::{
     types::Icon,
     ui::{Align, Button, ButtonStyle, Component, Node, Scroll, Space, Stack, Text, TextStyle},
 };
