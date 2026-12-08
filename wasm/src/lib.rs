@@ -20,7 +20,7 @@ use locale::Language;
 use crate::journal::{Journal,BalanceWindow,BalanceCoverage};
 use crate::history::{History,Rank,display_rank,clear_exact_live};
 use crate::economy::{Shop,ModelCache,Timing,OBSERVED_THROW_COOLDOWN,HORIZON,GAP,MAX_INTERVAL,parse_shop,project};
-use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,inventory_fill,window_rows,trend_range,trend_coords,tile_path,PlotSize};
+use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,window_rows,trend_range,PlotSize};
 use crate::archive::{Archive,Record};
 use crate::core::{Stats,Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,select_interaction,UpdateFacts,UpdateDecision,StatsOwner,stats_owner,stats_title};
 use std::cell::{Cell, RefCell};
@@ -30,7 +30,7 @@ use sunbird::plugin::{
     log::{write, Level},
     types::{Icon, Place},
     ui::{mount, open_page, toast, choose, copy, add_shortcut, Shortcut, Align, Button, ButtonStyle, Choice, Component,
-         Mounted, Node, Scroll, Space, Stack, Text, TextStyle},
+         Mounted, Node, Scroll, Space, TextStyle},
 };
 use sunbird_sdk::{Slot, Event as GatewayEvent};
 use sunbird::plugin::{gateway::{subscribe, Filter, Payload, Subscription},host::{current_user,now,sunbird_version},json::{Value,Kind},storage};
@@ -177,101 +177,13 @@ macro_rules! lf {
     };
 }
 fn notify(value:&str){toast(tr(value));}
-fn node(tag: Hook, component: Component) -> Result<Node, String> {
-    Node::create(tag.into(), &component).map_err(|e| e.name().to_owned())
-}
-fn stack(gap: Space, align: Align, wrap: bool) -> Stack { Stack { gap, align, wrap } }
-fn column() -> Result<Node, String> {
-    node(Hook::Static, Component::Column(stack(Space::Sm, Align::Start, false)))
-}
-fn compact_column() -> Result<Node,String>{
-    node(Hook::Static,Component::Column(stack(Space::Xs,Align::Start,false)))
-}
-fn metric_column()->Result<Node,String>{
-    node(Hook::Static,Component::Column(stack(Space::None,Align::Start,false)))
-}
-fn row() -> Result<Node, String> {
-    node(Hook::Static, Component::Row(stack(Space::Sm, Align::Center, true)))
-}
-fn text(parent: &Node, value: &str, style: TextStyle, color: Option<u32>) -> Result<(), String> {
-    parent.insert(&node(Hook::Static, Component::Text(Text { value: tr(value).to_owned(), style, color }))?, None);
-    Ok(())
-}
-fn divider(parent: &Node) -> Result<(), String> {
-    parent.insert(&node(Hook::Static, Component::Divider)?, None);
-    Ok(())
-}
-fn button(label: &str, active: bool) -> Component {
-    Component::Button(Button {
-        label: tr(label).to_owned(), icon: None,
-        style: if active { ButtonStyle::Primary } else { ButtonStyle::Secondary },
-        active, disabled: false,
-    })
-}
-fn grid(parent: &Node, values: &[(&str, &str, u32)]) -> Result<(), String> {
-    grid_metrics(parent,2,values)
-}
-fn grid_metrics(parent:&Node,columns:u8,values:&[(&str,&str,u32)])->Result<(),String>{
-    let grid=grid_node(columns)?;
-    for (label, value, color) in values {
-        let c = metric_column()?;
-        text(&c, label, TextStyle::Label, None)?;
-        text(&c, value, TextStyle::Heading, Some(*color))?;
-        grid.insert(&c, None);
-    }
-    parent.insert(&grid, None);
-    Ok(())
-}
-// Identical outer bounds for all progress states, using a fixed palette
-// rather than one unique SVG asset per thousandth of a cell.
-const SEGMENT_FULL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="1" fill="currentColor" stroke="currentColor" stroke-width="1.5"/></svg>"#;
-const SEGMENT_EMPTY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>"#;
-fn segment_svg(fill:u32)->String{
-    match ui_state::segment_palette(fill){
-        0=>SEGMENT_EMPTY.to_owned(),
-        20=>SEGMENT_FULL.to_owned(),
-        n=>format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3.75" y="8.75" width="{:.3}" height="6.5" rx="0.5" fill="currentColor"/></svg>"#,16.5*f64::from(n)/20.0)
-    }
-}
-fn segment_count(value: u32, max: u32, slots: u32) -> u32 {
-    if max == 0 { return 0; }
-    ((u64::from(value.min(max)) * u64::from(slots) + u64::from(max)/2) / u64::from(max)) as u32
-}
-fn segments(parent: &Node, value: u32, max: u32, slots: u32) -> Result<(), String> {
-    let slots = slots.min(10);
-    let filled = segment_count(value, max, slots);
-    let r = node(Hook::Static, Component::Row(stack(Space::None, Align::Center, false)))?;
-    for i in 0..slots {
-        let svg = if i < filled { SEGMENT_FULL } else { SEGMENT_EMPTY };
-        if let Ok(n) = node(Hook::Static, Component::Icon(Icon::Svg(svg.to_owned()))) {
-            r.insert(&n, None);
-        }
-    }
-    parent.insert(&r, None);
-    Ok(())
-}
-fn icon(parent: &Node, path: &str) {
-    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"{path}\"/></svg>");
-    if let Ok(n) = node(Hook::Static, Component::Icon(Icon::Svg(svg))) { parent.insert(&n, None); }
-}
-fn grid_node(columns: u8) -> Result<Node, String> {
-    node(Hook::Static, Component::Scroll(Scroll { max_height: None, columns }))
-}
-fn upgrade(parent:&Node,name:&str,level:u32,max:u32,path:&str,effect:&str)->Result<(),String>{
-    let c=compact_column()?;
-    let heading=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
-    icon(&heading,path);
-    text(&heading,name,TextStyle::Body,None)?;
-    c.insert(&heading,None);
-    text(&c,&lf!("Level {level} / {max}","Уровень {level} / {max}"),TextStyle::Label,Some(ICE))?;
-    segments(&c,level,max,max)?;
-    text(&c,effect,TextStyle::Muted,None)?;
-    parent.insert(&c,None);Ok(())
-}
-const POCKET_ICON: &str = "M6 8h12l2 13H4L6 8z M9 8V5a3 3 0 0 1 6 0v3 M8 14h8";
-const SHOVEL_ICON: &str = "M14 4l6 6 M17 7L8 16 M4 13l7 7-5 1-3-3 1-5z";
-const AIM_ICON: &str = "M12 3v4 M12 17v4 M3 12h4 M17 12h4 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z";
-const MITTEN_ICON: &str = "M6 15V8a2 2 0 0 1 4 0V5a2 2 0 0 1 4 0v3a2 2 0 0 1 4 0v8l-3 5H8l-2-6z";
+mod ui;
+use ui::components::{
+    node, stack, column, compact_column, metric_column, row, text, divider,
+    button, grid, grid_metrics, segments, icon, grid_node, upgrade,
+    POCKET_ICON, SHOVEL_ICON, AIM_ICON, MITTEN_ICON, cell, inventory_bar,
+    fractional_bar, chart_size_button, plot_grid, trend,
+};
 const BOT:u64=1572007031743713323;
 // get(None) and an empty key list are ambiguous in the host contract.
 // A positive result is sufficient to block an uncertain first write;
@@ -744,55 +656,6 @@ fn observe(tag:Hook,payload:&Payload){
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
     planner_observe();
     if outcome!="duplicate" {write(Level::Info,&format!("Snowball {VERSION}: {command}: {outcome}"));}
-}
-fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
-    let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
-}
-fn inventory_bar(parent:&Node,value:u32,max:u32)->Result<(),String>{
-    fractional_bar(parent,value,max,max.min(10))
-}
-fn fractional_bar(parent:&Node,value:u32,max:u32,slots:u32)->Result<(),String>{
-    let r=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
-    for i in 0..slots{
-        let fill=inventory_fill(value,max,slots,i);
-        let svg=segment_svg(fill);
-        r.insert(&node(Hook::Static,Component::Icon(Icon::Svg(svg)))?,None);
-    }
-    parent.insert(&r,None);Ok(())
-}
-fn chart_size_button(root:&Node,size:PlotSize,is_text:bool)->Result<(),String>{
-    let controls=row()?;
-    for (tag,label,active) in [(Hook::ChartSizeToggle,"Wide",!is_text&&size==PlotSize::Wide),(Hook::ChartCompact,"Compact",!is_text&&size==PlotSize::Compact),(Hook::ChartTextToggle,"Text",is_text)]{
-        controls.insert(&node(tag,button(label,active))?,None);
-    }
-    root.insert(&controls,None);
-    if is_text{text(root,"Text charts · approximate resolution",TextStyle::Muted,None)?;}
-    else{text(root,"SVG may disappear during long sessions. Switch to Text if blank.",TextStyle::Muted,Some(GOLD))?;}
-    Ok(())
-}
-/// The renderer fixes each SVG icon at 20px, so compose a bounded tile grid.
-/// Zero gap in both axes; host layout/seams still require live verification.
-fn plot_grid(parent:&Node,size:PlotSize,mut tile:impl FnMut(u32,u32)->String)->Result<(),String>{
-    let chart=node(Hook::Static,Component::Column(stack(Space::None,Align::Start,false)))?;
-    for y in 0..size.rows(){
-        let row=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
-        for x in 0..size.columns(){
-            let svg=format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{}</svg>"#,tile(x,y));
-            row.insert(&node(Hook::Static,Component::Icon(Icon::Svg(svg)))?,None);
-        }
-        chart.insert(&row,None);
-    }
-    parent.insert(&chart,None);Ok(())
-}
-fn trend(parent:&Node,rows:&[Snapshot],rank:usize,lo:i64,hi:i64,size:PlotSize,is_text:bool)->Result<(),String>{
-    let points=trend_coords(rows,rank,lo,hi,size);
-    if is_text{
-        let (cols,lines)=match size{PlotSize::Compact=>(42,3),PlotSize::Wide=>(42,4)};
-        let graph=chart_text::render(std::slice::from_ref(&points),(size.width(),size.height()),cols,lines);
-        text(parent,&graph,TextStyle::Code,None)
-    }else{
-        plot_grid(parent,size,|x,y|format!(r#"<path d="{}" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>"#,tile_path(&points,size,x,y)))
-    }
 }
 const METRIC_TABS:[(Hook,Metric);3]=[(Hook::BoardHits,Metric::Hits),(Hook::BoardCoins,Metric::Coins),(Hook::BoardPelted,Metric::Pelted)];
 const WINDOW_TABS:[(Hook,Window);5]=[(Hook::Board15m,Window::ALL[0]),(Hook::Board1h,Window::ALL[1]),(Hook::Board6h,Window::ALL[2]),(Hook::Board24h,Window::ALL[3]),(Hook::BoardAll,Window::ALL[4])];
@@ -2812,7 +2675,7 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.5",
+    version: "2.2.1-dev.6",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.6.9",

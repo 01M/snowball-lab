@@ -1,10 +1,15 @@
 # Changelog
 
+## 2.2.1-dev.6 — shared UI components (development)
+
+- Move common node, layout, text, button, metric grid, inventory/upgrade bar and chart helpers into ui/components.rs. Function bodies, SVG literals, UI labels and call sites unchanged. Keep shared state, tags, plugin metadata declaration and handlers in lib.rs.
+- Scope only the necessary helper exports within the crate; no SDK, storage, routing or calculation changes. Mechanical source reconstruction matches dev.5 exactly except imports/module declarations and version. CI pending.
+
 ## 2.2.1-dev.5 — reuse routed Gateway metadata (development)
 
 - Reuse the selected interaction resource and its command name, flags and personal identity within a routed MESSAGE_UPDATE instead of reading them again in observe. Keep public leaderboard processing and CREATE's original key fallback.
 - Read primary interaction name once; retain exact legacy fallback when absent/non-text, including primary empty-string precedence. Add 25-case differential selection/call-count test and route invariants to the existing matrix.
-- No changes to account or stats-subject checks, decision predicates, event acceptance, persistence, UI or SDK. No cross-message cache. [CI #113](https://github.com/01M/snowball-lab/actions/runs/47900816580) passed 260/260 native tests, 12/12 manifest tests and both benchmarks. Combined host smoke pending.
+- No changes to account or stats-subject checks, decision predicates, event acceptance, persistence, UI or SDK. No cross-message cache. [CI #113](https://github.com/01M/snowball-lab/actions/runs/47900816580) passed 260/260 native tests, 12/12 manifest tests and both benchmarks. Combined host smoke reported working by maintainer on 2026-12-08; no independent host log/digest or exhaustive UPDATE coverage.
 
 ## 2.2.1-dev.4 — testable Gateway update classification (development)
 

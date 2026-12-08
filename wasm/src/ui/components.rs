@@ -1,0 +1,152 @@
+//! Shared UI construction and chart rendering. No runtime state ownership.
+use crate::{Hook, ICE, GOLD, tr, russian, ui_state, chart_text};
+use crate::board::{Snapshot, PlotSize, inventory_fill, trend_coords, tile_path};
+use sunbird::plugin::{
+    types::Icon,
+    ui::{Align, Button, ButtonStyle, Component, Node, Scroll, Space, Stack, Text, TextStyle},
+};
+
+pub(crate) fn node(tag: Hook, component: Component) -> Result<Node, String> {
+    Node::create(tag.into(), &component).map_err(|e| e.name().to_owned())
+}
+pub(crate) fn stack(gap: Space, align: Align, wrap: bool) -> Stack { Stack { gap, align, wrap } }
+pub(crate) fn column() -> Result<Node, String> {
+    node(Hook::Static, Component::Column(stack(Space::Sm, Align::Start, false)))
+}
+pub(crate) fn compact_column() -> Result<Node,String>{
+    node(Hook::Static,Component::Column(stack(Space::Xs,Align::Start,false)))
+}
+pub(crate) fn metric_column()->Result<Node,String>{
+    node(Hook::Static,Component::Column(stack(Space::None,Align::Start,false)))
+}
+pub(crate) fn row() -> Result<Node, String> {
+    node(Hook::Static, Component::Row(stack(Space::Sm, Align::Center, true)))
+}
+pub(crate) fn text(parent: &Node, value: &str, style: TextStyle, color: Option<u32>) -> Result<(), String> {
+    parent.insert(&node(Hook::Static, Component::Text(Text { value: tr(value).to_owned(), style, color }))?, None);
+    Ok(())
+}
+pub(crate) fn divider(parent: &Node) -> Result<(), String> {
+    parent.insert(&node(Hook::Static, Component::Divider)?, None);
+    Ok(())
+}
+pub(crate) fn button(label: &str, active: bool) -> Component {
+    Component::Button(Button {
+        label: tr(label).to_owned(), icon: None,
+        style: if active { ButtonStyle::Primary } else { ButtonStyle::Secondary },
+        active, disabled: false,
+    })
+}
+pub(crate) fn grid(parent: &Node, values: &[(&str, &str, u32)]) -> Result<(), String> {
+    grid_metrics(parent,2,values)
+}
+pub(crate) fn grid_metrics(parent:&Node,columns:u8,values:&[(&str,&str,u32)])->Result<(),String>{
+    let grid=grid_node(columns)?;
+    for (label, value, color) in values {
+        let c = metric_column()?;
+        text(&c, label, TextStyle::Label, None)?;
+        text(&c, value, TextStyle::Heading, Some(*color))?;
+        grid.insert(&c, None);
+    }
+    parent.insert(&grid, None);
+    Ok(())
+}
+// Identical outer bounds for all progress states, using a fixed palette
+// rather than one unique SVG asset per thousandth of a cell.
+const SEGMENT_FULL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="1" fill="currentColor" stroke="currentColor" stroke-width="1.5"/></svg>"#;
+const SEGMENT_EMPTY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>"#;
+fn segment_svg(fill:u32)->String{
+    match ui_state::segment_palette(fill){
+        0=>SEGMENT_EMPTY.to_owned(),
+        20=>SEGMENT_FULL.to_owned(),
+        n=>format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="8" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3.75" y="8.75" width="{:.3}" height="6.5" rx="0.5" fill="currentColor"/></svg>"#,16.5*f64::from(n)/20.0)
+    }
+}
+fn segment_count(value: u32, max: u32, slots: u32) -> u32 {
+    if max == 0 { return 0; }
+    ((u64::from(value.min(max)) * u64::from(slots) + u64::from(max)/2) / u64::from(max)) as u32
+}
+pub(crate) fn segments(parent: &Node, value: u32, max: u32, slots: u32) -> Result<(), String> {
+    let slots = slots.min(10);
+    let filled = segment_count(value, max, slots);
+    let r = node(Hook::Static, Component::Row(stack(Space::None, Align::Center, false)))?;
+    for i in 0..slots {
+        let svg = if i < filled { SEGMENT_FULL } else { SEGMENT_EMPTY };
+        if let Ok(n) = node(Hook::Static, Component::Icon(Icon::Svg(svg.to_owned()))) {
+            r.insert(&n, None);
+        }
+    }
+    parent.insert(&r, None);
+    Ok(())
+}
+pub(crate) fn icon(parent: &Node, path: &str) {
+    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"{path}\"/></svg>");
+    if let Ok(n) = node(Hook::Static, Component::Icon(Icon::Svg(svg))) { parent.insert(&n, None); }
+}
+pub(crate) fn grid_node(columns: u8) -> Result<Node, String> {
+    node(Hook::Static, Component::Scroll(Scroll { max_height: None, columns }))
+}
+pub(crate) fn upgrade(parent:&Node,name:&str,level:u32,max:u32,path:&str,effect:&str)->Result<(),String>{
+    let c=compact_column()?;
+    let heading=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
+    icon(&heading,path);
+    text(&heading,name,TextStyle::Body,None)?;
+    c.insert(&heading,None);
+    text(&c,&lf!("Level {level} / {max}","Уровень {level} / {max}"),TextStyle::Label,Some(ICE))?;
+    segments(&c,level,max,max)?;
+    text(&c,effect,TextStyle::Muted,None)?;
+    parent.insert(&c,None);Ok(())
+}
+pub(crate) const POCKET_ICON: &str = "M6 8h12l2 13H4L6 8z M9 8V5a3 3 0 0 1 6 0v3 M8 14h8";
+pub(crate) const SHOVEL_ICON: &str = "M14 4l6 6 M17 7L8 16 M4 13l7 7-5 1-3-3 1-5z";
+pub(crate) const AIM_ICON: &str = "M12 3v4 M12 17v4 M3 12h4 M17 12h4 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z";
+pub(crate) const MITTEN_ICON: &str = "M6 15V8a2 2 0 0 1 4 0V5a2 2 0 0 1 4 0v3a2 2 0 0 1 4 0v8l-3 5H8l-2-6z";
+pub(crate) fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
+    let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
+}
+pub(crate) fn inventory_bar(parent:&Node,value:u32,max:u32)->Result<(),String>{
+    fractional_bar(parent,value,max,max.min(10))
+}
+pub(crate) fn fractional_bar(parent:&Node,value:u32,max:u32,slots:u32)->Result<(),String>{
+    let r=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
+    for i in 0..slots{
+        let fill=inventory_fill(value,max,slots,i);
+        let svg=segment_svg(fill);
+        r.insert(&node(Hook::Static,Component::Icon(Icon::Svg(svg)))?,None);
+    }
+    parent.insert(&r,None);Ok(())
+}
+pub(crate) fn chart_size_button(root:&Node,size:PlotSize,is_text:bool)->Result<(),String>{
+    let controls=row()?;
+    for (tag,label,active) in [(Hook::ChartSizeToggle,"Wide",!is_text&&size==PlotSize::Wide),(Hook::ChartCompact,"Compact",!is_text&&size==PlotSize::Compact),(Hook::ChartTextToggle,"Text",is_text)]{
+        controls.insert(&node(tag,button(label,active))?,None);
+    }
+    root.insert(&controls,None);
+    if is_text{text(root,"Text charts · approximate resolution",TextStyle::Muted,None)?;}
+    else{text(root,"SVG may disappear during long sessions. Switch to Text if blank.",TextStyle::Muted,Some(GOLD))?;}
+    Ok(())
+}
+/// The renderer fixes each SVG icon at 20px, so compose a bounded tile grid.
+/// Zero gap in both axes; host layout/seams still require live verification.
+pub(crate) fn plot_grid(parent:&Node,size:PlotSize,mut tile:impl FnMut(u32,u32)->String)->Result<(),String>{
+    let chart=node(Hook::Static,Component::Column(stack(Space::None,Align::Start,false)))?;
+    for y in 0..size.rows(){
+        let row=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
+        for x in 0..size.columns(){
+            let svg=format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{}</svg>"#,tile(x,y));
+            row.insert(&node(Hook::Static,Component::Icon(Icon::Svg(svg)))?,None);
+        }
+        chart.insert(&row,None);
+    }
+    parent.insert(&chart,None);Ok(())
+}
+pub(crate) fn trend(parent:&Node,rows:&[Snapshot],rank:usize,lo:i64,hi:i64,size:PlotSize,is_text:bool)->Result<(),String>{
+    let points=trend_coords(rows,rank,lo,hi,size);
+    if is_text{
+        let (cols,lines)=match size{PlotSize::Compact=>(42,3),PlotSize::Wide=>(42,4)};
+        let graph=chart_text::render(std::slice::from_ref(&points),(size.width(),size.height()),cols,lines);
+        text(parent,&graph,TextStyle::Code,None)
+    }else{
+        plot_grid(parent,size,|x,y|format!(r#"<path d="{}" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>"#,tile_path(&points,size,x,y)))
+    }
+}
