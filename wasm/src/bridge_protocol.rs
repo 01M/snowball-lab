@@ -144,6 +144,11 @@ mod tests{
         }
         assert_eq!(Command::from_name("unknown"),Command::None);
     }
+    #[test]fn passive_reset_wire_contract_is_distinct_from_ack(){
+        assert_eq!(PASSIVE_RESET,"RESET PASSIVE v3");
+        assert_ne!(PASSIVE_RESET,ack(1));
+        assert!(Frame::parse(PASSIVE_RESET.as_bytes()).is_none());
+    }
     #[test]fn start_wire_roundtrip(){
         let mut f=frame(1,Kind::Start);f.snapshot=Snapshot::new(false,Some((18,20,788)),[1,0,0,0]);
         f.snapshot=f.snapshot.with_timing(18,5);
