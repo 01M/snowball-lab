@@ -319,7 +319,7 @@ mod tests{
         let mut stats=frame(3,17,434,WireCommand::Stats,ResultCode::Stats);
         stats.snapshot=stats.snapshot.with_timing(18,6);
         let mut pending=PendingResult::new(before,Command::Throw,now);
-        let probe=now+Duration::from_secs(120);
+        let probe=now+crate::cycle::CHECKPOINT_WAIT;
         pending.begin_checkpoint_after(probe).unwrap();
         assert_eq!(pending.observe(stats,probe+Duration::from_secs(1)),Ok(false));
         assert!(pending.has_checkpoint());assert!(!pending.has_result());
@@ -341,7 +341,7 @@ mod tests{
         let mut stats=frame(4,17,434,WireCommand::Stats,ResultCode::Stats);
         stats.snapshot=stats.snapshot.with_timing(18,6);
         let mut pending=PendingResult::new(before,Command::Throw,now);
-        let probe=now+Duration::from_secs(120);
+        let probe=now+crate::cycle::CHECKPOINT_WAIT;
         pending.begin_checkpoint_after(probe).unwrap();
         assert_eq!(pending.observe(hit,probe),Ok(true));
         assert_eq!(pending.observe(stats,probe+Duration::from_secs(1)),Ok(false));
@@ -349,8 +349,8 @@ mod tests{
         assert_eq!(pending.sample(true),Some(SettledResult{baseline:stats,result:ResultCode::Hit,checkpoint:true}));
     }
     #[test]fn checkpoint_requires_fresh_ordered_stats_and_valid_timing(){
-        use std::time::{Instant,Duration};
-        let now=Instant::now();let probe=now+Duration::from_secs(120);
+        use std::time::Instant;
+        let now=Instant::now();let probe=now+crate::cycle::CHECKPOINT_WAIT;
         let mut before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
         before.snapshot=before.snapshot.with_timing(18,6);
         let mut stats=frame(3,17,434,WireCommand::Stats,ResultCode::Stats);

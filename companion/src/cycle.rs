@@ -11,6 +11,14 @@ pub const THROW_JITTER_MAX_MS:u64=200;
 // Once input has been accepted and its draft has cleared, a delayed
 // observation can still settle that same action. No new input in this wait.
 pub const LATE_RESULT_LIMIT:Duration=Duration::from_secs(120);
+// Separate unlimited diagnostic checkpoint threshold from bounded expiry.
+// This is eligibility to request a state refresh, not proof of failure.
+#[cfg(any(windows,test))]
+pub const CHECKPOINT_WAIT:Duration=Duration::from_secs(30);
+#[cfg(any(windows,test))]
+pub fn checkpoint_due(elapsed:Duration,attempted:bool,has_evidence:bool,ready:bool)->bool{
+    elapsed>=CHECKPOINT_WAIT&&!attempted&&!has_evidence&&ready
+}
 // One retry of a read-only snapshot, never a control action.
 pub const ELEMENT_NOT_AVAILABLE:u32=0x80040201;
 pub fn stale_read_delay(code:u32,remaining:Option<Duration>)->Option<Duration>{
@@ -172,6 +180,22 @@ mod tests{
         assert!(!gate.due(t+Duration::from_millis(1250),false));
         gate.reset();
         assert!(gate.due(t+Duration::from_millis(1250),false));
+    }
+    #[test]fn checkpoint_wait_does_not_change_bounded_expiry(){
+        let before=CHECKPOINT_WAIT-Duration::from_millis(1);
+        assert!(!checkpoint_due(before,false,false,true));
+        assert!(checkpoint_due(CHECKPOINT_WAIT,false,false,true));
+        assert!(checkpoint_due(Duration::from_secs(3600),false,false,true));
+        assert!(!checkpoint_due(CHECKPOINT_WAIT,true,false,true));
+        assert!(!checkpoint_due(CHECKPOINT_WAIT,false,true,true));
+        assert!(!checkpoint_due(CHECKPOINT_WAIT,false,false,false));
+        let mut gate=ResumeGate::default();
+        assert!(!gate.sample(checkpoint_due(CHECKPOINT_WAIT,false,false,true)));
+        assert!(!gate.sample(checkpoint_due(CHECKPOINT_WAIT,false,false,false)));
+        assert!(!gate.sample(checkpoint_due(CHECKPOINT_WAIT,false,false,true)));
+        assert!(gate.sample(checkpoint_due(CHECKPOINT_WAIT,false,false,true)));
+        assert_eq!(LATE_RESULT_LIMIT,Duration::from_secs(120));
+        assert_eq!(result_wait(CHECKPOINT_WAIT,Duration::from_secs(8)),ResultWait::Late);
     }
     #[test]fn late_result_wait_has_hard_boundary(){
         for normal in [Duration::from_secs(8),Duration::from_secs(30)]{

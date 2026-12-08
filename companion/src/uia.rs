@@ -872,8 +872,8 @@ fn await_unlimited_result(automation:&mut IUIAutomation,hwnd:windows::Win32::Fou
         }
         // A missing response does not imply failure or success. A single
         // guarded read-only probe can establish the current state.
-        let can_probe=!probe_attempted&&!pending.has_result()&&!pending.has_checkpoint()
-            &&accepted.elapsed()>=crate::cycle::LATE_RESULT_LIMIT&&ready;
+        let can_probe=crate::cycle::checkpoint_due(accepted.elapsed(),probe_attempted,
+            pending.has_result()||pending.has_checkpoint(),ready);
         if probe_gate.sample(can_probe){
             let mut observed=None;
             drain_recovery_frames(bridge,&mut pending,&mut observed)?;
