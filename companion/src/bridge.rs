@@ -161,7 +161,7 @@ fn read_request(stream: &mut TcpStream, key: &str, deadline: Instant) -> Result<
 
 pub fn run()->Result<(),Box<dyn std::error::Error>>{
     if std::env::args().skip(1).ne(["--bridge"]){return Err("--bridge is a standalone mode".into());}
-    serve(false, ||false, |_,stream,reply|stream.write_all(reply)
+    serve_authenticated(false,true,||false,|_,stream,reply|stream.write_all(reply)
         .map_err(|_|"snapshot acknowledgement failed; restart session"))
 }
 
@@ -175,19 +175,22 @@ fn request_deadline(session:Option<Instant>,now:Instant)->Instant{
 pub fn serve(unlimited:bool,stopped:impl FnMut()->bool,
     deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>)
     ->Result<(),Box<dyn std::error::Error>>{
-    let key=std::env::var("SNOWBALL_BRIDGE_KEY").map_err(|_|"set SNOWBALL_BRIDGE_KEY first")?;
-    if !bridge_protocol::valid_key(&key){return Err("bridge key must be 32 hexadecimal characters".into());}
-    serve_listener(TcpListener::bind(ADDRESS)?,&key,unlimited,false,stopped,deliver)
+    serve_authenticated(unlimited,false,stopped,deliver)
 }
-// Only the receive-only fallback can request a new baseline. Active and
-// bounded receivers must never silently discard the prior history.
-#[cfg(windows)]
-pub fn serve_passive(stopped:impl FnMut()->bool,
+fn serve_authenticated(unlimited:bool,passive_reset:bool,stopped:impl FnMut()->bool,
     deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>)
     ->Result<(),Box<dyn std::error::Error>>{
     let key=std::env::var("SNOWBALL_BRIDGE_KEY").map_err(|_|"set SNOWBALL_BRIDGE_KEY first")?;
     if !bridge_protocol::valid_key(&key){return Err("bridge key must be 32 hexadecimal characters".into());}
-    serve_listener(TcpListener::bind(ADDRESS)?,&key,true,true,stopped,deliver)
+    serve_listener(TcpListener::bind(ADDRESS)?,&key,unlimited,passive_reset,stopped,deliver)
+}
+// Only standalone receive-only diagnostics and the receive-only fallback
+// may request a new baseline. Receivers capable of input must remain strict.
+#[cfg(windows)]
+pub fn serve_passive(stopped:impl FnMut()->bool,
+    deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>)
+    ->Result<(),Box<dyn std::error::Error>>{
+    serve_authenticated(true,true,stopped,deliver)
 }
 fn acknowledgement(seq:u64)->String{
     let response=bridge_protocol::ack(seq);
@@ -476,12 +479,12 @@ mod tests{
     }
     #[test]fn fresh_passive_listener_requests_reset_without_accepting_old_history(){
         use crate::bridge_protocol::{Kind,Snapshot,Command,ResultCode};
-        for passive in [false,true]{
+        for (unlimited,passive) in [(false,false),(false,true),(true,false),(true,true)]{
             let listener=TcpListener::bind("127.0.0.1:0").unwrap();
             let addr=listener.local_addr().unwrap();
             let worker=thread::spawn(move||{
                 let mut seen=Vec::new();
-                serve_listener(listener,KEY,true,passive,||false,|f,stream,reply|{
+                serve_listener(listener,KEY,unlimited,passive,||false,|f,stream,reply|{
                     seen.push(f);
                     stream.write_all(reply).map_err(|_|"fixture ACK failed")
                 }).unwrap();

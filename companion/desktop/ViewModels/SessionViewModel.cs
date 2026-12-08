@@ -366,7 +366,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             }
             failureKind = "worker_start_or_run";
             Report(IsTest ? "Start plugin stream, close its panel, then focus the authorized empty composer. Setup queries run once."
-                : "Start plugin diagnostic stream, then manually run /stats.");
+                : "Start or leave the plugin diagnostic stream running. If no observation arrives, use Send Tracker snapshot in the plugin.");
             exitCode = await worker.RunAsync(key, request);
             failureKind = "none";
             while (Drain()) { }
@@ -378,7 +378,10 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             var evidence = reportBuilder is { } builder && request.ExpectedSteps != 0 && builder.TrackerEvents != outcome.Confirmed
                 ? $" Tracker observed {builder.TrackerEvents} gameplay events; {outcome.Confirmed} steps fully confirmed."
                 : "";
-            Report($"Worker exited: {exitCode}. {result.Summary}{evidence} Stop the plugin stream before restarting.");
+            var restartHint = request.ExpectedSteps == 0
+                ? "A still-live v3 publisher can reconnect in diagnostic mode with the same key; otherwise start a fresh plugin stream."
+                : "Stop the plugin stream before restarting.";
+            Report($"Worker exited: {exitCode}. {result.Summary}{evidence} {restartHint}");
         }
         catch (Exception ex) { while (Drain()) { } if (failureKind == "none") failureKind = "session_exception"; State = "Error"; Report(ex is InvalidDataException ? ex.Message : "Session: " + ex.GetType().Name); }
         finally
