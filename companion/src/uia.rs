@@ -1281,7 +1281,7 @@ fn observe_after_disconnect()->std::result::Result<(),Box<dyn std::error::Error>
     loop{
         // All previous receiver output is complete before resetting sequence.
         println!("Passive stream reset: waiting for fresh authenticated observations.");
-        let result=crate::bridge::serve(true,||false,|_,stream,reply|{
+        let result=crate::bridge::serve_passive(||false,|_,stream,reply|{
             if stream.write_all(reply).is_err(){println!("Bridge ACK interrupted; authenticated observation retained.");}
             Ok(())
         });

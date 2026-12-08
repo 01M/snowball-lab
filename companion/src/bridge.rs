@@ -177,13 +177,23 @@ pub fn serve(unlimited:bool,stopped:impl FnMut()->bool,
     ->Result<(),Box<dyn std::error::Error>>{
     let key=std::env::var("SNOWBALL_BRIDGE_KEY").map_err(|_|"set SNOWBALL_BRIDGE_KEY first")?;
     if !bridge_protocol::valid_key(&key){return Err("bridge key must be 32 hexadecimal characters".into());}
-    serve_listener(TcpListener::bind(ADDRESS)?,&key,unlimited,stopped,deliver)
+    serve_listener(TcpListener::bind(ADDRESS)?,&key,unlimited,false,stopped,deliver)
+}
+// Only the receive-only fallback can request a new baseline. Active and
+// bounded receivers must never silently discard the prior history.
+#[cfg(windows)]
+pub fn serve_passive(stopped:impl FnMut()->bool,
+    deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>)
+    ->Result<(),Box<dyn std::error::Error>>{
+    let key=std::env::var("SNOWBALL_BRIDGE_KEY").map_err(|_|"set SNOWBALL_BRIDGE_KEY first")?;
+    if !bridge_protocol::valid_key(&key){return Err("bridge key must be 32 hexadecimal characters".into());}
+    serve_listener(TcpListener::bind(ADDRESS)?,&key,true,true,stopped,deliver)
 }
 fn acknowledgement(seq:u64)->String{
     let response=bridge_protocol::ack(seq);
     format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len())
 }
-fn serve_listener(listener:TcpListener,key:&str,unlimited:bool,mut stopped:impl FnMut()->bool,
+fn serve_listener(listener:TcpListener,key:&str,unlimited:bool,passive_reset:bool,mut stopped:impl FnMut()->bool,
     mut deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>)
     ->Result<(),Box<dyn std::error::Error>>{
     listener.set_nonblocking(true)?;
@@ -213,6 +223,14 @@ fn serve_listener(listener:TcpListener,key:&str,unlimited:bool,mut stopped:impl 
                         if stream.write_all(acknowledgement(f.seq).as_bytes()).is_err(){
                             println!("Bridge retransmission ACK interrupted.");
                         }
+                    }
+                    // Only an authenticated, valid noninitial frame sent
+                    // to a completely fresh passive receiver may request reset.
+                    // Do not publish, acknowledge or log it as an observation.
+                    Ok(f) if passive_reset&&last_committed.is_none()&&f.seq>1=>{
+                        let body=bridge_protocol::PASSIVE_RESET;
+                        let reply=format!("HTTP/1.1 409 Conflict\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
+                        let _=stream.write_all(reply.as_bytes());
                     }
                     Ok(f) if receiver.accept(&f)=>{
                         let reply=acknowledgement(f.seq);
@@ -303,7 +321,7 @@ mod tests{
         let q=std::sync::Arc::new(ObservationQueue::default());
         let producer=q.clone();
         let worker=thread::spawn(move||{
-            serve_listener(listener,KEY,true,||false,|f,stream,reply|
+            serve_listener(listener,KEY,true,false,||false,|f,stream,reply|
                 producer.publish_recoverable(f,||{
                     if f.seq==1{Err(io::Error::other("fixture lost ACK"))}
                     else{stream.write_all(reply)}
@@ -331,6 +349,42 @@ mod tests{
         worker.join().unwrap();
         for expected in [first,second,end]{assert_eq!(q.poll().unwrap().unwrap().0,expected);}
         assert!(q.poll().unwrap().is_none());
+    }
+    #[test]fn fresh_passive_listener_requests_reset_without_accepting_old_history(){
+        use crate::bridge_protocol::{Kind,Snapshot,Command,ResultCode};
+        for passive in [false,true]{
+            let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr=listener.local_addr().unwrap();
+            let worker=thread::spawn(move||{
+                let mut seen=Vec::new();
+                serve_listener(listener,KEY,true,passive,||false,|f,stream,reply|{
+                    seen.push(f);
+                    stream.write_all(reply).map_err(|_|"fixture ACK failed")
+                }).unwrap();
+                seen
+            });
+            let send=|frame:Frame,key:&str|{
+                let body=frame.encode();
+                let req=request("").replace(KEY,key).replace("Content-Length: 30",&format!("Content-Length: {}",body.len()));
+                let mut stream=TcpStream::connect(addr).unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                stream.write_all(format!("{req}\r\n\r\n{body}").as_bytes()).unwrap();
+                let mut reply=String::new();stream.read_to_string(&mut reply).unwrap();reply
+            };
+            let first=fixture_frame();
+            let old=Frame{seq:5,kind:Kind::Snapshot,..first};
+            assert!(send(old,"ffffffffffffffffffffffffffffffff").starts_with("HTTP/1.1 400"));
+            let reply=send(old,KEY);
+            if passive{
+                assert!(reply.starts_with("HTTP/1.1 409"));
+                assert!(reply.ends_with(bridge_protocol::PASSIVE_RESET));
+            }else{assert!(reply.starts_with("HTTP/1.1 400"));}
+            assert!(send(first,KEY).ends_with("OK v3 1"));
+            assert!(send(old,KEY).starts_with("HTTP/1.1 400"));
+            let end=Frame{seq:2,kind:Kind::End,snapshot:Snapshot::EMPTY,command:Command::None,result:ResultCode::None};
+            assert!(send(end,KEY).ends_with("OK v3 2"));
+            assert_eq!(worker.join().unwrap(),vec![first,end]);
+        }
     }
     #[test]fn observation_queue_preserves_fifo_and_distinguishes_close(){
         let q=ObservationQueue::default();

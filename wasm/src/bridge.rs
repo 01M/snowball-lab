@@ -73,6 +73,16 @@ impl Session{
         self.status=if self.phase==Phase::Ending{"Bridge stopping: transport retry"}else{"Bridge waiting: transport retry"};
         Some(delay)
     }
+    pub fn restart_passive(&mut self,frame:Frame,snapshot:Snapshot)->bool{
+        if !self.publishing()||frame.seq<=1||self.pending()!=Some(frame){return false;}
+        // Old queued observations are not acknowledged or replayed into the
+        // new history. The receiver has explicitly declared a history gap.
+        let epoch=self.account_epoch;
+        let key=self.key.clone();
+        self.start(epoch,key,snapshot);
+        self.status="Bridge restarting: passive history gap";
+        true
+    }
     pub fn has_pending(&self)->bool{!self.queue.is_empty()}
     pub fn snapshot_changed(&self,snapshot:Snapshot)->bool{self.last_snapshot!=Some(snapshot)}
     pub fn acknowledged(&mut self,frame:Frame,time:u64){
@@ -228,6 +238,25 @@ mod tests{
         s.observe(Snapshot::EMPTY,None,true);
         let next=s.pending().unwrap();assert_eq!(next.seq,3);
         assert_eq!(s.transport_retry(next),Some(500));
+    }
+    #[test]fn passive_reset_starts_fresh_history_without_acknowledging_old_frames(){
+        let mut s=started();
+        let first=s.pending().unwrap();
+        assert!(!s.restart_passive(first,Snapshot::EMPTY));
+        s.acknowledged(first,1);
+        s.observe(Snapshot::EMPTY,None,true);
+        s.observe(Snapshot::EMPTY,None,true);
+        let pending=s.pending().unwrap();
+        let mut wrong=pending;wrong.seq+=1;
+        assert!(!s.restart_passive(wrong,Snapshot::EMPTY));
+        let snapshot=Snapshot::new(false,Some((4,20,100)),[8,0,0,0]).with_timing(18,6);
+        assert!(s.restart_passive(pending,snapshot));
+        assert_eq!(s.last_ack,None);assert_eq!(s.account_epoch,1);assert_eq!(s.key,"key");
+        let start=s.pending().unwrap();
+        assert_eq!(start.seq,1);assert_eq!(start.kind,Kind::Start);assert_eq!(start.snapshot,snapshot);
+        s.acknowledged(start,2);assert!(!s.has_pending());
+        s.end();let end=s.pending().unwrap();
+        assert!(!s.restart_passive(end,snapshot));assert_eq!(s.phase,Phase::Ending);
     }
     #[test]fn explicit_stop_still_has_a_finite_retry_budget(){
         let mut s=started();let first=s.pending().unwrap();

@@ -2880,6 +2880,12 @@ async fn drain_bridge(){
                 Ok(r) if r.status==200&&r.body.as_slice()==expected.as_bytes()=>{
                     s.acknowledged(frame,now());None
                 },
+                Ok(r) if r.status==409&&r.body.as_slice()==bridge_protocol::PASSIVE_RESET.as_bytes()=>{
+                    if !s.restart_passive(frame,bridge_snapshot()){
+                        s.fail("Bridge stopped: invalid passive reset");
+                    }
+                    None
+                },
                 Ok(r) if matches!(r.status,408|503)=>s.transport_retry(frame),
                 Ok(_)=>{s.fail("Bridge stopped: invalid acknowledgement");None},
                 Err(_)=>s.transport_retry(frame),

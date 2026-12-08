@@ -118,6 +118,9 @@ impl Frame{
     }
 }
 pub fn ack(seq:u64)->String{format!("OK v3 {seq}")}
+// A fresh passive receiver has no evidence of the old stream. It may
+// request a new diagnostic baseline, never acknowledge the missing prefix.
+pub const PASSIVE_RESET:&str="RESET PASSIVE v3";
 
 #[derive(Default)]
 pub struct Receiver{last:u64,ended:bool}
