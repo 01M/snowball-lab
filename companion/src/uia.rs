@@ -603,7 +603,9 @@ impl PlanBridge{
         let stop=Arc::new(AtomicBool::new(false));let flag=stop.clone();
         let worker=thread::spawn(move||{
             let outcome=crate::bridge::serve(unlimited,||flag.load(Ordering::Acquire),
-                |f,stream,reply|producer.publish(f,||stream.write_all(reply)));
+                |f,stream,reply|if unlimited{
+                    producer.publish_recoverable(f,||stream.write_all(reply))
+                }else{producer.publish(f,||stream.write_all(reply))});
             producer.finish(outcome.is_err());
             if let Err(e)=outcome{eprintln!("Bridge: {e}");}
         });
@@ -1197,8 +1199,10 @@ fn observe_after_disconnect()->std::result::Result<(),Box<dyn std::error::Error>
     loop{
         // All previous receiver output is complete before resetting sequence.
         println!("Passive stream reset: waiting for fresh authenticated observations.");
-        let result=crate::bridge::serve(true,||false,|_,stream,reply|
-            stream.write_all(reply).map_err(|_|"snapshot acknowledgement failed"));
+        let result=crate::bridge::serve(true,||false,|_,stream,reply|{
+            if stream.write_all(reply).is_err(){println!("Bridge ACK interrupted; authenticated observation retained.");}
+            Ok(())
+        });
         match result{
             Ok(())=>println!("Passive stream ended; no input."),
             Err(e)=>println!("Passive receiver unavailable: {e}; no input."),

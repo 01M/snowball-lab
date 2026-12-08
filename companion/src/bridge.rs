@@ -13,8 +13,10 @@ struct QueueState{
 }
 
 // One producer, one consumer. Capacity is reserved under the lock before
-// ACK. Consumers cannot read an unacknowledged frame. Any failed delivery
-// invalidates the queue rather than silently dropping an observation.
+// ACK. In the unlimited observation path a failed ACK write does not revoke
+// an already authenticated frame; the identical retransmission is re-ACKed
+// by the same receiver without publishing or logging the frame twice.
+// The bounded path retains the original strict ACK failure semantics.
 #[derive(Default)]
 pub struct ObservationQueue{
     state:std::sync::Mutex<QueueState>,
@@ -22,6 +24,13 @@ pub struct ObservationQueue{
 }
 impl ObservationQueue{
     pub fn publish(&self,frame:Frame,ack:impl FnOnce()->io::Result<()>)->Result<(),&'static str>{
+        self.publish_inner(frame,ack,false)
+    }
+    #[cfg(any(windows,test))]
+    pub fn publish_recoverable(&self,frame:Frame,ack:impl FnOnce()->io::Result<()>)->Result<(),&'static str>{
+        self.publish_inner(frame,ack,true)
+    }
+    fn publish_inner(&self,frame:Frame,ack:impl FnOnce()->io::Result<()>,recoverable:bool)->Result<(),&'static str>{
         let mut state=self.state.lock().map_err(|_|"diagnostic queue lock poisoned")?;
         if state.closed||state.fault.is_some(){return Err("diagnostic queue closed or failed");}
         if state.frames.len()>=OBSERVATION_CAPACITY{
@@ -31,9 +40,12 @@ impl ObservationQueue{
         }
         let received_at=Instant::now();
         if ack().is_err(){
-            state.fault=Some("snapshot acknowledgement failed; restart session");
-            self.changed.notify_all();
-            return Err("snapshot acknowledgement failed; restart session");
+            if !recoverable{
+                state.fault=Some("snapshot acknowledgement failed; restart session");
+                self.changed.notify_all();
+                return Err("snapshot acknowledgement failed; restart session");
+            }
+            println!("Bridge ACK interrupted; authenticated observation retained.");
         }
         state.frames.push_back((frame,received_at));
         self.changed.notify_all();
@@ -160,15 +172,24 @@ fn request_deadline(session:Option<Instant>,now:Instant)->Instant{
     let request=now+Duration::from_secs(2);
     session.map_or(request,|d|d.min(request))
 }
-pub fn serve(unlimited:bool,mut stopped:impl FnMut()->bool,
-    mut deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>)
+pub fn serve(unlimited:bool,stopped:impl FnMut()->bool,
+    deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>)
     ->Result<(),Box<dyn std::error::Error>>{
     let key=std::env::var("SNOWBALL_BRIDGE_KEY").map_err(|_|"set SNOWBALL_BRIDGE_KEY first")?;
     if !bridge_protocol::valid_key(&key){return Err("bridge key must be 32 hexadecimal characters".into());}
-    let listener=TcpListener::bind(ADDRESS)?;
+    serve_listener(TcpListener::bind(ADDRESS)?,&key,unlimited,stopped,deliver)
+}
+fn acknowledgement(seq:u64)->String{
+    let response=bridge_protocol::ack(seq);
+    format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len())
+}
+fn serve_listener(listener:TcpListener,key:&str,unlimited:bool,mut stopped:impl FnMut()->bool,
+    mut deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>)
+    ->Result<(),Box<dyn std::error::Error>>{
     listener.set_nonblocking(true)?;
     let deadline=session_deadline(unlimited,Instant::now());
     let mut receiver=Receiver::default();
+    let mut last_committed=None;
     let mut last_receipt:Option<Instant>=None;
     let mut idle_reported=false;
     let mut rejected=0u64;
@@ -183,10 +204,18 @@ pub fn serve(unlimited:bool,mut stopped:impl FnMut()->bool,
                 if !peer.ip().is_loopback(){continue;}
                 if stream.set_write_timeout(Some(Duration::from_millis(500))).is_err(){continue;}
                 let limit=request_deadline(deadline,Instant::now());
-                match read_request(&mut stream,&key,limit){
+                match read_request(&mut stream,key,limit){
+                    // Only the exact latest committed frame on this live
+                    // authenticated stream may be acknowledged a second time.
+                    // An older frame or a same-sequence mutation is rejected.
+                    Ok(f) if unlimited&&last_committed==Some(f)=>{
+                        last_receipt=Some(Instant::now());idle_reported=false;
+                        if stream.write_all(acknowledgement(f.seq).as_bytes()).is_err(){
+                            println!("Bridge retransmission ACK interrupted.");
+                        }
+                    }
                     Ok(f) if receiver.accept(&f)=>{
-                        let response=bridge_protocol::ack(f.seq);
-                        let reply=format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len());
+                        let reply=acknowledgement(f.seq);
                         last_receipt=Some(Instant::now());idle_reported=false;
                         println!("#{} {} | {} | {} / {}",f.seq,f.kind.wire(),f.snapshot.status.wire(),f.command.wire(),f.result.wire());
                         if f.kind!=bridge_protocol::Kind::End{
@@ -197,6 +226,7 @@ pub fn serve(unlimited:bool,mut stopped:impl FnMut()->bool,
                             println!("accepted: {a} | rejected: {r} | cooldowns: {c} | duplicates: {d}");
                         }
                         deliver(f,&mut stream,reply.as_bytes())?;
+                        last_committed=Some(f);
                         if receiver.ended(){println!("Bridge ended by plugin. Rejected requests: {rejected}");return Ok(());}
                     }
                     refused=>{
@@ -265,6 +295,42 @@ mod tests{
         assert!(q.publish(fixture_frame(),||Err(io::Error::other("fixture failure"))).is_err());
         assert!(q.poll().is_err());
         assert_eq!(q.state.lock().unwrap().frames.len(),1);
+    }
+    #[test]fn unlimited_ack_loss_replays_only_identical_latest_frame_once(){
+        use crate::bridge_protocol::{Kind,Snapshot,Command,ResultCode};
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr=listener.local_addr().unwrap();
+        let q=std::sync::Arc::new(ObservationQueue::default());
+        let producer=q.clone();
+        let worker=thread::spawn(move||{
+            serve_listener(listener,KEY,true,||false,|f,stream,reply|
+                producer.publish_recoverable(f,||{
+                    if f.seq==1{Err(io::Error::other("fixture lost ACK"))}
+                    else{stream.write_all(reply)}
+                })).unwrap();
+        });
+        let send=|frame:Frame|{
+            let body=frame.encode();
+            let req=request("").replace("Content-Length: 30",&format!("Content-Length: {}",body.len()));
+            let mut s=TcpStream::connect(addr).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            s.write_all(format!("{req}\r\n\r\n{body}").as_bytes()).unwrap();
+            let mut reply=String::new();s.read_to_string(&mut reply).unwrap();reply
+        };
+        let first=fixture_frame();
+        assert_eq!(send(first),"");
+        let mut mutation=first;mutation.snapshot.counters[0]+=1;
+        assert!(send(mutation).starts_with("HTTP/1.1 400"));
+        assert!(send(first).ends_with("OK v3 1"));
+        assert!(send(first).ends_with("OK v3 1"));
+        let second=Frame{seq:2,kind:Kind::Snapshot,..first};
+        assert!(send(second).ends_with("OK v3 2"));
+        assert!(send(first).starts_with("HTTP/1.1 400"));
+        let end=Frame{seq:3,kind:Kind::End,snapshot:Snapshot::EMPTY,command:Command::None,result:ResultCode::None};
+        assert!(send(end).ends_with("OK v3 3"));
+        worker.join().unwrap();
+        for expected in [first,second,end]{assert_eq!(q.poll().unwrap().unwrap().0,expected);}
+        assert!(q.poll().unwrap().is_none());
     }
     #[test]fn observation_queue_preserves_fifo_and_distinguishes_close(){
         let q=ObservationQueue::default();

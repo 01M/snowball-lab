@@ -2854,7 +2854,7 @@ async fn drain_bridge(){
             if key.as_deref()!=Some(s.key.as_str()){
                 s.fail("Bridge stopped: key changed");return None;
             }
-            s.pop().map(|f|(f,s.key.clone()))
+            s.pending().map(|f|(f,s.key.clone()))
         });
         let Some((frame,key))=pending else{return;};
         let expected=bridge_protocol::ack(frame.seq);
@@ -2868,23 +2868,33 @@ async fn drain_bridge(){
         let current=sync_account();
         let epoch_after=ACTION_EPOCH.get().account;
         let current_key=bridge_key();
-        BRIDGE_SESSION.with_borrow_mut(|s|{
-            if !s.live(){return;}
+        let delay=BRIDGE_SESSION.with_borrow_mut(|s|{
+            if !s.live(){return None;}
             if current!=account||epoch_after!=epoch||s.account_epoch!=epoch{
-                s.fail("Bridge stopped: account changed");return;
+                s.fail("Bridge stopped: account changed");return None;
             }
             if current_key.as_deref()!=Some(key.as_str()){
-                s.fail("Bridge stopped: key changed");return;
+                s.fail("Bridge stopped: key changed");return None;
             }
             match reply{
-                Ok(r) if r.status==200&&r.body.as_slice()==expected.as_bytes()=>s.acknowledged(frame,now()),
-                Ok(_)=>s.fail("Bridge stopped: invalid acknowledgement"),
-                Err(_)=>s.fail("Bridge stopped: transport unavailable"),
+                Ok(r) if r.status==200&&r.body.as_slice()==expected.as_bytes()=>{
+                    s.acknowledged(frame,now());None
+                },
+                Ok(r) if matches!(r.status,408|503)=>s.transport_retry(frame),
+                Ok(_)=>{s.fail("Bridge stopped: invalid acknowledgement");None},
+                Err(_)=>s.transport_retry(frame),
             }
         });
         guard.in_flight=false;
+        if let Some(ms)=delay{
+            // The pinned SDK sleep takes milliseconds. The next iteration
+            // revalidates account/key and retries only the same observation.
+            sunbird::plugin::host::sleep(ms).await;
+        }
     }
-    BRIDGE_SESSION.with_borrow_mut(|s|{if s.has_pending(){s.fail("Bridge stopped: drain limit reached");}});
+    // Yield to the host before draining a subsequent bounded slice.
+    drop(guard);
+    schedule_bridge();
 }
 async fn bridge_control(tag:Hook)->Result<(),String>{
     if !diagnostics_active()||DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticStatus{return Ok(());}

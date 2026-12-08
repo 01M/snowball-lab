@@ -2,6 +2,7 @@
 use crate::bridge_protocol::{Command,Frame,Kind,ResultCode,Snapshot};
 use std::collections::VecDeque;
 const LIMIT:usize=16;
+const TRANSPORT_RETRY_LIMIT:u32=8;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Phase{Idle,Starting,Active,Ending,Ended,Failed}
 pub struct Session{
@@ -10,13 +11,14 @@ pub struct Session{
     pub last_ack:Option<u64>,
     pub last_ack_time:Option<u64>,
     next:u64,
+    transport_failures:u32,
     queue:VecDeque<Frame>,
     last_snapshot:Option<Snapshot>,
     pub account_epoch:u64,
     pub key:String,
 }
 impl Default for Session{
-    fn default()->Self{Self{phase:Phase::Idle,status:"Bridge not started",last_ack:None,last_ack_time:None,next:1,
+    fn default()->Self{Self{phase:Phase::Idle,status:"Bridge not started",last_ack:None,last_ack_time:None,next:1,transport_failures:0,
         queue:VecDeque::new(),last_snapshot:None,account_epoch:0,key:String::new()}}
 }
 impl Session{
@@ -51,12 +53,29 @@ impl Session{
         self.phase=Phase::Ending;self.status="Bridge stopping";
         self.enqueue(Kind::End,Snapshot::EMPTY,Command::None,ResultCode::None);
     }
-    pub fn pop(&mut self)->Option<Frame>{if self.live(){self.queue.pop_front()}else{None}}
+    // The head is retained until its exact acknowledgement arrives. No
+    // mutation, sequence change or action request is involved in retrying it.
+    pub fn pending(&self)->Option<Frame>{if self.live(){self.queue.front().copied()}else{None}}
+    pub fn transport_retry(&mut self,frame:Frame)->Option<u32>{
+        if !self.live(){return None;}
+        if self.pending()!=Some(frame){self.fail("Bridge stopped: retry frame mismatch");return None;}
+        if self.transport_failures>=TRANSPORT_RETRY_LIMIT{
+            self.fail("Bridge stopped: transport retry budget exhausted");return None;
+        }
+        let delay=500u32.checked_shl(self.transport_failures.min(4)).unwrap_or(8000);
+        self.transport_failures+=1;
+        self.status="Bridge waiting: transport retry";
+        Some(delay)
+    }
     pub fn has_pending(&self)->bool{!self.queue.is_empty()}
     pub fn snapshot_changed(&self,snapshot:Snapshot)->bool{self.last_snapshot!=Some(snapshot)}
     pub fn acknowledged(&mut self,frame:Frame,time:u64){
         if !self.live(){return;}
-        if self.last_ack.unwrap_or(0).checked_add(1)!=Some(frame.seq){self.fail("Bridge stopped: unexpected acknowledgement");return;}
+        if self.last_ack.unwrap_or(0).checked_add(1)!=Some(frame.seq)||self.pending()!=Some(frame){
+            self.fail("Bridge stopped: unexpected acknowledgement");return;
+        }
+        self.queue.pop_front();
+        self.transport_failures=0;
         self.last_ack=Some(frame.seq);self.last_ack_time=Some(time);
         if frame.kind==Kind::End{self.phase=Phase::Ended;self.status="Bridge stopped";self.key.clear();}
         else if self.phase!=Phase::Ending{self.phase=Phase::Active;self.status="Bridge acknowledged";}
@@ -145,21 +164,21 @@ mod tests{
         }}}
     }
     #[test]fn ordered_start_event_stop(){
-        let mut s=started();let f=s.pop().unwrap();assert_eq!(f.kind,Kind::Start);
+        let mut s=started();let f=s.pending().unwrap();assert_eq!(f.kind,Kind::Start);
         s.acknowledged(f,10);assert_eq!(s.phase,Phase::Active);
         s.observe(Snapshot::EMPTY,Some((Command::Collect,ResultCode::Cooldown)),false);
-        s.end();let f=s.pop().unwrap();assert_eq!(f.seq,2);s.acknowledged(f,11);
-        let f=s.pop().unwrap();assert_eq!(f.kind,Kind::End);s.acknowledged(f,12);
+        s.end();let f=s.pending().unwrap();assert_eq!(f.seq,2);s.acknowledged(f,11);
+        let f=s.pending().unwrap();assert_eq!(f.kind,Kind::End);s.acknowledged(f,12);
         assert_eq!(s.phase,Phase::Ended);assert!(s.key.is_empty());assert_eq!(s.last_ack,Some(3));
     }
     #[test]fn unchanged_state_does_not_send(){
-        let mut s=started();s.pop();s.observe(Snapshot::EMPTY,None,false);assert!(!s.has_pending());
-        s.observe(Snapshot::EMPTY,None,true);assert_eq!(s.pop().unwrap().kind,Kind::Snapshot);
+        let mut s=started();let first=s.pending().unwrap();s.acknowledged(first,1);s.observe(Snapshot::EMPTY,None,false);assert!(!s.has_pending());
+        s.observe(Snapshot::EMPTY,None,true);assert_eq!(s.pending().unwrap().kind,Kind::Snapshot);
     }
     #[test]fn unrelated_passive_observations_do_not_consume_sequence_or_queue(){
         let snapshot=Snapshot::new(false,Some((12,20,424)),[1,0,0,0]).with_timing(18,6);
         let mut s=Session::default();s.start(1,"key".into(),snapshot);
-        let f=s.pop().unwrap();s.acknowledged(f,1);
+        let f=s.pending().unwrap();s.acknowledged(f,1);
         for _ in 0..50_000{
             assert!(!s.snapshot_changed(snapshot));
             s.observe(snapshot,None,false);
@@ -168,20 +187,44 @@ mod tests{
         let changed=Snapshot::new(false,Some((11,20,434)),[2,0,0,0]).with_timing(18,6);
         assert!(s.snapshot_changed(changed));
         s.observe(changed,Some((Command::Throw,ResultCode::Hit)),false);
-        assert_eq!(s.pop().unwrap().seq,2);
+        let second=s.pending().unwrap();assert_eq!(second.seq,2);s.acknowledged(second,2);
         assert!(!s.has_pending());
+    }
+    #[test]fn transport_retries_retain_exact_head_and_fifo(){
+        let mut s=started();let first=s.pending().unwrap();
+        s.observe(Snapshot::EMPTY,None,true);
+        let mut delays=Vec::new();
+        for _ in 0..TRANSPORT_RETRY_LIMIT{
+            delays.push(s.transport_retry(first).unwrap());
+            assert_eq!(s.pending(),Some(first));
+            assert_eq!(s.last_ack,None);
+        }
+        assert_eq!(delays,vec![500,1000,2000,4000,8000,8000,8000,8000]);
+        s.acknowledged(first,11);
+        let second=s.pending().unwrap();assert_eq!(second.seq,2);
+        assert_eq!(s.transport_retry(second),Some(500));
+        s.acknowledged(second,12);assert!(!s.has_pending());assert_eq!(s.last_ack,Some(2));
+    }
+    #[test]fn retry_exhaustion_and_changed_frame_fail_closed(){
+        let mut s=started();let first=s.pending().unwrap();
+        for _ in 0..TRANSPORT_RETRY_LIMIT{assert!(s.transport_retry(first).is_some());}
+        assert_eq!(s.transport_retry(first),None);assert_eq!(s.phase,Phase::Failed);
+        assert_eq!(s.last_ack,None);assert!(!s.has_pending());assert!(s.key.is_empty());
+        let mut s=started();let mut wrong=s.pending().unwrap();wrong.snapshot.counters[0]+=1;
+        assert_eq!(s.transport_retry(wrong),None);assert_eq!(s.phase,Phase::Failed);
+        let mut s=started();s.acknowledged(wrong,1);assert_eq!(s.phase,Phase::Failed);
     }
     #[test]fn queue_overflow_fails_closed(){
         let mut s=started();for _ in 0..LIMIT{s.observe(Snapshot::EMPTY,None,true);}
-        assert_eq!(s.phase,Phase::Failed);assert!(s.pop().is_none());assert!(s.key.is_empty());
+        assert_eq!(s.phase,Phase::Failed);assert!(s.pending().is_none());assert!(s.key.is_empty());
     }
     #[test]fn failure_clears_pending_and_ignores_late_ack(){
-        let mut s=started();let f=s.pop().unwrap();s.observe(Snapshot::EMPTY,None,true);
+        let mut s=started();let f=s.pending().unwrap();s.observe(Snapshot::EMPTY,None,true);
         s.fail("account changed");s.acknowledged(f,10);assert_eq!(s.phase,Phase::Failed);assert!(!s.has_pending());
-        s.observe(Snapshot::EMPTY,None,true);assert!(s.pop().is_none());
+        s.observe(Snapshot::EMPTY,None,true);assert!(s.pending().is_none());
     }
     #[test]fn ack_sequence_checked(){
-        let mut s=started();let mut f=s.pop().unwrap();f.seq=2;s.acknowledged(f,1);assert_eq!(s.phase,Phase::Failed);
+        let mut s=started();let mut f=s.pending().unwrap();f.seq=2;s.acknowledged(f,1);assert_eq!(s.phase,Phase::Failed);
     }
     #[test]fn classification_does_not_claim_unverified_success(){
         assert_eq!(classify(Command::Throw,ResultCode::Hit,"waiting for fresh stats"),Some((Command::Throw,ResultCode::Unverified)));
