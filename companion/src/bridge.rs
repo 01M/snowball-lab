@@ -193,23 +193,76 @@ fn acknowledgement(seq:u64)->String{
     let response=bridge_protocol::ack(seq);
     format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len())
 }
-fn serve_listener(listener:TcpListener,key:&str,unlimited:bool,passive_reset:bool,mut stopped:impl FnMut()->bool,
-    mut deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>)
+// Lifetime of authenticated observation evidence is not the lifetime of a
+// TCP listening socket. Rebinding the socket must not reset sequence or ACK
+// deduplication. Delivery/queue faults remain separate, terminal errors.
+#[derive(Default)]
+struct ListenerSession{
+    receiver:Receiver,
+    last_committed:Option<Frame>,
+    last_receipt:Option<Instant>,
+    idle_reported:bool,
+    rejected:u64,
+}
+enum ListenerExit{Finished,Transport(io::Error)}
+fn serve_listener(listener:TcpListener,key:&str,unlimited:bool,passive_reset:bool,stopped:impl FnMut()->bool,
+    deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>)
     ->Result<(),Box<dyn std::error::Error>>{
-    listener.set_nonblocking(true)?;
+    serve_listener_with(listener,key,unlimited,passive_reset,stopped,deliver,
+        |address|TcpListener::bind(address),|listener|listener.accept())
+}
+fn serve_listener_with(mut listener:TcpListener,key:&str,unlimited:bool,passive_reset:bool,mut stopped:impl FnMut()->bool,
+    mut deliver:impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>,
+    mut bind:impl FnMut(std::net::SocketAddr)->io::Result<TcpListener>,
+    mut accept:impl FnMut(&TcpListener)->io::Result<(TcpStream,std::net::SocketAddr)>)
+    ->Result<(),Box<dyn std::error::Error>>{
+    let address=listener.local_addr()?;
     let deadline=session_deadline(unlimited,Instant::now());
-    let mut receiver=Receiver::default();
-    let mut last_committed=None;
-    let mut last_receipt:Option<Instant>=None;
-    let mut idle_reported=false;
-    let mut rejected=0u64;
+    let mut session=ListenerSession::default();
     println!("Bridge v3 listening on {ADDRESS}; {}. No UI actions.",if unlimited{"no fixed session duration"}else{"30-minute maximum session"});
-    while deadline.is_none_or(|d|Instant::now()<d)&&!stopped(){
-        if !idle_reported&&last_receipt.is_some_and(|t|t.elapsed()>Duration::from_secs(60)){
-            println!("No snapshot for 60s; last observation may be stale. No heartbeat guarantee.");
-            idle_reported=true;
+    loop{
+        let exit=match listener.set_nonblocking(true){
+            Ok(())=>receive_segment(&mut session,key,unlimited,passive_reset,deadline,
+                &mut stopped,&mut deliver,||accept(&listener))?,
+            Err(e)=>ListenerExit::Transport(e),
+        };
+        match exit{
+            ListenerExit::Finished=>return Ok(()),
+            ListenerExit::Transport(e) if !unlimited=>return Err(e.into()),
+            ListenerExit::Transport(e)=>{
+                // Never declare a new stream or clear the consumer queue.
+                // Keep the receiver's exact last committed frame across
+                // the replacement socket, including any interrupted ACK.
+                println!("Bridge listener unavailable: {e}; retaining observation history.");
+                drop(listener);
+                let mut failed=0u32;
+                loop{
+                    if stopped(){return Ok(());}
+                    match bind(address){
+                        Ok(rebound)=>{listener=rebound;break;},
+                        Err(e)=>{
+                            failed=failed.saturating_add(1);
+                            if failed==1||failed%20==0{println!("Bridge listener rebind unavailable: {e}");}
+                            thread::sleep(Duration::from_millis(250));
+                        }
+                    }
+                }
+                println!("Bridge listener rebound: same observation history retained.");
+            },
         }
-        match listener.accept(){
+    }
+}
+fn receive_segment(session:&mut ListenerSession,key:&str,unlimited:bool,passive_reset:bool,deadline:Option<Instant>,
+    stopped:&mut impl FnMut()->bool,deliver:&mut impl FnMut(Frame,&mut TcpStream,&[u8])->Result<(),&'static str>,
+    mut accept:impl FnMut()->io::Result<(TcpStream,std::net::SocketAddr)>)
+    ->Result<ListenerExit,Box<dyn std::error::Error>>{
+    let ListenerSession{receiver,last_committed,last_receipt,idle_reported,rejected}=session;
+    while deadline.is_none_or(|d|Instant::now()<d)&&!stopped(){
+        if !*idle_reported&&last_receipt.is_some_and(|t|t.elapsed()>Duration::from_secs(60)){
+            println!("No snapshot for 60s; last observation may be stale. No heartbeat guarantee.");
+            *idle_reported=true;
+        }
+        match accept(){
             Ok((mut stream,peer))=>{
                 if !peer.ip().is_loopback(){continue;}
                 if stream.set_write_timeout(Some(Duration::from_millis(500))).is_err(){continue;}
@@ -218,8 +271,8 @@ fn serve_listener(listener:TcpListener,key:&str,unlimited:bool,passive_reset:boo
                     // Only the exact latest committed frame on this live
                     // authenticated stream may be acknowledged a second time.
                     // An older frame or a same-sequence mutation is rejected.
-                    Ok(f) if unlimited&&last_committed==Some(f)=>{
-                        last_receipt=Some(Instant::now());idle_reported=false;
+                    Ok(f) if unlimited&&*last_committed==Some(f)=>{
+                        *last_receipt=Some(Instant::now());*idle_reported=false;
                         if stream.write_all(acknowledgement(f.seq).as_bytes()).is_err(){
                             println!("Bridge retransmission ACK interrupted.");
                         }
@@ -234,7 +287,7 @@ fn serve_listener(listener:TcpListener,key:&str,unlimited:bool,passive_reset:boo
                     }
                     Ok(f) if receiver.accept(&f)=>{
                         let reply=acknowledgement(f.seq);
-                        last_receipt=Some(Instant::now());idle_reported=false;
+                        *last_receipt=Some(Instant::now());*idle_reported=false;
                         println!("#{} {} | {} | {} / {}",f.seq,f.kind.wire(),f.snapshot.status.wire(),f.command.wire(),f.result.wire());
                         if f.kind!=bridge_protocol::Kind::End{
                             if let Some((b,c,m))=f.snapshot.inventory{println!("inventory: {b}/{c} | coins: {m}");}
@@ -244,13 +297,13 @@ fn serve_listener(listener:TcpListener,key:&str,unlimited:bool,passive_reset:boo
                             println!("accepted: {a} | rejected: {r} | cooldowns: {c} | duplicates: {d}");
                         }
                         deliver(f,&mut stream,reply.as_bytes())?;
-                        last_committed=Some(f);
-                        if receiver.ended(){println!("Bridge ended by plugin. Rejected requests: {rejected}");return Ok(());}
+                        *last_committed=Some(f);
+                        if receiver.ended(){println!("Bridge ended by plugin. Rejected requests: {rejected}");return Ok(ListenerExit::Finished);}
                     }
                     refused=>{
-                        rejected=rejected.saturating_add(1);
+                        *rejected=rejected.saturating_add(1);
                         let reason=match refused{Ok(_)=>"invalid sequence or session ended",Err(reason)=>reason};
-                        if rejected<=5||rejected%20==0{println!("Rejected bridge request #{rejected}: {reason}");}
+                        if *rejected<=5||*rejected%20==0{println!("Rejected bridge request #{rejected}: {reason}");}
                         let reply=match reason{
                             "TCP request deadline exceeded"=>b"HTTP/1.1 408 Request Timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice(),
                             _=>b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice(),
@@ -260,11 +313,12 @@ fn serve_listener(listener:TcpListener,key:&str,unlimited:bool,passive_reset:boo
                 }
             }
             Err(e) if e.kind()==io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(50)),
-            Err(e)=>return Err(e.into()),
+            Err(e) if e.kind()==io::ErrorKind::Interrupted=>continue,
+            Err(e)=>return Ok(ListenerExit::Transport(e)),
         }
     }
     println!("Bridge session {}. Rejected requests: {rejected}",if unlimited{"stopped"}else{"stopped or expired"});
-    Ok(())
+    Ok(ListenerExit::Finished)
 }
 #[cfg(test)]
 mod tests{
@@ -349,6 +403,76 @@ mod tests{
         worker.join().unwrap();
         for expected in [first,second,end]{assert_eq!(q.poll().unwrap().unwrap().0,expected);}
         assert!(q.poll().unwrap().is_none());
+    }
+    #[test]fn listener_rebind_preserves_authenticated_sequence_and_lost_ack(){
+        use crate::bridge_protocol::{Kind,Snapshot,Command,ResultCode};
+        let initial=TcpListener::bind("127.0.0.1:0").unwrap();
+        let initial_addr=initial.local_addr().unwrap();
+        let replacement=TcpListener::bind("127.0.0.1:0").unwrap();
+        let replacement_addr=replacement.local_addr().unwrap();
+        let worker=thread::spawn(move||{
+            let mut seen=Vec::new();
+            let mut replacement=Some(replacement);
+            let mut accepted=0u32;
+            let mut injected=false;
+            let mut bind_attempts=0u32;
+            serve_listener_with(initial,KEY,true,false,||false,|f,stream,reply|{
+                seen.push(f);
+                // Simulate an interrupted ACK on the original socket.
+                if f.seq==1{Ok(())}else{stream.write_all(reply).map_err(|_|"fixture ACK failed")}
+            },|address|{
+                assert_eq!(address,initial_addr);
+                bind_attempts+=1;
+                if bind_attempts==1{return Err(io::Error::other("fixture bind unavailable"));}
+                replacement.take().ok_or_else(||io::Error::other("unexpected additional rebind"))
+            },|listener|{
+                if accepted==1&&!injected{
+                    injected=true;
+                    return Err(io::Error::other("fixture listener failure"));
+                }
+                let result=listener.accept();
+                if result.is_ok(){accepted+=1;}
+                result
+            }).unwrap();
+            assert!(injected);assert_eq!(bind_attempts,2);
+            seen
+        });
+        let send=|address,frame:Frame|{
+            let body=frame.encode();
+            let req=request("").replace("Content-Length: 30",&format!("Content-Length: {}",body.len()));
+            let mut stream=TcpStream::connect(address).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            stream.write_all(format!("{req}\r\n\r\n{body}").as_bytes()).unwrap();
+            let mut reply=String::new();stream.read_to_string(&mut reply).unwrap();reply
+        };
+        let first=fixture_frame();
+        assert_eq!(send(initial_addr,first),"");
+        let mut mutation=first;mutation.snapshot.counters[0]+=1;
+        assert!(send(replacement_addr,mutation).starts_with("HTTP/1.1 400"));
+        assert!(send(replacement_addr,first).ends_with("OK v3 1"));
+        let gap=Frame{seq:4,kind:Kind::Snapshot,..first};
+        assert!(send(replacement_addr,gap).starts_with("HTTP/1.1 400"));
+        let second=Frame{seq:2,kind:Kind::Snapshot,..first};
+        assert!(send(replacement_addr,second).ends_with("OK v3 2"));
+        let end=Frame{seq:3,kind:Kind::End,snapshot:Snapshot::EMPTY,command:Command::None,result:ResultCode::None};
+        assert!(send(replacement_addr,end).ends_with("OK v3 3"));
+        assert_eq!(worker.join().unwrap(),vec![first,second,end]);
+    }
+    #[test]fn bounded_listener_does_not_rebind_after_transport_error(){
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+        let error=serve_listener_with(listener,KEY,false,false,||false,|_,_,_|panic!("no frame expected"),
+            |_|panic!("bounded receiver must not rebind"),
+            |_|Err(io::Error::other("fixture listener failure"))).unwrap_err();
+        assert_eq!(error.to_string(),"fixture listener failure");
+    }
+    #[test]fn listener_rebind_observes_stop_even_while_bind_is_unavailable(){
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+        let stop=std::cell::Cell::new(false);
+        let mut calls=0;
+        serve_listener_with(listener,KEY,true,false,||stop.get(),|_,_,_|panic!("no frame expected"),
+            |_|{calls+=1;stop.set(true);Err(io::Error::other("fixture bind unavailable"))},
+            |_|Err(io::Error::other("fixture listener failure"))).unwrap();
+        assert_eq!(calls,1);
     }
     #[test]fn fresh_passive_listener_requests_reset_without_accepting_old_history(){
         use crate::bridge_protocol::{Kind,Snapshot,Command,ResultCode};
