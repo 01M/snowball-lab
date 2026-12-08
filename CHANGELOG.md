@@ -1,9 +1,15 @@
 # Changelog
 
+## 2.2.1-dev.8 — session presentation module (development)
+
+- Move Session current-segment review, retained archive, journal views, analytics, balance chart and explicit journal export into ui/session.rs.
+- Keep shared pagination, account state, observer, storage, screen dispatch, historical snapshot selection and existing export checks unchanged. The review match arm becomes a function receiving the same snapshot and archive reference; closure early-return behavior and subsequent archive rendering are preserved.
+- Mechanical extraction only; SDK and UI behavior unchanged by design. CI pending.
+
 ## 2.2.1-dev.7 — leaderboard presentation module (development)
 
 - Move the leaderboard scores, trend charts and personal rank history rendering into ui/leaderboard.rs, leaving shared pagination, receipt formatting, state and observer unchanged. Only board_view is exported within the crate; use explicit imports and crate-root SDK bindings.
-- Preserve function bodies, translations, chart fallback, shared Rc snapshot and UI call sites. SDK unchanged. CI pending. No stable release preparation.
+- Preserve function bodies, translations, chart fallback, shared Rc snapshot and UI call sites. SDK unchanged. [CI #131](https://github.com/01M/snowball-lab/actions/runs/48144881363) passed 260/260 native tests, 12/12 manifest tests, both benchmarks and WASM build. No stable release preparation.
 
 ## 2.2.1-dev.6 — shared UI components (development)
 
