@@ -1993,7 +1993,7 @@ fn content(screen: Hook) -> Result<Node,String>{
         if section==SessionSection::Analytics{journal_summary_view(&root)?;return Ok(root);}
     }
     let archive=if screen==Hook::Session||t.state.is_none(){ARCHIVE.with_borrow(Clone::clone)}else{None};
-    let Some(s)=t.state else{
+    let Some(s)=t.state.as_ref() else{
         if let Some(r)=archive.as_ref().and_then(Archive::last){
             text(&root,"HISTORICAL · Not current · Fresh /stats required",TextStyle::Heading,Some(GOLD))?;
             if screen==Hook::Overview{
@@ -2023,11 +2023,11 @@ fn content(screen: Hook) -> Result<Node,String>{
         Hook::Overview=>{
             // Primary snapshot values first, then upgrades; session context
             // stays secondary. Stale and historical warnings remain visible.
-            overview_metrics(&root,&s)?;
+            overview_metrics(&root,s)?;
             divider(&root)?;text(&root,"Upgrades",TextStyle::Heading,None)?;
             let ups=grid_node(2)?;
             let shovel=if t.stale.is_none(){
-                SHOP.with_borrow(|q|q.as_ref().and_then(|q|q.input(&s)).map(|i|i.current[1]))
+                SHOP.with_borrow(|q|q.as_ref().and_then(|q|q.input(s)).map(|i|i.current[1]))
             }else{None};
             let effects=[
                 lf!("Capacity: {}","Вместимость: {}",s.capacity),
@@ -2048,7 +2048,7 @@ fn content(screen: Hook) -> Result<Node,String>{
                 }else{text(&root,"No recorded throws",TextStyle::Muted,None)?;}
             }
          }
-        Hook::Session=>session_review(&root,&t,&s,archive.as_ref(),save_status)?,
+        Hook::Session=>session_review(&root,&t,s,archive.as_ref(),save_status)?,
         _=>{}
     }
     if screen==Hook::Session&&SESSION_DETAILS.get(){
