@@ -824,7 +824,7 @@ fn await_unlimited_result(automation:&mut IUIAutomation,hwnd:windows::Win32::Fou
     let mut last_reinit=None;
     let mut waiting_reported=false;
     let mut late_reported=false;
-    let mut probe_attempted=false;
+    let mut probe_backoff=crate::cycle::CheckpointBackoff::default();
     let mut probe_gate=crate::cycle::ResumeGate::default();
     loop{
         if window_identity(hwnd)!=Some(identity){return Err("bound window identity changed while awaiting result".into());}
@@ -865,21 +865,22 @@ fn await_unlimited_result(automation:&mut IUIAutomation,hwnd:windows::Win32::Fou
             if window_identity(hwnd)!=Some(identity){return Err("bound window identity changed before result settlement".into());}
             if WindowState::read(hwnd)!=WindowState::Foreground{pending.sample(false);continue;}
             if settled.result!=crate::bridge_protocol::ResultCode::None{
-                if probe_attempted{println!("Recovery settled: original result verified.");}
+                if probe_backoff.attempted(){println!("Recovery settled: original result verified.");}
                 else if late_reported||waiting_reported{println!("Late Tracker result verified; original action settled.");}
             }
             return Ok(settled);
         }
-        // A missing response does not imply failure or success. A single
-        // guarded read-only probe can establish the current state.
-        let can_probe=crate::cycle::checkpoint_due(accepted.elapsed(),probe_attempted,
+        // A missing response does not imply failure or success. Only
+        // read-only probes may be repeated, with backoff and fresh readiness.
+        let can_probe=probe_backoff.due(Instant::now(),accepted,
             pending.has_result()||pending.has_checkpoint(),ready);
         if probe_gate.sample(can_probe){
             let mut observed=None;
             drain_recovery_frames(bridge,&mut pending,&mut observed)?;
             if pending.has_result()||pending.has_checkpoint(){probe_gate.sample(false);continue;}
-            probe_attempted=true;
-            println!("Recovery started: original result unverified; gameplay input paused.");
+            if !probe_backoff.attempted(){
+                println!("Recovery started: original result unverified; gameplay input paused.");
+            }
             println!("Recovery probe: guarded read-only /stats; no gameplay retry.");
             let latest=pending.latest();
             match run_setup_query(automation,hwnd,label,bridge,latest,Command::Stats,
@@ -891,7 +892,12 @@ fn await_unlimited_result(automation:&mut IUIAutomation,hwnd:windows::Win32::Fou
                     println!("Recovery waiting: read-only probe incomplete; {e}; no gameplay input.");
                 }
             }
+            let delay=probe_backoff.completed(Instant::now());
+            if !pending.has_result()&&!pending.has_checkpoint(){
+                println!("Recovery probe incomplete: next read-only attempt no sooner than {}s.",delay.as_secs());
+            }
             pending.sample(false);
+            probe_gate.sample(false);
             continue;
         }
         thread::sleep(Duration::from_millis(500));
@@ -1182,7 +1188,7 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
         }
         if p.phase==Phase::Initial&&setup_readiness(&s,label)==SetupReadiness::Ready{
             if let Some(pending)=recovery.as_deref(){
-                if pending.has_result(){return Ok(pending.latest());}
+                if pending.has_result()||pending.has_checkpoint(){return Ok(pending.latest());}
             }
         }
         if p.phase==Phase::Finished{
@@ -1200,6 +1206,9 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
             if let Outcome::Act(action)=outcome{
                 if let Some(pending)=recovery.as_deref_mut(){
                     drain_recovery_frames(bridge,pending,&mut observed)?;
+                    if action==Action::Type&&(pending.has_result()||pending.has_checkpoint()){
+                        return Ok(pending.latest());
+                    }
                 }else if bridge.poll()?.is_some(){return Err("Tracker changed before setup UI action".into());}
                 let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
                 if action==Action::Submit{submitted_at=Some(Instant::now());}
@@ -1207,12 +1216,17 @@ fn run_setup_query(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HW
                     Some(deadline.min(phase_start+Duration::from_secs(8))),||{
                         if let Some(pending)=recovery.as_deref_mut(){
                             drain_recovery_frames(bridge,pending,&mut observed)?;
+                            if action==Action::Type&&(pending.has_result()||pending.has_checkpoint()){
+                                return Err("Recovery evidence arrived before probe input".into());
+                            }
                         }else if bridge.poll()?.is_some(){return Err("Tracker changed during setup guard".into());}
                         Ok(())
                     })?;
                 if accepted&&action==Action::Submit{
                     if let Some(pending)=recovery.as_deref_mut(){
-                        pending.begin_checkpoint_after(submitted_at.ok_or("missing recovery probe submission time")?)?;
+                        if !pending.has_checkpoint(){
+                            pending.begin_checkpoint_after(submitted_at.ok_or("missing recovery probe submission time")?)?;
+                        }
                     }
                 }
                 outcome=p.action_result(action,accepted);

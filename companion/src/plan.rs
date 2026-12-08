@@ -75,6 +75,7 @@ pub struct PendingResult{
     submitted:std::time::Instant,
     result:Option<ResultCode>,
     checkpoint_after:Option<std::time::Instant>,
+    last_probe_after:Option<std::time::Instant>,
     checkpoint:bool,
     gate:crate::cycle::ResumeGate,
     faulted:bool,
@@ -82,7 +83,7 @@ pub struct PendingResult{
 #[cfg(any(windows,test))]
 impl PendingResult{
     pub fn new(before:Frame,command:Command,submitted:std::time::Instant)->Self{
-        Self{latest:before,command,submitted,result:None,checkpoint_after:None,checkpoint:false,gate:Default::default(),faulted:false}
+        Self{latest:before,command,submitted,result:None,checkpoint_after:None,last_probe_after:None,checkpoint:false,gate:Default::default(),faulted:false}
     }
     pub fn has_result(&self)->bool{self.result.is_some()}
     pub fn has_checkpoint(&self)->bool{self.checkpoint}
@@ -90,10 +91,14 @@ impl PendingResult{
     pub fn faulted(&self)->bool{self.faulted}
     // Called only after a guarded read-only probe has been locally accepted.
     pub fn begin_checkpoint_after(&mut self,sent:std::time::Instant)->Result<(),&'static str>{
-        if self.faulted||self.checkpoint_after.is_some()||self.checkpoint||sent<self.submitted{
+        if self.faulted||self.checkpoint||sent<self.submitted||
+            self.last_probe_after.is_some_and(|last|sent<=last){
             return Err("invalid recovery probe boundary");
         }
-        self.checkpoint_after=Some(sent);
+        // Keep the first accepted probe boundary. A delayed response to
+        // an earlier read-only request may still provide current evidence.
+        if self.checkpoint_after.is_none(){self.checkpoint_after=Some(sent);}
+        self.last_probe_after=Some(sent);
         self.gate.sample(false);
         Ok(())
     }
@@ -347,6 +352,26 @@ mod tests{
         assert_eq!(pending.observe(stats,probe+Duration::from_secs(1)),Ok(false));
         assert_eq!(pending.sample(true),None);
         assert_eq!(pending.sample(true),Some(SettledResult{baseline:stats,result:ResultCode::Hit,checkpoint:true}));
+    }
+    #[test]fn repeated_read_only_probes_preserve_the_first_evidence_boundary(){
+        use std::time::{Instant,Duration};
+        let now=Instant::now();let first=now+crate::cycle::CHECKPOINT_WAIT;
+        let mut before=frame(2,18,424,WireCommand::Stats,ResultCode::Stats);
+        before.snapshot=before.snapshot.with_timing(18,6);
+        let mut stats=frame(3,17,434,WireCommand::Stats,ResultCode::Stats);
+        stats.snapshot=stats.snapshot.with_timing(18,6);
+        let mut pending=PendingResult::new(before,Command::Throw,now);
+        pending.begin_checkpoint_after(first).unwrap();
+        let second=first+Duration::from_secs(60);
+        pending.begin_checkpoint_after(second).unwrap();
+        assert!(pending.begin_checkpoint_after(first).is_err());
+        assert!(pending.begin_checkpoint_after(second).is_err());
+        // The earlier response can remain queued until the next probe.
+        assert_eq!(pending.observe(stats,first+Duration::from_secs(10)),Ok(false));
+        assert!(pending.has_checkpoint());assert!(!pending.has_result());
+        assert_eq!(pending.sample(true),None);
+        assert_eq!(pending.sample(true),Some(SettledResult{baseline:stats,result:ResultCode::None,checkpoint:true}));
+        assert!(pending.begin_checkpoint_after(second+Duration::from_secs(60)).is_err());
     }
     #[test]fn checkpoint_requires_fresh_ordered_stats_and_valid_timing(){
         use std::time::Instant;

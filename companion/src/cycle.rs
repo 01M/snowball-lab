@@ -16,8 +16,28 @@ pub const LATE_RESULT_LIMIT:Duration=Duration::from_secs(120);
 #[cfg(any(windows,test))]
 pub const CHECKPOINT_WAIT:Duration=Duration::from_secs(30);
 #[cfg(any(windows,test))]
-pub fn checkpoint_due(elapsed:Duration,attempted:bool,has_evidence:bool,ready:bool)->bool{
-    elapsed>=CHECKPOINT_WAIT&&!attempted&&!has_evidence&&ready
+pub fn checkpoint_due(elapsed:Duration,backoff_active:bool,has_evidence:bool,ready:bool)->bool{
+    elapsed>=CHECKPOINT_WAIT&&!backoff_active&&!has_evidence&&ready
+}
+// Only read-only diagnostic probes use this schedule. No gameplay action
+// may be replayed as a consequence of a missing observation.
+#[cfg(any(windows,test))]
+#[derive(Default)]
+pub struct CheckpointBackoff{attempts:u32,next:Option<Instant>}
+#[cfg(any(windows,test))]
+impl CheckpointBackoff{
+    pub fn attempted(&self)->bool{self.attempts>0}
+    pub fn due(&self,now:Instant,accepted:Instant,has_evidence:bool,ready:bool)->bool{
+        checkpoint_due(now.saturating_duration_since(accepted),
+            self.next.is_some_and(|next|now<next),has_evidence,ready)
+    }
+    pub fn completed(&mut self,now:Instant)->Duration{
+        let seconds=15u64<<self.attempts.min(2);
+        self.attempts=self.attempts.saturating_add(1);
+        let delay=Duration::from_secs(seconds);
+        self.next=Some(now+delay);
+        delay
+    }
 }
 // One retry of a read-only snapshot, never a control action.
 pub const ELEMENT_NOT_AVAILABLE:u32=0x80040201;
@@ -196,6 +216,22 @@ mod tests{
         assert!(gate.sample(checkpoint_due(CHECKPOINT_WAIT,false,false,true)));
         assert_eq!(LATE_RESULT_LIMIT,Duration::from_secs(120));
         assert_eq!(result_wait(CHECKPOINT_WAIT,Duration::from_secs(8)),ResultWait::Late);
+    }
+    #[test]fn checkpoint_backoff_survives_repeated_missing_probes(){
+        let accepted=Instant::now();
+        let mut retry=CheckpointBackoff::default();
+        assert!(!retry.attempted());
+        let mut now=accepted+CHECKPOINT_WAIT;
+        for i in 0..10_000{
+            assert!(retry.due(now,accepted,false,true));
+            assert!(!retry.due(now,accepted,true,true));
+            assert!(!retry.due(now,accepted,false,false));
+            let delay=retry.completed(now);
+            assert!(retry.attempted());
+            assert_eq!(delay,Duration::from_secs(match i{0=>15,1=>30,_=>60}));
+            assert!(!retry.due(now+delay-Duration::from_millis(1),accepted,false,true));
+            now+=delay;
+        }
     }
     #[test]fn late_result_wait_has_hard_boundary(){
         for normal in [Duration::from_secs(8),Duration::from_secs(30)]{

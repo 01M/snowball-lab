@@ -933,3 +933,8 @@ The unlimited authorized test path retains the original result wait. After 30 se
 ### Unlimited diagnostic checkpoint timing
 
 The checkpoint eligibility threshold is now 30 seconds from local submission acceptance, not a delay imposed on every operation. Original matching evidence still takes priority, and the same two fresh readiness samples remain mandatory. Bounded result expiry stays 120 seconds; startup, per-phase deadlines and cooldown settings are unchanged. The 30-second choice is an initial test parameter, not a measured live latency percentile. A missing checkpoint response is not resolved by changing this threshold.
+
+
+### Read-only probe retry schedule — tests-only candidate
+
+If a recovery stats probe does not establish evidence, the next guarded read-only attempt is eligible after a delay of 15, 30, then at most 60 seconds measured from the preceding attempt's return. The initial checkpoint threshold remains 30 seconds; each retry requires fresh empty-composer observations. No original gameplay action is replayed. A matching original result or validated checkpoint takes priority, and the first locally accepted read-only probe boundary is retained so a delayed observation is not discarded merely because another probe has become eligible. The tests exercise 10,000 simulated retries and delayed evidence from the first request. No claim is made that V3 can distinguish which of multiple read-only probes generated an observation; incomplete drafts, contradictory evidence, unavailable timing, and broken receiver streams remain explicit boundaries. The bounded path is unchanged.
