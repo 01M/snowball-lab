@@ -161,6 +161,13 @@ impl Scheduler{
             _=>Duration::ZERO,
         }
     }
+    // Only call after verified completion. Local acceptance is an estimate,
+    // not proof of server receipt. Never make the action eligible before settlement.
+    #[cfg(any(windows,test))]
+    pub fn completed_throw_from_acceptance(&mut self,accepted_at:Instant,confirmed_at:Instant){
+        let delay=self.throw_delay();
+        self.next_throw=(accepted_at+delay).max(confirmed_at);
+    }
     pub fn completed(&mut self,command:Command,confirmed_at:Instant){
         match command{
             Command::Collect=>self.next_collect=confirmed_at+self.cooldown,
@@ -387,6 +394,19 @@ mod tests{
         s.completed(Command::Collect,collect);
         assert_eq!(s.next(collect+Duration::from_secs(18),0,20),None);
         assert_eq!(s.next(collect+Duration::from_secs(19),0,20),Some(Command::Collect));
+    }
+    #[test]fn unlimited_throw_uses_acceptance_but_never_precedes_confirmation(){
+        let t=Instant::now();
+        let sent=t+THROW_INTERVAL;
+        for ms in [0,1182,2118,2999,3000,4000,15495]{
+            let mut s=Scheduler::with_seed(t,18,6,None).unwrap();
+            let confirmed=sent+Duration::from_millis(ms);
+            s.completed_throw_from_acceptance(sent,confirmed);
+            let due=(sent+THROW_INTERVAL).max(confirmed);
+            assert_eq!(s.next_throw_at(),due);
+            assert_eq!(s.next(due-Duration::from_millis(1),19,20),None);
+            assert_eq!(s.next(due,19,20),Some(Command::Throw));
+        }
     }
     #[test]fn randomized_offline_confirmation_latency_fixture(){
         // Reproducible pseudo-random latencies; no live delay or input changes.

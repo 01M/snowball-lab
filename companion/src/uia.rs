@@ -1414,7 +1414,7 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
     let deadline=cycle_steps.map_or(Some(started+Duration::from_secs(180)),|mode|mode.deadline(started));
     let mut scheduler=if cycle_steps.is_some(){
         let (cooldown,batch)=baseline.snapshot.timing.ok_or("cycle requires validated yield and cooldown from the v3 plugin")?;
-        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, collect yield {batch}; full refill only; throw interval {}ms + 0–{}ms from verified result, confirmation still required.",crate::cycle::THROW_INTERVAL.as_millis(),crate::cycle::THROW_JITTER_MAX_MS);
+        println!("Cycle timing: collect cooldown {cooldown}s + 1s margin, collect yield {batch}; full refill only; throw interval {}ms + 0–{}ms from {}, confirmation still required.",crate::cycle::THROW_INTERVAL.as_millis(),crate::cycle::THROW_JITTER_MAX_MS,if unlimited{"local input acceptance (estimate)"}else{"verified result"});
         Some(crate::cycle::Scheduler::new(Instant::now(),cooldown,batch).ok_or("invalid timing")?)
     }else{None};
     let mut index=0u64;
@@ -1670,11 +1670,16 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
             continue 'cycle;
         }
         if let Some(s)=scheduler.as_mut(){
-            input_accepted_at.ok_or("confirmed cycle action missing local acceptance time")?;
+            let accepted_at=input_accepted_at.ok_or("confirmed cycle action missing local acceptance time")?;
             let confirmed_at=Instant::now();
-            s.completed(command,confirmed_at);
-            if command==Command::Throw{
-                println!("Next throw interval: {} ms (from verified result).",s.next_throw_at().saturating_duration_since(confirmed_at).as_millis());
+            if unlimited&&command==Command::Throw&&!refreshed_checkpoint{
+                s.completed_throw_from_acceptance(accepted_at,confirmed_at);
+                println!("Next throw wait: {} ms (remaining after verified result; local acceptance estimate).",s.next_throw_at().saturating_duration_since(confirmed_at).as_millis());
+            }else{
+                s.completed(command,confirmed_at);
+                if command==Command::Throw{
+                    println!("Next throw interval: {} ms (from verified result).",s.next_throw_at().saturating_duration_since(confirmed_at).as_millis());
+                }
             }
         }
         println!("Step {step}/{total_label}: matching Tracker event observed ({})",confirmed_result.wire());
