@@ -1263,15 +1263,73 @@ fn known_snowball_label(label:&str)->Option<(&str,u8)>{
 fn configured_label_matches(requested:&str,observed:&str)->bool{
     requested==observed||known_snowball_label(requested).is_some_and(|expected|known_snowball_label(observed)==Some(expected))
 }
+// Keep only native identity and the expected label after input has ended.
+// No COM handle, draft contents, scheduler or input history survives here.
+struct PassiveWindow{
+    hwnd:usize,
+    identity:(u32,u32),
+    label:String,
+}
+
+fn passive_recovery_sample(observation:Result<ReadObservation<Snapshot>>,label:&str)
+    ->std::result::Result<bool,Box<dyn std::error::Error>>{
+    if reacquire_reason(&observation).is_some(){return Ok(false);}
+    let Some(s)=strict_snapshot(observation?)? else{return Ok(false);};
+    if s.composer_name!=label{return Err("bound composer changed".into());}
+    Ok(s.document.as_ref()==Some(&s.value))
+}
+
+// A separate diagnostic lifetime, never a continuation of command input.
+// A synchronous provider read may outlast the nominal time budget; it must
+// not block the passive observation receiver.
+fn watch_suspended_uia(window:PassiveWindow)->std::result::Result<(),Box<dyn std::error::Error>>{
+    let started=Instant::now();
+    let deadline=started+Duration::from_secs(120);
+    let hwnd=windows::Win32::Foundation::HWND(window.hwnd as *mut std::ffi::c_void);
+    let _apartment=Apartment::new()?;
+    let automation:IUIAutomation=unsafe{CoCreateInstance(&CUIAutomation,None,CLSCTX_INPROC_SERVER)?};
+    while Instant::now()<deadline{
+        if window_identity(hwnd)!=Some(window.identity){return Err("bound window identity changed".into());}
+        if WindowState::read(hwnd)==WindowState::Foreground{
+            let observation=unsafe{automation.ElementFromHandle(hwnd)}
+                .and_then(|root|snapshot(&automation,&root,true));
+            if window_identity(hwnd)!=Some(window.identity){return Err("bound window identity changed".into());}
+            if Instant::now()>=deadline{break;}
+            if WindowState::read(hwnd)==WindowState::Foreground
+                &&passive_recovery_sample(observation,&window.label)?{
+                println!("Passive UIA read recovered after {} ms since suspension; input remains suspended; manual restart required.",started.elapsed().as_millis());
+                return Ok(());
+            }
+        }
+        thread::sleep(Duration::from_secs(1).min(deadline.saturating_duration_since(Instant::now())));
+    }
+    println!("Passive UIA observation budget expired; recovery not observed; input remains suspended.");
+    Ok(())
+}
+
 fn run_plan(commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>,cycle_steps:Option<crate::cycle::Limit>,auto_setup:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
     let unlimited=matches!(cycle_steps,Some(crate::cycle::Limit::Unlimited));
     let bridge=PlanBridge::start(unlimited);
-    let result=run_plan_input(&bridge,commands,requested_label,own,target,gap,confirm_target,dynamic_target,template,cycle_steps,auto_setup);
+    let mut bound_window=None;
+    let result=run_plan_input(&bridge,commands,requested_label,own,target,gap,confirm_target,dynamic_target,template,cycle_steps,auto_setup,&mut bound_window);
     match result{
         Err(error) if unlimited=>{
             // The input function has returned; all UIA handles and draft
             // state have been dropped. There is no route back into input.
             println!("Input suspended: {error}");
+            if error.downcast_ref::<windows::core::Error>().is_some_and(|e|
+                e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE){
+                if let Some(window)=bound_window{
+                    println!("Passive UIA availability check started (120 s nominal budget); no input.");
+                    if let Err(e)=thread::Builder::new().name("passive-uia".into()).spawn(move||{
+                        if let Err(e)=watch_suspended_uia(window){
+                            println!("Passive UIA observation ended: {e}; input remains suspended.");
+                        }
+                    }){
+                        println!("Passive UIA observation unavailable: {e}; input remains suspended.");
+                    }
+                }
+            }
             // Continue draining the original stream. Frames are already
             // printed by the receiver, so do not print or apply them twice.
             crate::bridge::drain_passive(||bridge.queue.recv_timeout(Duration::from_secs(1)));
@@ -1299,7 +1357,7 @@ fn observe_after_disconnect()->std::result::Result<(),Box<dyn std::error::Error>
         thread::sleep(Duration::from_secs(5));
     }
 }
-fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>,cycle_steps:Option<crate::cycle::Limit>,auto_setup:bool)->std::result::Result<(),Box<dyn std::error::Error>>{
+fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Option<&str>,own:&str,target:&str,gap:u64,confirm_target:bool,dynamic_target:bool,template:Option<&crate::template::Template>,cycle_steps:Option<crate::cycle::Limit>,auto_setup:bool,bound_window:&mut Option<PassiveWindow>)->std::result::Result<(),Box<dyn std::error::Error>>{
     use crate::{plan,bridge_protocol::Kind};
     let unlimited=matches!(cycle_steps,Some(crate::cycle::Limit::Unlimited));
     let total=cycle_steps.map_or(Some(commands.len() as u64),crate::cycle::Limit::total);
@@ -1405,6 +1463,9 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
     if window_identity(hwnd)!=Some(identity){return Err("bound window identity changed".into());}
     if bridge.poll()?.is_some(){return Err("Tracker changed after readiness; no input".into());}
     println!("Bound composer: {label}");
+    if unlimited{
+        *bound_window=Some(PassiveWindow{hwnd:hwnd.0 as usize,identity,label:label.to_owned()});
+    }
     // Only the two fixed, argument-free setup queries are possible here.
     // They never count as gameplay steps or accept purchase arguments.
     if auto_setup{
@@ -2172,6 +2233,27 @@ mod optional_read_tests{
         assert!(idle_sample(Err(Error::from_hresult(HRESULT(0x80040204u32 as i32)).into()),true).is_err());
         assert!(idle_sample(strict_snapshot(ReadObservation::Unavailable(ReadAbsence::AmbiguousComposer)),true).is_err());
         assert!(idle_sample(Err(check_snapshot_window(false,true).unwrap_err()),true).is_err());
+    }
+
+    #[test]
+    fn passive_recovery_reports_only_consistent_same_composer_reads(){
+        let sample=Snapshot{
+            composer_name:"fixture".into(),focused:false,read_only:true,
+            value:"draft".into(),document:Some("draft".into()),
+            suggestions:Vec::new(),argument_lists:Vec::new(),
+        };
+        // This is availability evidence, NOT permission to send input.
+        assert!(passive_recovery_sample(Ok(ReadObservation::Observed(sample.clone())),"fixture").unwrap());
+        assert!(passive_recovery_sample(Ok(ReadObservation::Observed(sample.clone())),"other").is_err());
+        let mut incomplete=sample;
+        incomplete.document=None;
+        assert!(!passive_recovery_sample(Ok(ReadObservation::Observed(incomplete)),"fixture").unwrap());
+        for absence in [ReadAbsence::MissingComposer,ReadAbsence::DraftChanged]{
+            assert!(!passive_recovery_sample(Ok(ReadObservation::Unavailable(absence)),"fixture").unwrap());
+        }
+        assert!(!passive_recovery_sample(Err(Error::from_hresult(HRESULT(crate::cycle::ELEMENT_NOT_AVAILABLE as i32))),"fixture").unwrap());
+        assert!(passive_recovery_sample(Ok(ReadObservation::Unavailable(ReadAbsence::AmbiguousComposer)),"fixture").is_err());
+        assert!(passive_recovery_sample(Err(Error::from_hresult(HRESULT(0x80010108u32 as i32))),"fixture").is_err());
     }
 
     #[test]
