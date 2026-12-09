@@ -183,3 +183,54 @@ fn unverified_checkpoint_preserves_state_but_not_action_count(){
     let next=event(4,17,113,WireCommand::Throw,ResultCode::Miss);
     assert!(plan::verify_cycle_result(settled.baseline,next,Command::Throw,true).is_ok());
 }
+
+
+// Exercise the real read-only observation queue across a full virtual day.
+// No service connection, control effects, keyboard, clipboard or scheduler.
+#[test]
+fn passive_observation_virtual_day_preserves_order_and_timeout_boundaries(){
+    let mut total=0u64;
+    let mut idle=0u64;
+    for _epoch in 0..24{
+        let q=ObservationQueue::default();
+        for seq in 1..=3600u64{
+            if seq%10==0{
+                assert!(q.poll().unwrap().is_none());
+                assert_eq!(q.recv_timeout(Duration::ZERO).unwrap_err(),"diagnostic observation wait timed out");
+                idle+=1;
+            }
+            let frame=Frame{seq,kind:if seq==1{Kind::Start}else{Kind::Snapshot},
+                snapshot:WireSnapshot::new(false,Some((19,20,100)),[0,0,0,0]).with_timing(18,6),
+                command:WireCommand::None,result:ResultCode::None};
+            q.publish(frame,||Ok(())).unwrap();
+            let (received,_)=q.poll().unwrap().unwrap();
+            assert_eq!(received.seq,seq);
+            assert_eq!(received.kind,frame.kind);
+            assert_eq!(received.snapshot,frame.snapshot);
+            assert!(q.poll().unwrap().is_none());
+            total+=1;
+        }
+        q.finish(false);
+        assert!(q.poll().is_err());
+    }
+    assert_eq!(total,86_400);
+    assert_eq!(idle,8_640);
+}
+
+#[test]
+fn passive_observation_overflow_is_explicit_and_never_acks_excess(){
+    let q=ObservationQueue::default();
+    let mut acks=0;
+    for seq in 1..=32u64{
+        let frame=Frame{seq,kind:Kind::Snapshot,
+            snapshot:WireSnapshot::new(false,Some((19,20,100)),[0,0,0,0]),
+            command:WireCommand::None,result:ResultCode::None};
+        q.publish(frame,||{acks+=1;Ok(())}).unwrap();
+    }
+    let frame=Frame{seq:33,kind:Kind::Snapshot,
+        snapshot:WireSnapshot::new(false,Some((19,20,100)),[0,0,0,0]),
+        command:WireCommand::None,result:ResultCode::None};
+    assert!(q.publish(frame,||{acks+=1;Ok(())}).is_err());
+    assert_eq!(acks,32);
+    assert!(q.poll().is_err());
+}

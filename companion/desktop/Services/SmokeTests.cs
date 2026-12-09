@@ -493,6 +493,49 @@ internal static class SmokeTests
                 if (!guarded.InputSuspended || guarded.DeliveryUnverified || guarded.Faulted ||
                     guarded.SuspensionFailureKind != kind || guarded.Confirmed != 0) return 124;
             }
+            // A full virtual day of passive samples through the production
+            // parser and bounded graph. Explicit epoch resets only.
+            var dayReader = new ObservationReader();
+            var dayHistory = new ObservationHistory();
+            var dayOutcome = new SessionOutcome(null);
+            dayOutcome.Observe("Input suspended: clipboard read busy before template submission; no Enter");
+            ulong observedSamples = 0;
+            for (int epoch = 0; epoch < 24; epoch++)
+            {
+                if (epoch != 0)
+                {
+                    if (dayReader.HasIncompleteFrame || dayReader.Faulted) return 125;
+                    dayOutcome.Observe(SessionOutcome.PassiveReset);
+                    dayReader.Reset();
+                    dayHistory.BeginStream();
+                    if (dayHistory.Coins[^1] is not null) return 126;
+                }
+                for (int seq = 1; seq <= 3600; seq++)
+                {
+                    var kind = seq == 1 ? "start" : "snapshot";
+                    var header = $"#{seq} {kind} | observed | none / none";
+                    if (dayReader.Read(header) is not null) return 127;
+                    if (dayReader.Read("inventory: 19/20 | coins: 434") is not null) return 128;
+                    if (dayReader.Read("collect cooldown: 18s | refill threshold: 6") is not null) return 129;
+                    var sample = dayReader.Read("accepted: 0 | rejected: 0 | cooldowns: 0 | duplicates: 0");
+                    if (sample is null || dayReader.Faulted || dayReader.HasIncompleteFrame ||
+                        sample.Header != header || sample.Inventory != "19/20" || sample.Coins != "434") return 130;
+                    dayHistory.Observe(sample.Header);
+                    dayHistory.Observe($"inventory: {sample.Inventory} | coins: {sample.Coins}");
+                    observedSamples++;
+                    if (seq % 60 == 0 &&
+                        (dayHistory.Coins.Length > ObservationHistory.Limit ||
+                         dayHistory.Inventory.Length != dayHistory.Coins.Length)) return 131;
+                }
+            }
+            if (observedSamples != 86_400 || dayHistory.Coins.Length != ObservationHistory.Limit ||
+                dayOutcome.Faulted || !dayOutcome.InputSuspended || dayOutcome.Confirmed != 0 ||
+                dayOutcome.SuspensionFailureKind != "clipboard_read_busy") return 132;
+            // A truncated frame followed by a new header remains a fault.
+            dayReader.Read("#3601 snapshot | observed | none / none");
+            dayReader.Read("#3602 snapshot | observed | none / none");
+            if (!dayReader.Faulted || dayReader.HasIncompleteFrame ||
+                dayReader.Read("inventory: 19/20 | coins: 434") is not null) return 133;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }
