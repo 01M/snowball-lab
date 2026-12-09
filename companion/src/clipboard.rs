@@ -46,6 +46,12 @@ fn observe_payload(template:&Template)->PayloadRead{
 // The expected sequence belongs to the original caller. Never adopt a
 // new sequence, modify the clipboard, or treat a failed read as verification.
 pub fn observe_bound(template:&Template,expected:u32)->ClipboardHealth{
+    crate::session_health::retry_bound_read(
+        ||observe_bound_once(template,expected),
+        ||std::thread::sleep(std::time::Duration::from_millis(50)),
+    )
+}
+fn observe_bound_once(template:&Template,expected:u32)->ClipboardHealth{
     let before=sequence();
     if expected==0||before==0||before!=expected{
         return ClipboardHealth::classify(expected,before,PayloadRead::Unavailable,before);

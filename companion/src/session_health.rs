@@ -45,6 +45,21 @@ impl ClipboardHealth {
     }
 }
 
+// A read-only recovery may recheck the original binding. Never adopt a
+// new sequence or retry a mismatched payload. The caller supplies the wait
+// so the policy can be exercised without touching Windows or the clipboard.
+pub fn retry_bound_read(mut read: impl FnMut() -> ClipboardHealth, mut wait: impl FnMut()) -> ClipboardHealth {
+    const MAX_ATTEMPTS: usize = 5;
+    for _ in 1..MAX_ATTEMPTS {
+        let health = read();
+        if !matches!(health, ClipboardHealth::Busy | ClipboardHealth::PayloadUnavailable) {
+            return health;
+        }
+        wait();
+    }
+    read()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +83,35 @@ mod tests {
         assert_eq!(ClipboardHealth::classify(7, 7, PayloadRead::Unavailable, 7), PayloadUnavailable);
         assert_eq!(ClipboardHealth::classify(7, 7, PayloadRead::Mismatch, 7), PayloadMismatch);
         assert_eq!(ClipboardHealth::classify(0, 0, PayloadRead::Matches, 0), SequenceUnavailable);
+    }
+
+    #[test]
+    fn read_recovery_only_rechecks_transient_faults() {
+        use ClipboardHealth::*;
+        for transient in [Busy, PayloadUnavailable] {
+            let mut samples = [transient, transient, Verified].into_iter();
+            let mut waits = 0;
+            assert_eq!(retry_bound_read(|| samples.next().unwrap(), || waits += 1), Verified);
+            assert_eq!(waits, 2);
+            assert_eq!(samples.next(), None);
+        }
+        for terminal in [SequenceUnavailable, SequenceChanged, PayloadMismatch, Verified] {
+            let mut calls = 0;
+            assert_eq!(retry_bound_read(|| { calls += 1; terminal }, || panic!("terminal observation must not retry")), terminal);
+            assert_eq!(calls, 1);
+        }
+    }
+
+    #[test]
+    fn read_recovery_is_bounded_and_fails_closed() {
+        use ClipboardHealth::*;
+        let mut calls = 0;
+        let mut waits = 0;
+        assert_eq!(retry_bound_read(|| { calls += 1; Busy }, || waits += 1), Busy);
+        assert_eq!((calls, waits), (5, 4));
+        let mut samples = [Busy, SequenceChanged, Verified].into_iter();
+        assert_eq!(retry_bound_read(|| samples.next().unwrap(), || {}), SequenceChanged);
+        assert_eq!(samples.next(), Some(Verified));
     }
 
     // One sample per virtual second for 24 hours, with mixed fault injection.
