@@ -201,41 +201,57 @@ fn reacquire_reason<T>(read:&Result<ReadObservation<T>>)->Option<&'static str>{
     }
 }
 
-// Retry only a read-only observation, never a control request. During
-// preparation the caller retains its phase and all input history. After
-// submission, use only once local acceptance and clearance are observed.
+// Only classified transient observations may consume the remaining read budget.
+// A missing budget retains the old one-retry behavior; a finite budget allows
+// at most three retries. No control request is reachable from this helper.
+fn retry_snapshot_read<T>(
+    mut read:impl FnMut()->std::result::Result<Result<ReadObservation<T>>,Box<dyn std::error::Error>>,
+    mut pause:impl FnMut(&'static str,u32)->std::result::Result<bool,Box<dyn std::error::Error>>)
+    ->std::result::Result<ReadObservation<T>,Box<dyn std::error::Error>>{
+    let mut retries=0;
+    loop{
+        let observation=read()?;
+        if let Some(reason)=reacquire_reason(&observation){
+            if pause(reason,retries)?{
+                retries+=1;
+                continue;
+            }
+        }
+        return Ok(observation?);
+    }
+}
+
+// Retry only a read-only observation, never a control request. The caller
+// retains its phase and all input history. The original window, phase
+// deadline and strict snapshot validation still apply.
 fn snapshot_with_reacquisition(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
     identity:(u32,u32),deadline:Option<Instant>)->std::result::Result<Option<Snapshot>,Box<dyn std::error::Error>>{
     let check_window=||check_snapshot_window(window_identity(hwnd)==Some(identity),WindowState::read(hwnd)==WindowState::Foreground);
-    check_window()?;
-    let read=||unsafe{automation.ElementFromHandle(hwnd)}.and_then(|root|snapshot(automation,&root,true));
-    let first=read();
-    let Some(reason)=reacquire_reason(&first)else{
-        let observation=first?;
+    let mut retried=false;
+    let fresh=retry_snapshot_read(||{
         check_window()?;
-        return strict_snapshot(observation);
-    };
-    check_window()?;
-    let remaining=deadline.map(|d|d.saturating_duration_since(Instant::now()));
-    // Share the existing one-reacquisition time budget for all three cases.
-    let Some(delay)=crate::cycle::stale_read_delay(crate::cycle::ELEMENT_NOT_AVAILABLE,remaining)else{
-        return strict_snapshot(first?);
-    };
-    println!("UIA snapshot read interrupted: {reason}; reacquiring once after {} ms; no input.",delay.as_millis());
-    thread::sleep(delay);
-    check_window()?;
-    if crate::cycle::expired(deadline,Instant::now()){
-        return Err("UIA snapshot retry exceeded deadline; no further input".into());
-    }
-    // read() obtains a new root, array and element references.
-    // The second observation keeps its original strict outcome; no further retry.
-    let fresh=read()?;
-    check_window()?;
-    if crate::cycle::expired(deadline,Instant::now()){
+        let observation=unsafe{automation.ElementFromHandle(hwnd)}.and_then(|root|snapshot(automation,&root,true));
+        check_window()?;
+        Ok(observation)
+    },|reason,retries|{
+        let max_retries=if deadline.is_some(){3}else{1};
+        if retries>=max_retries{return Ok(false);}
+        let remaining=deadline.map(|d|d.saturating_duration_since(Instant::now()));
+        let Some(delay)=crate::cycle::stale_read_delay(crate::cycle::ELEMENT_NOT_AVAILABLE,remaining)else{return Ok(false);};
+        println!("UIA snapshot read interrupted: {reason}; reacquiring after {} ms (retry {}); no input.",delay.as_millis(),retries+1);
+        thread::sleep(delay);
+        check_window()?;
+        if crate::cycle::expired(deadline,Instant::now()){
+            return Err("UIA snapshot retry exceeded deadline; no further input".into());
+        }
+        retried=true;
+        Ok(true)
+    })?;
+    if retried&&crate::cycle::expired(deadline,Instant::now()){
         return Err("UIA snapshot retry exceeded deadline; no further input".into());
     }
     let fresh=strict_snapshot(fresh)?;
-    if fresh.is_some(){println!("UIA snapshot read reacquired; readiness checks still required.");}
+    if retried&&fresh.is_some(){println!("UIA snapshot read reacquired; readiness checks still required.");}
     Ok(fresh)
 }
 
@@ -2365,6 +2381,40 @@ mod optional_read_tests{
             let read:Result<ReadObservation<()>>=Err(Error::from_hresult(HRESULT(code as i32)));
             assert_eq!(reacquire_reason(&read).is_some(),code==crate::cycle::ELEMENT_NOT_AVAILABLE);
         }
+    }
+
+    #[test]
+    fn snapshot_read_retries_transient_samples_within_budget_only(){
+        use std::cell::Cell;
+        for (budget,expected_reads) in [(0,1),(1,2),(2,3),(3,3)]{
+            let reads=Cell::new(0);
+            let actual=retry_snapshot_read(||{
+                let n=reads.get();reads.set(n+1);
+                Ok(match n{
+                    0=>Err(Error::from_hresult(HRESULT(crate::cycle::ELEMENT_NOT_AVAILABLE as i32))),
+                    1=>Ok(ReadObservation::Unavailable(ReadAbsence::DraftChanged)),
+                    _=>Ok(ReadObservation::Observed(7u32)),
+                })
+            },|_,attempt|Ok(attempt<budget));
+            assert_eq!(reads.get(),expected_reads);
+            match budget{
+                0=>assert!(actual.is_err()),
+                1=>assert!(matches!(actual.unwrap(),ReadObservation::Unavailable(ReadAbsence::DraftChanged))),
+                _=>assert!(matches!(actual.unwrap(),ReadObservation::Observed(7))),
+            }
+        }
+    }
+
+    #[test]
+    fn snapshot_read_does_not_retry_structural_fault_or_context_loss(){
+        let ambiguous=retry_snapshot_read(
+            ||Ok(Ok(ReadObservation::<()>::Unavailable(ReadAbsence::AmbiguousComposer))),
+            |_,_|panic!("ambiguous composer must not retry")).unwrap();
+        assert!(matches!(ambiguous,ReadObservation::Unavailable(ReadAbsence::AmbiguousComposer)));
+        let failure=retry_snapshot_read(
+            ||Err::<Result<ReadObservation<()>>,_>("window identity changed".into()),
+            |_,_|panic!("context loss must not retry"));
+        assert!(failure.is_err());
     }
 
     #[test]
