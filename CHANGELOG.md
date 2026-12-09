@@ -1,10 +1,15 @@
 # Changelog
 
+## 2.2.1-dev.9 — economy presentation modules (development)
+
+- Extract Economy shop/catalog/comparison/simulation/timing, shared scenario controls and screen guards into ui/economy/mod.rs, Planner strategy/forecast/payback into planner_ui.rs, and Endgame into endgame_ui.rs.
+- Keep existing account state, observer/context revalidation, performance recording, dispatch tags and storage at crate root. All extracted function bodies, validation and call order unchanged except required visibility; no new dependencies or SDK changes. CI pending.
+
 ## 2.2.1-dev.8 — session presentation module (development)
 
 - Move Session current-segment review, retained archive, journal views, analytics, balance chart and explicit journal export into ui/session.rs.
 - Keep shared pagination, account state, observer, storage, screen dispatch, historical snapshot selection and existing export checks unchanged. The review match arm becomes a function receiving the same snapshot and archive reference; closure early-return behavior and subsequent archive rendering are preserved.
-- Mechanical extraction only; SDK and UI behavior unchanged by design. CI pending.
+- Mechanical extraction only; initial CI #132 exposed a partial-move error corrected by borrowing the existing TrackerView state. [CI #138](https://github.com/01M/snowball-lab/actions/runs/48185440266) passed 260/260 native tests, 12/12 manifest tests, both benchmarks and full WASM build.
 
 ## 2.2.1-dev.7 — leaderboard presentation module (development)
 
