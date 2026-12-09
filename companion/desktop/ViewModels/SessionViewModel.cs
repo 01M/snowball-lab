@@ -129,7 +129,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         "Completed" or "Stopped" => "Local receiver stopped",
         "Focus lost" => "Input stopped; no automatic restart",
         "Awaiting late result" => "Waiting for original response; no new input",
-        "Monitoring only" => "Input suspended; passive observations only. Stop to start a new session.",
+        "Monitoring only" => sessionOutcome?.SuspensionReason is { } reason
+            ? "Input suspended: " + reason + ". Passive observation only."
+            : "Input suspended; passive observations only. Stop to start a new session.",
         "Recovering" => "Waiting for service; gameplay paused",
         "Paused" => "Return to the same empty composer",
         "Delivery unknown" => "Result unverified; check original interaction",

@@ -536,6 +536,40 @@ internal static class SmokeTests
             dayReader.Read("#3602 snapshot | observed | none / none");
             if (!dayReader.Faulted || dayReader.HasIncompleteFrame ||
                 dayReader.Read("inventory: 19/20 | coins: 434") is not null) return 133;
+            // Exercise the real disk sink using small segments. Test UTF-8 byte
+            // accounting, retention order, redaction, and a new session reset.
+            var rollingPath = Path.Combine(dir, "rolling.log");
+            const int segmentSize = 96;
+            var expectedLines = new List<string>();
+            using (var rolling = new RollingSessionLog(rollingPath, segmentSize, 2))
+            {
+                for (int i = 0; i < 80; i++)
+                {
+                    var line = DiagnosticWorker.Redact($"fixture {i:D3} café снег secret", ["secret"]);
+                    rolling.WriteLine(line);
+                    expectedLines.Add(line);
+                }
+                if (!rolling.Rotated) return 134;
+            }
+            var retained = new List<string>();
+            foreach (var suffix in new[] { ".2", ".1", "" })
+            {
+                var segment = rollingPath + suffix;
+                if (!File.Exists(segment) || new FileInfo(segment).Length > segmentSize) return 135;
+                retained.AddRange(File.ReadAllLines(segment));
+            }
+            if (retained.Count == 0 || retained.Count >= expectedLines.Count ||
+                !retained.SequenceEqual(expectedLines.Skip(expectedLines.Count - retained.Count)) ||
+                retained.Any(line => line.Contains("secret"))) return 136;
+            using (var rolling = new RollingSessionLog(rollingPath, segmentSize, 2))
+            {
+                if (rolling.Rotated || File.Exists(rollingPath + ".1") ||
+                    File.Exists(rollingPath + ".2")) return 137;
+                rolling.WriteLine("new session");
+                try { rolling.WriteLine(new string('x', segmentSize + 1)); return 138; }
+                catch (IOException) { }
+            }
+            if (!File.ReadAllLines(rollingPath).SequenceEqual(new[] { "new session" })) return 139;
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }
