@@ -821,9 +821,10 @@ fn prepare_paste(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND
             ||!control_read("paste.DocumentRange.GetText",document.DocumentRange().and_then(|r|r.GetText(-1)))?.to_string().is_empty(){
             println!("Paste refused: composer not focused, writable and empty.");return Ok(None);
         }
-        let seq=crate::clipboard::sequence();
-        if seq==0||seq!=expected_sequence||!crate::clipboard::verify(template)||crate::clipboard::sequence()!=seq{
-            println!("Staged clipboard does not match the imported template; no input.");
+        let seq=expected_sequence;
+        let health=crate::clipboard::observe_bound(template,seq);
+        if health!=crate::session_health::ClipboardHealth::Verified{
+            println!("Paste refused: clipboard {}; no input.",health.reason());
             return Ok(None);
         }
         for key in [VK_CONTROL,VK_MENU,VK_SHIFT,VK_LWIN,VK_RWIN,VK_TAB,VK_RETURN,VK_V]{
@@ -1189,9 +1190,9 @@ fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundat
             if unlimited{drain_idle_information(bridge,&mut baseline)?;}
             else if bridge.poll()?.is_some(){return Err("Tracker changed before template submission".into());}
             if !template.matches_display(&s.value,own,target){return Err("target guard failed".into());}
-            if clipboard_sequence==0||crate::clipboard::sequence()!=clipboard_sequence
-                ||!crate::clipboard::verify(template)||crate::clipboard::sequence()!=clipboard_sequence{
-                return Err("clipboard changed before template submission; no Enter".into());
+            let health=crate::clipboard::observe_bound(template,clipboard_sequence);
+            if health!=crate::session_health::ClipboardHealth::Verified{
+                return Err(format!("clipboard {} before template submission; no Enter",health.reason()).into());
             }
             let (accepted,actual_start)=checked_control_timed(automation,hwnd,label,Probe::Submit(Command::Throw),&s.value,identity,
                 crate::cycle::read_retry_deadline(deadline,Some(started+Duration::from_secs(30))),unlimited,||{

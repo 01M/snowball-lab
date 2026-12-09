@@ -56,6 +56,13 @@ internal sealed class SessionOutcome(int? expectedSteps)
         "Error: Companion: plan stopped: timeout in AwaitClear; result may be unknown; no retry" => "draft_clearance_timeout",
         "Error: Companion: Bridge recovery exhausted; delivery unknown; stop and inspect plugin stream" => "bridge_recovery_exhausted",
         "Error: Companion: 0x80040201" => "uia_element_unavailable",
+        "Error: Companion: clipboard sequence changed before template submission; no Enter" or
+        "Error: Companion: clipboard changed during submit guard; no Enter" => "clipboard_sequence_changed",
+        "Error: Companion: clipboard changed before template submission; no Enter" => "clipboard_unverified_legacy",
+        "Error: Companion: clipboard sequence unavailable before template submission; no Enter" => "clipboard_sequence_unavailable",
+        "Error: Companion: clipboard payload mismatch before template submission; no Enter" => "clipboard_payload_mismatch",
+        "Error: Companion: clipboard payload unavailable before template submission; no Enter" => "clipboard_payload_unavailable",
+        "Error: Companion: clipboard read busy before template submission; no Enter" => "clipboard_read_busy",
         _ => null
     };
     internal void Observe(string line)

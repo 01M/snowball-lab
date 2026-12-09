@@ -474,6 +474,25 @@ internal static class SmokeTests
             if (paused.Finish(1, false).State != "Stopped") return 122;
             paused.Observe("Step 2/unlimited: matching Tracker event observed (hit)");
             if (!paused.Faulted || paused.Confirmed != 1) return 123;
+            var clipboardCases = new (string reason, string kind)[]
+            {
+                ("clipboard sequence changed before template submission; no Enter", "clipboard_sequence_changed"),
+                ("clipboard changed during submit guard; no Enter", "clipboard_sequence_changed"),
+                ("clipboard changed before template submission; no Enter", "clipboard_unverified_legacy"),
+                ("clipboard sequence unavailable before template submission; no Enter", "clipboard_sequence_unavailable"),
+                ("clipboard payload mismatch before template submission; no Enter", "clipboard_payload_mismatch"),
+                ("clipboard payload unavailable before template submission; no Enter", "clipboard_payload_unavailable"),
+                ("clipboard read busy before template submission; no Enter", "clipboard_read_busy"),
+            };
+            foreach (var (reason, kind) in clipboardCases)
+            {
+                var guarded = new SessionOutcome(null);
+                guarded.Observe("Input suspended: " + reason);
+                guarded.Observe("Error: Bridge: fixture transport failure");
+                guarded.Observe(SessionOutcome.PassiveReset);
+                if (!guarded.InputSuspended || guarded.DeliveryUnverified || guarded.Faulted ||
+                    guarded.SuspensionFailureKind != kind || guarded.Confirmed != 0) return 124;
+            }
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine($"Self-test exception: {ex.GetType().Name}: {ex.Message}"); return 5; }

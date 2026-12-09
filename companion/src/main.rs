@@ -3,6 +3,8 @@ mod prepare;
 mod plan;
 mod cycle;
 mod template;
+#[cfg(any(windows,test))]
+mod session_health;
 #[cfg(windows)]
 mod clipboard;
 mod bridge;
