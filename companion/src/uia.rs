@@ -473,17 +473,88 @@ impl ControlEffect{
         }
     }
 }
+// This recovery owns no keyboard or provider effect. A refusal is not a
+// transient error. Two consecutive independently prepared guards are needed
+// after an outage, and the first prepared value is discarded.
+enum GuardRecoverySample<T>{Waiting,Refused,Ready(T)}
+fn await_guard_recovery<T>(
+    mut sample:impl FnMut()->std::result::Result<GuardRecoverySample<T>,Box<dyn std::error::Error>>,
+    mut pause:impl FnMut())
+    ->std::result::Result<Option<T>,Box<dyn std::error::Error>>{
+    let mut gate=crate::cycle::ResumeGate::default();
+    loop{
+        match sample()?{
+            GuardRecoverySample::Waiting=>{gate.sample(false);},
+            GuardRecoverySample::Refused=>return Ok(None),
+            GuardRecoverySample::Ready(value)=>if gate.sample(true){return Ok(Some(value));},
+        }
+        pause();
+    }
+}
+fn stale_guard_error(error:&dyn std::error::Error)->bool{
+    error.downcast_ref::<windows::core::Error>().is_some_and(|e|
+        e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE)
+}
 fn checked_control(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
     expected_name:&str,probe:Probe,expected_draft:&str,identity:(u32,u32),deadline:Option<Instant>,
-    recheck:impl FnOnce()->std::result::Result<(),Box<dyn std::error::Error>>)
+    recheck:impl FnMut()->std::result::Result<(),Box<dyn std::error::Error>>)
     ->std::result::Result<bool,Box<dyn std::error::Error>>{
+    checked_control_timed(automation,hwnd,expected_name,probe,expected_draft,identity,deadline,false,recheck)
+        .map(|(accepted,_)|accepted)
+}
+fn checked_control_timed(automation:&IUIAutomation,hwnd:windows::Win32::Foundation::HWND,
+    expected_name:&str,probe:Probe,expected_draft:&str,identity:(u32,u32),deadline:Option<Instant>,
+    authorized_unlimited:bool,mut recheck:impl FnMut()->std::result::Result<(),Box<dyn std::error::Error>>)
+    ->std::result::Result<(bool,Option<Instant>),Box<dyn std::error::Error>>{
     let stage=match probe{Probe::Focus=>"focus.prepare",Probe::Type(_)=>"type.prepare",
         Probe::Select(_)=>"select.prepare",Probe::Accept(_)=>"accept.prepare",Probe::Submit(_)=>"submit.prepare"};
-    let Some(effect)=read_guard(hwnd,identity,deadline,stage,||
-        prepare_control(automation,hwnd,expected_name,probe,expected_draft))? else{return Ok(false);};
+    let mut effective_deadline=deadline;
+    let initial=read_guard(hwnd,identity,deadline,stage,||
+        prepare_control(automation,hwnd,expected_name,probe,expected_draft));
+    let prepared=match initial{
+        Err(e) if authorized_unlimited&&matches!(probe,Probe::Submit(_))&&stale_guard_error(e.as_ref())=>{
+            // The read guard returned before effect.run(). Enter was not
+            // invoked. Keep the original draft and window binding; never
+            // recover a failed/partial effect or a refused guard.
+            println!("Recovery waiting: pre-submit UIA guard unavailable; no Enter issued.");
+            effective_deadline=None;
+            let mut reader=automation.clone();
+            let mut last_refresh=None;
+            let prepared=await_guard_recovery(||{
+                recheck()?;
+                if window_identity(hwnd)!=Some(identity){
+                    return Err("bound window identity changed during pre-submit recovery".into());
+                }
+                if WindowState::read(hwnd)!=WindowState::Foreground{
+                    return Ok(GuardRecoverySample::Waiting);
+                }
+                refresh_read_client(&mut reader,&mut last_refresh);
+                let read=prepare_control(&reader,hwnd,expected_name,probe,expected_draft);
+                if window_identity(hwnd)!=Some(identity){
+                    return Err("bound window identity changed during pre-submit recovery".into());
+                }
+                match read{
+                    Err(e) if e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE=>Ok(GuardRecoverySample::Waiting),
+                    Err(e)=>Err(e.into()),
+                    Ok(_) if WindowState::read(hwnd)!=WindowState::Foreground=>Ok(GuardRecoverySample::Waiting),
+                    Ok(Some(effect))=>Ok(GuardRecoverySample::Ready(effect)),
+                    Ok(None)=>Ok(GuardRecoverySample::Refused),
+                }
+            },||thread::sleep(Duration::from_millis(500)))?;
+            if prepared.is_some(){
+                println!("Recovery settled: pre-submit UIA guard revalidated; no input was sent during recovery.");
+            }
+            prepared
+        },
+        other=>other?,
+    };
+    let Some(effect)=prepared else{return Ok((false,None));};
     recheck()?;
-    if !input_context_valid(hwnd,identity,deadline){return Ok(false);}
-    Ok(effect.run()?)
+    if !input_context_valid(hwnd,identity,effective_deadline){return Ok((false,None));}
+    // Timestamp the actual effect boundary, not the beginning of a
+    // potentially long read-only recovery. The effect is invoked once.
+    let started=Instant::now();
+    Ok((effect.run()?,Some(started)))
 }
 fn control_probe(automation: &IUIAutomation, hwnd: windows::Win32::Foundation::HWND,
     expected_name: &str, probe: Probe, expected_draft: &str) -> Result<bool> {
@@ -970,7 +1041,7 @@ fn wait_for_focus(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundation:
     }
 }
 fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundation::HWND,label:&str,
-    bridge:&PlanBridge,baseline:crate::bridge_protocol::Frame,template:&crate::template::Template,
+    bridge:&PlanBridge,mut baseline:crate::bridge_protocol::Frame,template:&crate::template::Template,
     own:&str,target:&str,deadline:Option<Instant>,automatic:bool,unlimited:bool,identity:(u32,u32))->std::result::Result<(crate::bridge_protocol::Frame,Option<Instant>,crate::bridge_protocol::ResultCode,bool),Box<dyn std::error::Error>>{
     let preparation_started=Instant::now();
     if bridge.poll()?.is_some(){return Err("Tracker changed before paste".into());}
@@ -1036,6 +1107,11 @@ fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundat
         }
         let event=match pending.take(){Some(event)=>Some(event),None=>bridge.poll()?};
         if let Some((frame,received))=event{
+            if unlimited&&submitted_at.is_none()&&crate::plan::idle_information(baseline,frame){
+                baseline=frame;
+                println!("Informational observation #{}: verified unchanged state; not a test result.",frame.seq);
+                continue;
+            }
             let Some((_,verified_at))=verified.as_ref()else{return Err("response before draft verification".into());};
             if received<*verified_at||result.is_some()||automatic&&submitted_at.is_none_or(|t|received<t){return Err("unexpected template response".into());}
             crate::plan::verify_cycle_result(baseline,frame,Command::Throw,automatic).map_err(|e|format!("template throw rejected: {e}"))?;
@@ -1110,22 +1186,23 @@ fn run_template_throw(automation:&mut IUIAutomation,hwnd:windows::Win32::Foundat
             ||!s.suggestions.is_empty()||!s.argument_lists.is_empty(){
             return Err("template draft changed after verification; no further input".into());
         }else if automatic&&submitted_at.is_none(){
-            if bridge.poll()?.is_some(){return Err("Tracker changed before template submission".into());}
+            if unlimited{drain_idle_information(bridge,&mut baseline)?;}
+            else if bridge.poll()?.is_some(){return Err("Tracker changed before template submission".into());}
             if !template.matches_display(&s.value,own,target){return Err("target guard failed".into());}
             if clipboard_sequence==0||crate::clipboard::sequence()!=clipboard_sequence
                 ||!crate::clipboard::verify(template)||crate::clipboard::sequence()!=clipboard_sequence{
                 return Err("clipboard changed before template submission; no Enter".into());
             }
-            let submit_start=Instant::now();
-            submitted_at=Some(submit_start);
-            if !checked_control(automation,hwnd,label,Probe::Submit(Command::Throw),&s.value,identity,
-                crate::cycle::read_retry_deadline(deadline,Some(started+Duration::from_secs(30))),||{
-                    if bridge.poll()?.is_some(){return Err("Tracker changed during submit guard".into());}
+            let (accepted,actual_start)=checked_control_timed(automation,hwnd,label,Probe::Submit(Command::Throw),&s.value,identity,
+                crate::cycle::read_retry_deadline(deadline,Some(started+Duration::from_secs(30))),unlimited,||{
+                    if unlimited{drain_idle_information(bridge,&mut baseline)?;}
+                    else if bridge.poll()?.is_some(){return Err("Tracker changed during submit guard".into());}
                     if crate::clipboard::sequence()!=clipboard_sequence{return Err("clipboard changed during submit guard; no Enter".into());}
                     Ok(())
-                })?{
-                return Err("template submission refused or incomplete; no retry".into());
-            }
+                })?;
+            if !accepted{return Err("template submission refused or incomplete; no retry".into());}
+            let submit_start=actual_start.ok_or("missing template submission boundary")?;
+            submitted_at=Some(submit_start);
             let accepted=Instant::now();
             input_accepted_at=Some(accepted);
             report_preparation_timing(preparation_started,submit_start,accepted);
@@ -1581,6 +1658,11 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
                 return Err("plan stopped: foreground changed".into());
             }
             if let Some((f,received_at))=bridge.poll()?{
+                if unlimited&&submit_started.is_none()&&plan::idle_information(baseline,f){
+                    baseline=f;
+                    println!("Informational observation #{}: verified unchanged state; not a test result.",f.seq);
+                    continue;
+                }
                 let Some(t)=submit_started else{return Err("plan stopped: Tracker updated before submission".into());};
                 if received_at<t||observed.is_some(){return Err("plan stopped: unexpected or multiple responses".into());}
                 plan::verify_cycle_result(baseline,f,command,scheduler.is_some()).map_err(|e|format!("plan stopped: {e}; no retry"))?;
@@ -1670,14 +1752,16 @@ fn run_plan_input(bridge:&PlanBridge,commands:Vec<Command>,requested_label:Optio
                             return Err("plan stopped: final target label differs or equals self; no submission".into());
                         }
                     }
-                    if bridge.poll()?.is_some(){return Err("plan stopped: Tracker changed before UI action".into());}
+                    if unlimited{drain_idle_information(bridge,&mut baseline)?;}
+                    else if bridge.poll()?.is_some(){return Err("plan stopped: Tracker changed before UI action".into());}
                     let probe=match action{Action::Type=>Probe::Type(command),Action::Select=>Probe::Select(command),Action::Accept=>Probe::Accept(command),Action::Submit=>Probe::Submit(command)};
-                    if action==Action::Submit{submit_started=Some(Instant::now());}
-                    let accepted=checked_control(&automation,hwnd,label,probe,&s.value,identity,
-                        crate::cycle::read_retry_deadline(deadline,Some(phase_start+Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}))),||{
-                            if bridge.poll()?.is_some(){return Err("Tracker changed during control guard".into());}
+                    let (accepted,actual_start)=checked_control_timed(&automation,hwnd,label,probe,&s.value,identity,
+                        crate::cycle::read_retry_deadline(deadline,Some(phase_start+Duration::from_secs(if p.phase==Phase::AwaitManualTarget{30}else{8}))),unlimited,||{
+                            if unlimited{drain_idle_information(bridge,&mut baseline)?;}
+                            else if bridge.poll()?.is_some(){return Err("Tracker changed during control guard".into());}
                             Ok(())
                         })?;
+                    if action==Action::Submit{submit_started=actual_start;}
                     if action==Action::Submit&&accepted{
                         let accepted_at=Instant::now();
                         input_accepted_at=Some(accepted_at);
@@ -2305,6 +2389,54 @@ mod optional_read_tests{
         }
         assert!(focus_aware_sample(Ok(None),true,"missing").is_err());
         assert!(focus_aware_sample(Err(Error::from_hresult(HRESULT(0x80040201u32 as i32)).into()),true,"missing").is_err());
+    }
+
+    #[test]
+    fn pre_submit_read_recovery_requires_two_fresh_guards_after_each_outage(){
+        use std::cell::Cell;
+        use GuardRecoverySample::*;
+        let samples=Cell::new(0usize);
+        let pauses=Cell::new(0usize);
+        let recovered=await_guard_recovery(||{
+            let n=samples.get();samples.set(n+1);
+            Ok(match n{
+                0..=999=>Waiting,
+                1000=>Ready(1),
+                1001=>Waiting,
+                1002=>Ready(2),
+                1003=>Ready(3),
+                _=>panic!("read past settlement"),
+            })
+        },||pauses.set(pauses.get()+1)).unwrap();
+        assert_eq!(recovered,Some(3));
+        assert_eq!(samples.get(),1004);
+        assert_eq!(pauses.get(),1003);
+    }
+
+    #[test]
+    fn pre_submit_read_recovery_never_promotes_refusal_or_other_error(){
+        use std::cell::Cell;
+        use GuardRecoverySample::*;
+        for refuse in [true,false]{
+            let samples=Cell::new(0usize);
+            let outcome=await_guard_recovery(||{
+                let n=samples.get();samples.set(n+1);
+                match n{
+                    0=>Ok(Waiting),
+                    1=>Ok(Ready(1)),
+                    2 if refuse=>Ok(Refused),
+                    2=>Err("fixture guard or bridge fault".into()),
+                    _=>panic!("read past refusal"),
+                }
+            },||{});
+            if refuse{assert_eq!(outcome.unwrap(),None);}
+            else{assert!(outcome.is_err());}
+            assert_eq!(samples.get(),3);
+        }
+        let stale=Error::from_hresult(HRESULT(crate::cycle::ELEMENT_NOT_AVAILABLE as i32));
+        assert!(stale_guard_error(&stale));
+        assert!(!stale_guard_error(&Error::from_hresult(HRESULT(0x80010108u32 as i32))));
+        assert!(!stale_guard_error(&std::io::Error::other("0x80040201")));
     }
 
     #[test]
