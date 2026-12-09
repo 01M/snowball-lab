@@ -22,7 +22,7 @@ use crate::history::{History,Rank,clear_exact_live};
 use crate::economy::{Shop,ModelCache,Timing,parse_shop};
 use crate::board::{Board,Snapshot,Personal,Change,Metric,Window,parse_board,utc,PlotSize};
 use crate::archive::{Archive,Record};
-use crate::core::{Stats,Tracker,TrackerView,Response,NAMES,parse_stats,parse_content,select_interaction,UpdateFacts,UpdateDecision,StatsOwner,stats_owner,stats_title};
+use crate::core::{Tracker,TrackerView,Response,parse_stats,parse_content,select_interaction,UpdateFacts,UpdateDecision,StatsOwner,stats_owner,stats_title};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use exports::sunbird::plugin::ui_handler::Event;
@@ -33,7 +33,7 @@ use sunbird::plugin::{
          Mounted, Node, Scroll, Space, TextStyle},
 };
 use sunbird_sdk::{Slot, Event as GatewayEvent};
-use sunbird::plugin::{gateway::{subscribe, Filter, Payload, Subscription},host::{current_user,now,sunbird_version},json::{Value,Kind},storage};
+use sunbird::plugin::{gateway::{subscribe, Filter, Payload, Subscription},host::{current_user,now},json::{Value,Kind},storage};
 
 // Runtime labels come from Cargo; build.ps1 verifies the SDK literal.
 const VERSION:&str=env!("CARGO_PKG_VERSION");
@@ -178,12 +178,10 @@ macro_rules! lf {
 }
 fn notify(value:&str){toast(tr(value));}
 mod ui;
-use ui::components::{
-    node, stack, compact_column, metric_column, row, text, divider,
-    button, grid, grid_metrics, grid_node, upgrade,
-    POCKET_ICON, SHOVEL_ICON, AIM_ICON, MITTEN_ICON, cell, inventory_bar,
-};
-use ui::economy::{economy_view, endgame_press, planner_button, planner_press};
+use ui::components::{node, stack, compact_column, row, text, divider, button, grid};
+use ui::economy::{economy_view, endgame_press, planner_press};
+use ui::diagnostics::{DIAGNOSTIC_SECTIONS, copy_diagnostics, diagnostics_view, performance_press};
+use ui::overview::{overview_metrics, overview_receipt, overview_view};
 use ui::leaderboard::board_view;
 use ui::session::{archive_view, export_journal, journal_summary_view, journal_view, session_review};
 const BOT:u64=1572007031743713323;
@@ -774,282 +772,6 @@ fn planner_observe(){
     // A revalidation that clears invalid evidence still completed its work.
     perf_end(ticket,performance::Metric::Revalidate,true,0);
 }
-fn copy_diagnostics()->Result<(),String>{
-    let account=sync_account();
-    if DIAGNOSTIC_SECTION.get()==Hook::DiagnosticSettings||!PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()&&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account)){return Ok(());}
-    if DIAGNOSTIC_SECTION.get()==Hook::DiagnosticPerformance{
-        let data=PERF.with_borrow(|r|r.render(VERSION,&sunbird_version(),PERF_ENABLED.get()));
-        copy(&data);notify("Redacted diagnostics copy requested");return Ok(());
-    }
-    let t=TRACKER.with_borrow(|t|t.view());
-    let board_counts=BOARD.with_borrow(|b|std::array::from_fn(|i|b[i].as_ref().map_or(0,|b|b.rows.len())));
-    let rank_counts=Metric::ALL.map(rank_count);
-    let (journal_count,journal_total)=JOURNAL.with_borrow(|j|j.as_ref().map_or((0,0),|j|(j.entries.len(),j.cumulative().observations)));
-    let report=ui_state::DiagnosticReport{
-        account_available:account.is_some(),live_state:t.state.is_some(),stale:t.stale.is_some(),rejection_present:t.last_rejection.is_some(),
-        parser:[u64::from(t.accepted),u64::from(t.duplicates),u64::from(t.rejected),t.seen_len() as u64,u64::from(t.cooldowns)],
-        updates:[UPDATE_ROUTED.get(),UPDATE_IGNORED.get(),UPDATE_UNCERTAIN.get()],
-        owners:[OWNER_VERIFIED.get(),OWNER_FOREIGN.get(),OWNER_UNVERIFIED.get()],
-        restored_skipped:RESTORED_SKIPPED.get(),board_rejected:BOARD_REJECTED.with_borrow(|n|*n),
-        board_counts,rank_counts,archive_count:ARCHIVE.with_borrow(|a|a.as_ref().map_or(0,|a|a.records.len())),
-        journal_count,journal_total,quote_count:HISTORY.with_borrow(|h|h.as_ref().map_or(0,|h|h.quotes.len())),
-        ui_errors:UI_ERRORS.get(),composer_registered:QUICK_ENTRY.with_borrow(|q|q.is_some()),
-        shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
-    };
-    let statuses=diagnostic_storage_statuses();
-    let data=report.render(VERSION,&sunbird_version(),statuses);
-    copy(&data);notify("Redacted diagnostics copy requested");
-    Ok(())
-}
-/// Build both figures and their corresponding indicators in the same
-/// columns. No cross-grid alignment or assumed host justify/width support.
-fn overview_metrics(root:&Node,s:&Stats)->Result<(),String>{
-    text(root,"Account statistics",TextStyle::Heading,None)?;
-    let indicators=grid_node(2)?;
-    for (label,value,color) in [("BALANCE",s.coins,GOLD),("TOTAL HITS",s.hits,GREEN)]{
-        let metric=metric_column()?;
-        text(&metric,label,TextStyle::Label,None)?;
-        text(&metric,&grouped(u128::from(value)),TextStyle::Heading,Some(color))?;
-        indicators.insert(&metric,None);
-    }
-    let inv=compact_column()?;
-    text(&inv,"INVENTORY",TextStyle::Label,None)?;
-    text(&inv,&format!("{} / {}",s.balls,s.capacity),TextStyle::Heading,Some(ICE))?;
-    inventory_bar(&inv,s.balls,s.capacity)?;
-    if s.capacity>0{
-        text(&inv,&decimal_ui(lf!("{:.1}% filled","Заполнено {:.1}%",100.0*f64::from(s.balls)/f64::from(s.capacity))),TextStyle::Muted,None)?;
-    }
-    indicators.insert(&inv,None);
-    let acc=compact_column()?;
-    text(&acc,"ACCURACY",TextStyle::Label,None)?;
-    let accuracy=ui_state::accuracy(s.hits,s.misses).map_or("—".to_owned(),|p|decimal_ui(format!("{p:.1}%")));
-    text(&acc,&accuracy,TextStyle::Heading,Some(VIOLET))?;
-    if let Some(fill)=ui_state::accuracy_fill(s.hits,s.misses){
-        inventory_bar(&acc,fill,1000)?;
-    }else{text(&acc,"No recorded throws",TextStyle::Muted,None)?;}
-    text(&acc,&lf!("Misses: {} · Listed chance: {}%","Промахи: {} · Заявленный шанс: {}%",s.misses,s.chance),TextStyle::Muted,None)?;
-    indicators.insert(&acc,None);root.insert(&indicators,None);
-    text(root,&lf!("Collected: {} · Times hit by others: {}","Собрано: {} · Попадания по вам: {}",grouped(u128::from(s.collected)),grouped(u128::from(s.times_hit))),TextStyle::Muted,None)?;
-    Ok(())
-}
-fn freshness_details(root:&Node)->Result<(),String>{
-    let freshness=FRESHNESS.get();let clock=now();
-    let stamp=|t:Option<u64>|t.map_or(tr("Not observed this account session").to_owned(),|ms|receipt_label(ms,clock));
-    text(root,&lf!("Last accepted state: {}","Последнее принятое состояние: {}",stamp(freshness.accepted)),TextStyle::Body,None)?;
-    text(root,&lf!("Last verified /stats: {}","Последний подтверждённый /stats: {}",stamp(freshness.stats)),TextStyle::Body,None)?;
-    text(root,"Receipt age is not a freshness guarantee. Refresh redraws local data only.",TextStyle::Muted,None)?;
-    Ok(())
-}
-fn overview_receipt(root:&Node)->Result<(),String>{
-    let (label,color)=match ui_state::receipt_age(FRESHNESS.get().accepted,now()){
-        ui_state::ReceiptAge::Elapsed(age)=>(lf!("Accepted snapshot · {} ago","Данные получены · {} назад",display_span(age)),GREEN),
-        ui_state::ReceiptAge::Unknown=>(tr("Accepted snapshot · receipt time unavailable").to_owned(),GOLD),
-        ui_state::ReceiptAge::ClockReversed=>(tr("Accepted snapshot · clock moved backwards").to_owned(),GOLD),
-    };
-    text(root,&label,TextStyle::Label,Some(color))
-}
-const DIAGNOSTIC_SECTIONS:[(Hook,&str);4]=[(Hook::DiagnosticStatus,"Status"),(Hook::DiagnosticStorage,"Storage"),(Hook::DiagnosticPerformance,"Performance"),(Hook::DiagnosticSettings,"Settings")];
-fn diagnostic_storage_statuses()->[&'static str;8]{
-    let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
-    [SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
-        boards[0],boards[1],boards[2],ranks[0],ranks[1]]
-}
-fn diagnostics_status_view(root:&Node,t:&TrackerView)->Result<(),String>{
-    text(root,"Runtime and observation state",TextStyle::Heading,Some(ICE))?;
-    text(root,&lf!("Sunbird host: {} · WASM","Хост Sunbird: {} · WASM",sunbird_version()),TextStyle::Body,None)?;
-    let account=ACCOUNT.with_borrow(|a|a.is_some());
-    let state=if !account{"Waiting for account"}else if t.stale.is_some(){"STALE · Last accepted snapshot; run /stats again"}else if t.state.is_none(){"Waiting for a fresh self /stats"}else{"Accepted snapshot available"};
-    text(root,state,TextStyle::Body,Some(if account&&t.state.is_some()&&t.stale.is_none(){GREEN}else{GOLD}))?;
-    text(root,"Incoming gateway only",TextStyle::Muted,None)?;
-    freshness_details(root)?;
-    divider(root)?;text(root,"Parser",TextStyle::Heading,Some(ICE))?;
-    let entries=t.seen_len().to_string();let accepted=t.accepted.to_string();let duplicates=t.duplicates.to_string();let rejected=t.rejected.to_string();let cooldowns=t.cooldowns.to_string();
-    grid_metrics(root,4,&[("ACCEPTED",&accepted,GREEN),("REJECTED",&rejected,if t.rejected>0{GOLD}else{ICE}),("DUPLICATES",&duplicates,ICE),("COOLDOWNS",&cooldowns,ICE)])?;
-    text(root,&lf!("Deduplication: {entries} tracked responses","Дедупликация: отслеживается ответов — {entries}"),TextStyle::Muted,None)?;
-    text(root,t.stale.unwrap_or("No parser warning"),TextStyle::Body,Some(if t.stale.is_some(){GOLD}else{ICE}))?;
-    text(root,&lf!("Reconciliation: {}","Сверка: {}",tr(t.reconciliation)),TextStyle::Muted,None)?;
-    if let Some(reason)=t.last_rejection{let reason=tr(reason);text(root,&lf!("Last rejection (this account session): {reason}","Последнее отклонение (сеанс аккаунта): {reason}"),TextStyle::Body,Some(GOLD))?;}
-    divider(root)?;text(root,"Message updates",TextStyle::Heading,Some(ICE))?;
-    let updates=grid_node(3)?;
-    for (label,n) in [("ROUTED",UPDATE_ROUTED.get()),("IGNORED",UPDATE_IGNORED.get()),("UNCERTAIN",UPDATE_UNCERTAIN.get())]{
-        let col=metric_column()?;text(&col,label,TextStyle::Label,None)?;text(&col,&n.to_string(),TextStyle::Heading,Some(if label=="UNCERTAIN"&&n>0{GOLD}else{ICE}))?;updates.insert(&col,None);
-    }
-    root.insert(&updates,None);
-    if DIAGNOSTIC_DETAILS.get(){text(root,"Routed is not accepted. Partial patches are not merged; uncertain known edits require fresh stats.",TextStyle::Muted,None)?;}
-    text(root,"Stats owner checks",TextStyle::Heading,Some(ICE))?;
-    let owners=grid_node(3)?;
-    for (label,n) in [("VERIFIED",OWNER_VERIFIED.get()),("FOREIGN",OWNER_FOREIGN.get()),("UNVERIFIED",OWNER_UNVERIFIED.get())]{
-        let col=metric_column()?;text(&col,label,TextStyle::Label,None)?;text(&col,&n.to_string(),TextStyle::Heading,Some(if label=="UNVERIFIED"&&n>0{GOLD}else{ICE}))?;owners.insert(&col,None);
-    }
-    root.insert(&owners,None);
-    if DIAGNOSTIC_DETAILS.get(){text(root,"Verified means subject identity matched, not that numeric fields were accepted. No subject IDs are logged.",TextStyle::Muted,None)?;}
-    text(root,&lf!("Saved-history boundary · {} old personal responses skipped","Граница истории · пропущено старых личных ответов: {}",RESTORED_SKIPPED.get()),TextStyle::Body,None)?;
-    if DIAGNOSTIC_DETAILS.get(){text(root,"On account load, the newer valid archive or journal message sets the boundary. History is not live state; fresh stats are required.",TextStyle::Muted,None)?;}
-    divider(root)?;text(root,"UI and storage summary",TextStyle::Heading,Some(ICE))?;
-    let errors=UI_ERRORS.get();
-    text(root,&lf!("UI errors since plugin load: {errors}","Ошибок интерфейса с загрузки: {errors}"),TextStyle::Body,Some(if errors>0{GOLD}else{ICE}))?;
-    let attention=diagnostic_storage_statuses().into_iter().filter(|s|ui_state::storage_display(s).1).count();
-    text(root,&lf!("Storage statuses to inspect: {attention} / 8","Состояний хранилищ для проверки: {attention} / 8"),TextStyle::Body,Some(if attention>0{GOLD}else{ICE}))?;
-    if DIAGNOSTIC_DETAILS.get(){text(root,"See Storage for counts and write status; queued writes are not disk confirmation.",TextStyle::Muted,None)?;}
-    Ok(())
-}
-fn diagnostics_storage_view(root:&Node)->Result<(),String>{
-    text(root,"Local storage",TextStyle::Heading,Some(ICE))?;
-    let statuses=diagnostic_storage_statuses();
-    let archive=ARCHIVE.with_borrow(|a|a.as_ref().map(|a|a.records.len()));
-    let journal=JOURNAL.with_borrow(|j|j.as_ref().map(|j|(j.entries.len(),j.cumulative().observations)));
-    let catalog=HISTORY.with_borrow(|h|h.as_ref().map(|h|(h.quotes.len(),h.ranks.len())));
-    let boards:[Option<usize>;3]=BOARD.with_borrow(|b|std::array::from_fn(|i|b[i].as_ref().map(|b|b.rows.len())));
-    let ranks:[Option<usize>;2]=EXTRA_RANK.with_borrow(|r|std::array::from_fn(|i|r[i].as_ref().map(|r|r.ranks.len())));
-    let count=|v:Option<usize>,limit:usize|v.map_or(("—".to_owned(),false),|n|(decimal_ui(format!("{n} / {limit} · {:.0}%",100.0*n as f64/limit as f64)),n.saturating_mul(5)>=limit.saturating_mul(4)));
-    let labels=["Segment archive","Event journal","Catalog","Hits rank history","Hits snapshots","Coins snapshots","Pelted snapshots","Coins rank history","Pelted rank history"];
-    let row_statuses=[statuses[0],statuses[1],statuses[2],statuses[2],statuses[3],statuses[4],statuses[5],statuses[6],statuses[7]];
-    let counts=[
-        count(archive,archive::LIMIT),
-        count(journal.map(|(n,_)|n),journal::LIMIT),
-        count(catalog.map(|(q,_)|q),history::QUOTE_LIMIT),
-        count(catalog.map(|(_,r)|r),history::RANK_LIMIT),
-        count(boards[0],board::LIMIT),count(boards[1],board::LIMIT),count(boards[2],board::LIMIT),
-        count(ranks[0],history::RANK_LIMIT),count(ranks[1],history::RANK_LIMIT),
-    ];
-    let table=grid_node(3)?;
-    for label in ["DATA","IN MEMORY","STATUS"]{cell(&table,label,TextStyle::Label,None)?;}
-    for ((label,(n,near_full)),status) in labels.into_iter().zip(counts).zip(row_statuses){
-        let (short,attention)=ui_state::storage_display(status);
-        cell(&table,label,TextStyle::Body,None)?;
-        let known=ui_state::storage_count_known(status);
-        cell(&table,if known{&n}else{"—"},TextStyle::Body,if known&&near_full{Some(GOLD)}else{None})?;
-        cell(&table,short,TextStyle::Body,Some(if attention{GOLD}else{ICE}))?;
-    }
-    root.insert(&table,None);
-    if DIAGNOSTIC_DETAILS.get(){text(root,"Catalog and Hits rank share one storage record. — means unavailable.",TextStyle::Muted,None)?;}
-    else{text(root,"— means unavailable.",TextStyle::Muted,None)?;}
-    if let Some((retained,total))=journal.filter(|_|ui_state::storage_count_known(statuses[1])){
-        let evicted=total.saturating_sub(retained as u64);
-        text(root,&lf!("Journal · cumulative {total} · retained {retained} · evicted {evicted}","Журнал · накоплено {total} · сохранено {retained} · вытеснено {evicted}"),TextStyle::Body,None)?;
-    }
-    text(root,"Segment archive · prior eviction count unknown.",TextStyle::Muted,None)?;
-    for (label,status) in labels.into_iter().zip(row_statuses){
-        if ui_state::storage_display(status).1{
-            text(root,&format!("{}: {}",tr(label),tr(status)),TextStyle::Muted,Some(GOLD))?;
-        }
-    }
-    text(root,"A missing storage result can mean absent data or a read error; queued writes are not disk confirmation.",TextStyle::Muted,None)?;
-    divider(root)?;text(root,"Observation validation",TextStyle::Heading,Some(ICE))?;
-    text(root,&lf!("Leaderboard: {} rejected","Рейтинг: отклонено {}",BOARD_REJECTED.with_borrow(|n|*n)),TextStyle::Body,None)?;
-    text(root,SHOP_STATUS.with_borrow(|s|*s),TextStyle::Body,None)?;
-    Ok(())
-}
-fn settings_view(root:&Node)->Result<(),String>{
-        let p=PREFERENCES.get();
-        text(root,"Interface language",TextStyle::Heading,None)?;
-        let languages=row()?;
-        languages.insert(&node(Hook::LanguageEnglish,button("English",p.language==Language::English))?,None);
-        languages.insert(&node(Hook::LanguageRussian,button("Русский",p.language==Language::Russian))?,None);
-        root.insert(&languages,None);
-        text(root,"Language applies to the interface only; commands and exports stay English.",TextStyle::Muted,None)?;
-        divider(root)?;text(root,"Composer button",TextStyle::Heading,None)?;
-        let composer=row()?;
-        text(&composer,QUICK_STATUS.with_borrow(|s|*s),TextStyle::Body,Some(if p.composer&&!QUICK_ENTRY.with_borrow(|q|q.is_some()){GOLD}else{ICE}))?;
-        composer.insert(&node(Hook::ComposerToggle,button(if p.composer{"Disable Composer button"}else{"Enable Composer button"},p.composer))?,None);
-        if p.composer&&!QUICK_ENTRY.with_borrow(|q|q.is_some()){
-            composer.insert(&node(Hook::ComposerRetry,button("Retry Composer",false))?,None);
-        }
-        root.insert(&composer,None);
-        let enabled=SHORTCUT_HANDLE.with_borrow(|h|h.is_some());
-        divider(root)?;text(root,"Keyboard shortcut",TextStyle::Heading,None)?;
-        text(root,"Shortcut preset",TextStyle::Label,None)?;
-        let options=row()?;
-        for (preset,tag) in ui_state::ShortcutPreset::ALL.into_iter().zip([Hook::ShortcutSeven,Hook::ShortcutEight,Hook::ShortcutNine]){
-            let mut component=button(preset.label(),p.shortcut==preset);
-            if let Component::Button(b)=&mut component{b.disabled=enabled;}
-            options.insert(&node(tag,component)?,None);
-        }
-        root.insert(&options,None);
-        let label=format!("{} {}",tr(if enabled{"Disable"}else{"Enable"}),p.shortcut.label());
-        root.insert(&node(Hook::ShortcutToggle,button(&label,enabled))?,None);
-        text(root,&lf!("{} · callbacks: {}","{} · срабатываний: {}",tr(SHORTCUT_STATUS.with_borrow(|s|*s)),SHORTCUT_PRESSES.get()),TextStyle::Body,None)?;
-        text(root,"Desktop only · disable before changing preset. Shortcut off after reload.",TextStyle::Muted,None)?;
-        text(root,"Focused client only; shortcut conflicts may go undetected.",TextStyle::Muted,None)?;
-        divider(root)?;text(root,"Saved preferences",TextStyle::Heading,None)?;
-        text(root,PREF_STATUS.get(),TextStyle::Body,None)?;
-        root.insert(&node(Hook::PreferencesReset,button("Reset UI preferences",false))?,None);
-        text(root,"Reset: English, Composer on, Ctrl+Alt+9, shortcut off. Game history is untouched.",TextStyle::Muted,None)?;
-    Ok(())
-}
-fn performance_view(root:&Node)->Result<(),String>{
-    let enabled=PERF_ENABLED.get();
-    text(root,"Economy performance",TextStyle::Heading,Some(ICE))?;
-    text(root,"Opt-in local measurements; cleared on account change or reload.",TextStyle::Muted,None)?;
-    let controls=row()?;
-    planner_button(&controls,Hook::PerfToggle,if enabled{"Disable measurements"}else{"Enable measurements"},enabled,false)?;
-    planner_button(&controls,Hook::PerfReset,"Reset measurements",false,false)?;
-    root.insert(&controls,None);
-    text(root,"Guest timings only; host clock has millisecond resolution and may jump.",TextStyle::Muted,None)?;
-    text(root,"Zero means below clock resolution; backward samples and unsuccessful requests are counted separately.",TextStyle::Muted,None)?;
-    text(root,"Unavailable Endgame comparisons also count as unsuccessful; this does not imply a calculation error.",TextStyle::Muted,None)?;
-    text(root,"Tree construction excludes host layout and visible frame latency.",TextStyle::Muted,None)?;
-    divider(root)?;
-    text(root,"Isolated synthetic probes",TextStyle::Heading,Some(ICE))?;
-    text(root,"One task per press; may briefly block UI. No live account or game actions.",TextStyle::Muted,None)?;
-    text(root,"Fixed new-player fixture; strategy = Fastest MAX; 1h at 5s or 12h at 3s. MAX uses a fixed full plan, not a search.",TextStyle::Muted,None)?;
-    let controls=row()?;
-    for (tag,label) in [(Hook::PerfHour,"Strategy 1h"),(Hook::PerfLong,"Strategy 12h"),(Hook::PerfForecast,"Fixed MAX 12h"),(Hook::PerfPayback,"Payback 12h")]{
-        planner_button(&controls,tag,label,false,!enabled)?;
-    }
-    root.insert(&controls,None);
-    divider(root)?;
-    PERF.with_borrow(|report|{
-        if !performance::Metric::ALL.into_iter().any(|m|report.sample(m).present()){
-            text(root,"No measurements yet.",TextStyle::Muted,None)?;
-        }
-        for m in performance::Metric::ALL{
-            let v=report.sample(m);
-            if !v.present(){continue;}
-            text(root,m.label(),TextStyle::Body,Some(ICE))?;
-            let mean=v.mean().map(|n|decimal_ui(format!("{n:.2}"))).unwrap_or_else(||"—".to_owned());
-            let max=if v.count==0{"—".to_owned()}else{v.max_ms.to_string()};
-            text(root,&lf!("Samples: {} · Mean: {} ms · Max: {} ms","Замеры: {} · Среднее: {} мс · Макс.: {} мс",v.count,mean,max),TextStyle::Muted,None)?;
-            text(root,&lf!("Zero: {} · Clock reversed: {} · Unsuccessful: {}","Нулевые: {} · Часы назад: {} · Неуспешные: {}",v.zero,v.reversed,v.unsuccessful),TextStyle::Muted,None)?;
-            if v.max_actions>0{text(root,&lf!("Max simulated actions: {}","Макс. действий модели: {}",grouped(u128::from(v.max_actions))),TextStyle::Muted,None)?;}
-        }
-        Ok::<(),String>(())
-    })?;
-    text(root,"Copy diagnostics exports timing aggregates, not account values.",TextStyle::Muted,None)?;
-    Ok(())
-}
-fn performance_press(tag:Hook)->Result<(),String>{
-    if !diagnostics_active()||DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticPerformance{return Ok(());}
-    match tag{
-        Hook::PerfToggle=>PERF_ENABLED.set(!PERF_ENABLED.get()),
-        Hook::PerfReset=>PERF.set(performance::Report::new()),
-        _ if !PERF_ENABLED.get()=>return Ok(()),
-        _=>{
-            let probe=match tag{
-                Hook::PerfHour=>performance::Probe::Hour,
-                Hook::PerfLong=>performance::Probe::Long,
-                Hook::PerfForecast=>performance::Probe::Forecast,
-                Hook::PerfPayback=>performance::Probe::Payback,
-                _=>return Ok(()),
-            };
-            let ok=PERF.with_borrow_mut(|report|performance::run_probe(probe,now,report));
-            if !ok{notify("Synthetic probe unsuccessful.");}
-        }
-    }
-    update(Hook::Diagnostics)
-}
-fn diagnostics_view(root:&Node,t:&TrackerView)->Result<(),String>{
-
-    if DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticSettings&&DIAGNOSTIC_DETAILS.get(){
-        text(root,"Copy: aggregate counts only · no IDs, raw messages or paths.",TextStyle::Muted,None)?;
-    }
-    match DIAGNOSTIC_SECTION.get(){
-        Hook::DiagnosticStorage=>diagnostics_storage_view(root),
-        Hook::DiagnosticPerformance=>performance_view(root),
-        Hook::DiagnosticSettings=>settings_view(root),
-        _=>diagnostics_status_view(root,t),
-    }
-}
 // Secondary controls are siblings of the scroll host. A short outer
 // modal may still scroll; host layout needs live verification.
 fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
@@ -1159,34 +881,7 @@ fn content(screen: Hook) -> Result<Node,String>{
         text(&root,reason,TextStyle::Body,None)?;
     }else{overview_receipt(&root)?;}
     match screen {
-        Hook::Overview=>{
-            // Primary snapshot values first, then upgrades; session context
-            // stays secondary. Stale and historical warnings remain visible.
-            overview_metrics(&root,s)?;
-            divider(&root)?;text(&root,"Upgrades",TextStyle::Heading,None)?;
-            let ups=grid_node(2)?;
-            let shovel=if t.stale.is_none(){
-                SHOP.with_borrow(|q|q.as_ref().and_then(|q|q.input(s)).map(|i|i.current[1]))
-            }else{None};
-            let effects=[
-                lf!("Capacity: {}","Вместимость: {}",s.capacity),
-                shovel.map_or_else(||tr("Current effect unknown · /upgrade").to_owned(),|n|lf!("{} per collect","{} за сбор",n)),
-                lf!("{}% listed hit chance","Заявленный шанс: {}%",s.chance),
-                lf!("{}s collect cooldown","Задержка сбора: {} с",s.cooldown),
-            ];
-            for (i,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){
-                upgrade(&ups,NAMES[i],s.upgrades[i].0,s.upgrades[i].1,path,&effects[i])?;
-            }
-            root.insert(&ups,None);divider(&root)?;
-            text(&root,"Current segment",TextStyle::Heading,None)?;
-            if t.stale.is_some(){
-                text(&root,"Review paused until a fresh /stats.",TextStyle::Body,Some(GOLD))?;
-            }else{
-                if let Some(p)=ui_state::accuracy(t.review.hits,t.review.misses){
-                    text(&root,&decimal_ui(lf!("Accuracy: {p:.1}% · {} throws","Точность: {p:.1}% · бросков {}",t.review.throws())),TextStyle::Body,None)?;
-                }else{text(&root,"No recorded throws",TextStyle::Muted,None)?;}
-            }
-         }
+        Hook::Overview=>overview_view(&root,&t,s)?,
         Hook::Session=>session_review(&root,&t,s,archive.as_ref(),save_status)?,
         _=>{}
     }
@@ -1433,7 +1128,7 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.9",
+    version: "2.2.1-dev.10",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.6.9",

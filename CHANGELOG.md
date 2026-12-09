@@ -1,9 +1,14 @@
 # Changelog
 
+## 2.2.1-dev.10 — overview and diagnostics presentation (development)
+
+- Extract Overview metrics, upgrades, receipt labels and segment summary into ui/overview.rs, and Diagnostics status/storage/settings/performance, redacted copy and probe handlers into ui/diagnostics.rs.
+- Keep shared screen dispatch, historical snapshot selection, preference lifecycle, state and Gateway unchanged. Preserve view borrowing and exact function bodies apart from visibility and the Overview arm's borrowed-node function boundary. CI pending.
+
 ## 2.2.1-dev.9 — economy presentation modules (development)
 
 - Extract Economy shop/catalog/comparison/simulation/timing, shared scenario controls and screen guards into ui/economy/mod.rs, Planner strategy/forecast/payback into planner_ui.rs, and Endgame into endgame_ui.rs.
-- Keep existing account state, observer/context revalidation, performance recording, dispatch tags and storage at crate root. All extracted function bodies, validation and call order unchanged except required visibility; no new dependencies or SDK changes. CI pending.
+- Keep existing account state, observer/context revalidation, performance recording, dispatch tags and storage at crate root. All extracted function bodies, validation and call order unchanged except required visibility; no new dependencies or SDK changes. [CI #142](https://github.com/01M/snowball-lab/actions/runs/48200982620) passed 260/260 native tests, 12/12 manifest tests, both benchmarks and full WASM build.
 
 ## 2.2.1-dev.8 — session presentation module (development)
 
