@@ -491,7 +491,7 @@ fn await_guard_recovery<T>(
         pause();
     }
 }
-fn stale_guard_error(error:&dyn std::error::Error)->bool{
+fn stale_guard_error(error:&(dyn std::error::Error + 'static))->bool{
     error.downcast_ref::<windows::core::Error>().is_some_and(|e|
         e.code().0 as u32==crate::cycle::ELEMENT_NOT_AVAILABLE)
 }
