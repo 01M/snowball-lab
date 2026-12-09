@@ -1,9 +1,14 @@
 # Changelog
 
+## 2.2.1-dev.11 — passive observer and storage integration (development)
+
+- Extract passive Gateway routing, parser adapter and observation into observer.rs; extract account reset, archive/journal/history load/save and rank/board restoration into persistence.rs.
+- Keep host subscription registrations, shared thread-local state, UI lifecycle and dispatch in lib.rs. Preserve all function bodies, keys, validation, receipt order and host calls; only module imports and required visibility change. No new grants or SDK changes. CI pending.
+
 ## 2.2.1-dev.10 — overview and diagnostics presentation (development)
 
 - Extract Overview metrics, upgrades, receipt labels and segment summary into ui/overview.rs, and Diagnostics status/storage/settings/performance, redacted copy and probe handlers into ui/diagnostics.rs.
-- Keep shared screen dispatch, historical snapshot selection, preference lifecycle, state and Gateway unchanged. Preserve view borrowing and exact function bodies apart from visibility and the Overview arm's borrowed-node function boundary. CI pending.
+- Keep shared screen dispatch, historical snapshot selection, preference lifecycle, state and Gateway unchanged. Preserve view borrowing and exact function bodies apart from visibility and the Overview arm's borrowed-node function boundary. [CI #143](https://github.com/01M/snowball-lab/actions/runs/48201862853) passed 260/260 native tests, 12/12 manifest tests, both benchmarks and full WASM build.
 
 ## 2.2.1-dev.9 — economy presentation modules (development)
 

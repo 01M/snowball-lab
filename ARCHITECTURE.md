@@ -17,6 +17,20 @@ Incoming gateway events
   +-- native UI reads local snapshots on explicit redraw
 ```
 
+## Development source layout (2.2.1-dev.11)
+
+The post-release mechanical extraction separates host adapters from presentation without changing the existing domain modules or storage schema:
+
+- `lib.rs`: plugin entry point, subscriptions, shared state, UI lifecycle and event dispatch, preferences and planner coordination.
+- `observer.rs`: incoming Gateway parsing, validation, observation and public-board update transaction.
+- `persistence.rs`: account transitions, history restoration and personal observation persistence.
+- `ui/components.rs`: shared presentation primitives and chart helpers.
+- `ui/{overview,leaderboard,session,diagnostics}.rs`: screen presentation and associated explicit local handlers.
+- `ui/economy/`: shop, catalog, legacy comparison/simulation, scenario controls, Planner and Endgame presentation.
+- Existing domain modules retain their native test harness and offline computation boundaries.
+
+This describes the development candidate, not the tagged v2.2.0 source. The root intentionally remains the composition point; no new state abstraction or arbitrary file-size target. See the [refactoring audit](wasm/REFACTORING_AUDIT.md) for CI and host evidence. dev.11 build and combined host smoke are pending. SDK/native-control migration remains a separate stage.
+
 ## 2.2.0 architecture at a glance
 
 The existing passive observer and storage paths remain unchanged. `catalog` merges dated reference data with validated observations for display; `progression` evaluates bounded hypothetical plans; `optimizer` ranks candidate sequences and evaluates held-out seeds; `forecast` evaluates a selected plan and paired payback; `planner` owns scoped in-memory results and stale-input checks. `endgame` projects the MAX reference and optionally compares a retained compatible receipt span. `performance` records opt-in aggregate guest timings, with no persistent changes. Explicit requests trigger heavy work; gateway updates only revalidate snapshots. Legacy Comparison and Simulation retain their original scheduler. See the [methodology guides](wasm/README.md#source-status).

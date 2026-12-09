@@ -7,8 +7,8 @@ The recommended installation is the ready-made [stable WASM release](https://git
 | Track | Status |
 | --- | --- |
 | Stable installation / distribution | [Latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution). |
-| Release source | 2.2.1-dev.10 — overview and diagnostics presentation; v2.2.0 remains stable. See [integration audit](SUNBIRD_INTEGRATION.md) and [refactoring audit](REFACTORING_AUDIT.md). |
-| Latest verified development build | 2.2.1-dev.9, [CI #142](https://github.com/01M/snowball-lab/actions/runs/48200982620), 260/260 native tests, 12/12 manifest tests, WASM 397,901 bytes, both benchmarks and component verification passed. Combined Gateway host smoke reported working for dev.5; exact local digest and all UPDATE paths not independently verified. |
+| Release source | 2.2.1-dev.11 — passive observer and storage integration; v2.2.0 remains stable. See [integration audit](SUNBIRD_INTEGRATION.md) and [refactoring audit](REFACTORING_AUDIT.md). |
+| Latest verified development build | 2.2.1-dev.10, [CI #143](https://github.com/01M/snowball-lab/actions/runs/48201862853), 260/260 native tests, 12/12 manifest tests, WASM 397,748 bytes, both benchmarks and component verification passed. Combined Gateway host smoke reported working for dev.5; exact local digest and all UPDATE paths not independently verified. |
 | Phoenix acceptance | H05–H17 sampled corrected layouts, MAX analysis and guest performance; H18 user-confirmed final release smoke passed. Residual gaps remain documented. |
 
 Road to MAX and Beyond adds the dated complete reference, remaining-cost estimate, multi-level strategy planner, MAX forecast and paired payback, independent Endgame projection and optional retained receipt comparison. AnySpace remains the default collection rule; FullYield is an explicitly selected alternative. The stable one-step simulator, observer and storage formats are retained. The candidate also includes opt-in performance measurements and isolated synthetic probes.
