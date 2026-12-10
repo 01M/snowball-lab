@@ -4,7 +4,7 @@
 
 - Use the pinned SDK's native progress node for inventory, accuracy, upgrade levels, Road to MAX and relative leaderboard scores. Existing numeric labels, translations, model inputs and SVG/text charts remain unchanged.
 - Unsupported component builds retain the previous SVG indicators; other creation errors use existing UI error handling. Zero denominators retain the legacy rendering. The fallback requires a host exposing the new WASM import; it cannot make older runtimes instantiate the component.
-- Add bounded fraction regression coverage. Keep SDK pin, gateway grant and storage unchanged. Native layout/availability and performance comparison pending; no stable release preparation.
+- Add bounded fraction regression coverage. CI #151 passed 261 native tests and both benchmarks but failed before guest compilation because upstream rewrote history. Update SDK pin to latest upstream d4ea59d6f6f4faaaaa09c49eb0a82a68ba77b913; checked UI/Gateway/JSON/world WIT, toolchain and packer unchanged from previous pin. Gateway grant and storage unchanged. Native layout/availability and performance comparison pending; no stable release preparation.
 
 ## 2.2.1-dev.12 — isolated Sunbird SDK migration (development)
 
