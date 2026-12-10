@@ -1,6 +1,8 @@
 //! Economy presentation, shared scenario controls and section validation.
 mod planner_ui;
 mod endgame_ui;
+mod sliders;
+pub(crate) use sliders::{scenario_input, scenario_apply, ScenarioDraft};
 pub(crate) use planner_ui::planner_press;
 pub(crate) use endgame_ui::endgame_press;
 use planner_ui::planner_view;
@@ -178,10 +180,12 @@ fn scenario_stepper(parent:&Node,label:&str,value:&str,down:Hook,up:Hook,min:boo
     parent.insert(&controls,None);
     Ok(())
 }
-fn scenario_controls(root:&Node,interval:u32,horizon:u32,interval_down:Hook,interval_up:Hook,
+fn scenario_controls(root:&Node,draft:&mut ScenarioDraft,interval:u32,horizon:u32,interval_slider:Hook,interval_down:Hook,interval_up:Hook,
     horizon_down:Hook,horizon_up:Hook,min_horizon:u32,max_horizon:u32)->Result<(),String>{
-    scenario_stepper(root,"Throw interval",&lf!("{}s","{} с",interval),
-        interval_down,interval_up,interval<=OBSERVED_THROW_COOLDOWN,interval>=MAX_INTERVAL)?;
+    if !draft.slider(root,interval_slider,"Throw interval",OBSERVED_THROW_COOLDOWN,MAX_INTERVAL,interval)?{
+        scenario_stepper(root,"Throw interval",&lf!("{}s","{} с",interval),
+            interval_down,interval_up,interval<=OBSERVED_THROW_COOLDOWN,interval>=MAX_INTERVAL)?;
+    }
     scenario_stepper(root,"Planning horizon",&display_span(u64::from(horizon)*1000),
         horizon_down,horizon_up,horizon==min_horizon,horizon==max_horizon)?;
     Ok(())
@@ -193,11 +197,11 @@ fn economy_section_active(section:EconomySection)->bool{
         PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy&&p.view.body_valid()
             &&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account))
 }
-pub(crate) fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
+pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->Result<(),String>{
     let section=ECONOMY_SECTION.with_borrow(|s|*s);
 
-    if section==EconomySection::Planner{return planner_view(root,t);}
-    if section==EconomySection::Endgame{return endgame_view(root,t);}
+    if section==EconomySection::Planner{return planner_view(root,t,draft);}
+    if section==EconomySection::Endgame{return endgame_view(root,t,draft);}
     if section==EconomySection::Catalog{
         return catalog_view(root,t);
     }

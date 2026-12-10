@@ -44,6 +44,15 @@ pub fn receipt_age(receipt:Option<u64>,clock:u64)->ReceiptAge{
         },
     }
 }
+/// Native slider sends decimal text. Accept only finite, in-range integer
+/// steps (with a tiny tolerance for floating-point representation).
+pub fn slider_integer(raw:&str,min:u32,max:u32)->Option<u32>{
+    if min>max{return None;}
+    let n=raw.parse::<f64>().ok()?;
+    let rounded=n.round();
+    if !n.is_finite()||rounded<f64::from(min)||rounded>f64::from(max)||(n-rounded).abs()>1e-4{return None;}
+    Some(rounded as u32)
+}
 /// Native progress uses a bounded 0..=1 fraction; a zero denominator
 /// retains the legacy empty/unknown renderer rather than implying completion.
 pub fn progress_fraction(value:u32,max:u32)->Option<f32>{
@@ -479,6 +488,17 @@ mod tests{
         assert_eq!(receipt_age(Some(1000),1000),ReceiptAge::Elapsed(0));
         assert_eq!(receipt_age(Some(1000),1234),ReceiptAge::Elapsed(234));
         assert_eq!(receipt_age(Some(1001),1000),ReceiptAge::ClockReversed);
+    }
+    #[test]fn native_slider_accepts_only_valid_integer_steps(){
+        for n in 3..=60{assert_eq!(slider_integer(&n.to_string(),3,60),Some(n));}
+        for n in 0..=35{assert_eq!(slider_integer(&format!("{n}.0"),0,35),Some(n));}
+        assert_eq!(slider_integer("5.000001",3,60),Some(5));
+        assert_eq!(slider_integer("2.999999",3,60),Some(3));
+        for raw in ["","NaN","inf","-inf","2","61","4.25","-1","1e100","5s","4,5"]{
+            assert_eq!(slider_integer(raw,3,60),None,"{raw}");
+        }
+        assert_eq!(slider_integer("36",0,35),None);
+        assert_eq!(slider_integer("0",35,0),None);
     }
     #[test]fn native_progress_fraction_is_bounded_and_unknown_at_zero_max(){
         assert_eq!(progress_fraction(0,0),None);

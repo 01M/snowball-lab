@@ -45,7 +45,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback, PlannerIntervalSlider, EndgameIntervalSlider, EndgameBallsSlider, ScenarioApply }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -87,6 +87,7 @@ struct Page {
     account: Option<u64>,
     account_epoch: u64,
     view: ui_state::ViewState,
+    scenario: ScenarioDraft,
 }
 thread_local! {
     static HEADER: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
@@ -181,7 +182,7 @@ macro_rules! lf {
 fn notify(value:&str){toast(tr(value));}
 mod ui;
 use ui::components::{node, stack, compact_column, row, text, divider, button, grid};
-use ui::economy::{economy_view, endgame_press, planner_press};
+use ui::economy::{economy_view, endgame_press, planner_press, scenario_apply, scenario_input, ScenarioDraft};
 use ui::diagnostics::{DIAGNOSTIC_SECTIONS, copy_diagnostics, diagnostics_view, performance_press};
 use ui::overview::{overview_metrics, overview_receipt, overview_view};
 use observer::observe;
@@ -360,7 +361,7 @@ fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
     }
     Ok(Some(root))
 }
-fn content(screen: Hook) -> Result<Node,String>{
+fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
     sync_account();
     let t=TRACKER.with_borrow(|t|t.view());
     let root=compact_column()?;
@@ -373,7 +374,7 @@ fn content(screen: Hook) -> Result<Node,String>{
     }
     if screen==Hook::Leaderboard{board_view(&root)?;return Ok(root);}
     if screen==Hook::Economy{
-        economy_view(&root,&t)?;
+        economy_view(&root,&t,scenario)?;
         return Ok(root);
     }
     if screen==Hook::Session{
@@ -444,18 +445,19 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     // The host exposes no viewport query: a very short window may still scroll
     // the outer modal. Use a fixed, conservative body height.
     let body_host=node(Hook::Static,Component::Scroll(Scroll{max_height:Some(520),columns:1}))?;
-    let (body,secondary)=build_screen(screen)?;
+    let (body,secondary,scenario)=build_screen(screen)?;
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
     let mounted = open_page(concat!("Snowball Lab · ",env!("CARGO_PKG_VERSION")), &root).map_err(|e| e.name().to_owned())?;
-    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default() }));
+    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario }));
     remember_screen(screen);
     Ok(())
 }
-fn build_screen(screen:Hook)->Result<(Node,Option<Node>),String>{
+fn build_screen(screen:Hook)->Result<(Node,Option<Node>,ScenarioDraft),String>{
     let ticket=if screen==Hook::Economy{perf_begin()}else{None};
-    let result=content(screen).and_then(|body|Ok((body,secondary_navigation(screen)?)));
+    let mut scenario=ScenarioDraft::default();
+    let result=content(screen,&mut scenario).and_then(|body|Ok((body,secondary_navigation(screen)?,scenario)));
     perf_end(ticket,performance::Metric::EconomyTree,result.is_ok(),0);
     result
 }
@@ -470,16 +472,18 @@ fn update(screen: Hook) -> Result<(), String> {
                 p.body_host.remove(&p.body);
                 if let Some(nav)=p.secondary.take(){p._root.remove(&nav);}
                 p.view.body_failed();
+                p.scenario=ScenarioDraft::default();
                 return Err(e);
             }
         };
-        let (body,secondary)=next;
+        let (body,secondary,scenario)=next;
         p.body_host.remove(&p.body);
         if let Some(nav)=p.secondary.take(){p._root.remove(&nav);}
         if let Some(nav)=&secondary{p._root.insert(nav,Some(&p.body_host));}
         p.secondary=secondary;
         p.body_host.insert(&body, None);
         p.body = body;
+        p.scenario=scenario;
         let previous=p.screen;
         p.screen = screen;
         p.account=ACCOUNT.with_borrow(|a|*a);
@@ -659,7 +663,7 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.13",
+    version: "2.2.1-dev.14",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",
@@ -693,14 +697,16 @@ impl Plugin for Preview {
     async fn ui_event(tag: Hook, event: Event, _place: Place) {
         // Ignore queued actions from a detached/failed body. Top-level navigation
         // and Refresh remain available for recovery.
-        let body_press=matches!(&event,Event::Press)
+        let body_action=matches!(&event,Event::Press|Event::Input(_))
             && !matches!(tag,Hook::Header|Hook::QuickActions|Hook::ShortcutOpen|Hook::ShortcutOpenSeven|Hook::ShortcutOpenEight|Hook::Overview|Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics|Hook::Refresh);
-        if body_press&&!PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.view.body_valid())){return;}
-        let account_changed=if body_press{
+        if body_action&&!PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.view.body_valid())){return;}
+        let account_changed=if body_action{
             let account=sync_account();
             !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.account==account&&p.account_epoch==ACTION_EPOCH.get().account))
         }else{false};
         let result = if account_changed{update(Hook::Overview)}else{match (tag, event) {
+            (Hook::PlannerIntervalSlider|Hook::EndgameIntervalSlider|Hook::EndgameBallsSlider,Event::Input(raw))=>scenario_input(tag,&raw),
+            (Hook::ScenarioApply,Event::Press)=>scenario_apply(),
             (Hook::QuickActions, Event::Press) => quick_actions().await,
             (Hook::ShortcutToggle, Event::Press) => toggle_shortcut(),
             (Hook::ShortcutOpen|Hook::ShortcutOpenSeven|Hook::ShortcutOpenEight, Event::Press) => shortcut_open(tag),

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.1-dev.14 — native scenario sliders (development)
+
+- Planner interval (3–60 s), Endgame interval (3–60 s) and starting inventory (0–reference MAX capacity) use native integer-step sliders when available, retaining the old stepper on unsupported hosts.
+- Page-owned draft values update adjacent text only during drag. Apply explicitly commits the selected values and rebuilds once; existing planner calculations remain explicit and reject pending edits. Other actions discard uncommitted edits. Pending/applied labels preserve the distinction between preview and current results.
+- Extend body/account guards to Input; validate decimal integer steps; preserve existing reset/copy/policy/horizon behavior and all models. CI and real drag/keyboard/refresh behavior pending.
+
 ## 2.2.1-dev.13 — native progress indicators (development)
 
 - Use the pinned SDK's native progress node for inventory, accuracy, upgrade levels, Road to MAX and relative leaderboard scores. Existing numeric labels, translations, model inputs and SVG/text charts remain unchanged.

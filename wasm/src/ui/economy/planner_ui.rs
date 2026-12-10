@@ -8,7 +8,8 @@ use crate::{
 };
 use crate::core::{NAMES, TrackerView};
 use crate::sunbird::plugin::{log::{Level, write}, ui::{Node, TextStyle}};
-use super::{collect_policy_controls, collect_policy_summary, planner_active, planner_button, scenario_controls};
+use super::{collect_policy_controls, collect_policy_summary, planner_active, planner_button, scenario_controls, ScenarioDraft};
+use super::sliders::require_applied;
 use crate::ui::components::{cell, divider, grid, grid_node, row, text};
 
 pub(super) fn planner_reason(e:planner::ContextError)->String{
@@ -203,7 +204,7 @@ fn planner_payback_result(root:&Node,r:&planner::Results,index:usize)->Result<()
     text(root,"One next-level purchase vs no purchases; price and saving time included.",TextStyle::Muted,None)?;
     Ok(())
 }
-pub(super) fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
+pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->Result<(),String>{
     use optimizer::Objective;
     text(root,"Strategy planner",TextStyle::Heading,Some(ICE))?;
     text(root,"Hypothetical scheduling rule; does not control game actions.",TextStyle::Muted,None)?;
@@ -226,8 +227,9 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
         text(root,planner_goal_description(objective),TextStyle::Muted,None)?;
     }
     let s=PLANNER_SETTINGS.get();
-    scenario_controls(root,s.interval(),s.horizon(),Hook::PlannerIntervalDown,Hook::PlannerIntervalUp,
+    scenario_controls(root,draft,s.interval(),s.horizon(),Hook::PlannerIntervalSlider,Hook::PlannerIntervalDown,Hook::PlannerIntervalUp,
         Hook::PlannerHorizonDown,Hook::PlannerHorizonUp,planner::Settings::HORIZONS[0],planner::Settings::HORIZONS[5])?;
+    draft.finish(root)?;
     collect_policy_controls(root,s.collect_policy(),Hook::PlannerCollectAny,Hook::PlannerCollectFull)?;
     planner_button(root,Hook::PlannerReset,"Reset planner",false,s==planner::Settings::DEFAULT&&objective==Objective::Hits)?;
     text(root,"Offline model · Refresh does not calculate.",TextStyle::Muted,None)?;
@@ -336,6 +338,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView)->Result<(),String>{
 }
 pub(crate) fn planner_press(tag:Hook)->Result<(),String>{
     if !planner_active(){return Ok(());}
+    if matches!(tag,Hook::PlannerCalculate|Hook::PlannerForecastCalculate|Hook::PlannerFrozenMaxCalculate|Hook::PlannerPaybackCalculate0|Hook::PlannerPaybackCalculate1|Hook::PlannerPaybackCalculate2|Hook::PlannerPaybackCalculate3)&&!require_applied(){return Ok(());}
     let mut s=PLANNER_SETTINGS.get();
     use optimizer::Objective;
     match tag{

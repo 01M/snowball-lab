@@ -10,7 +10,7 @@ use crate::board::utc;
 use crate::core::TrackerView;
 use crate::sunbird::plugin::{host::now, ui::{Node, TextStyle}};
 use crate::ui::components::{cell, divider, grid, grid_node, metric_column, row, text};
-use super::{collect_policy_controls, collect_policy_summary, economy_section_active, planner_button, scenario_controls, scenario_stepper};
+use super::{collect_policy_controls, collect_policy_summary, economy_section_active, planner_button, scenario_controls, scenario_stepper, ScenarioDraft};
 use super::planner_ui::planner_reason;
 
 fn endgame_inventory(t:&TrackerView)->Option<u32>{
@@ -77,7 +77,7 @@ fn endgame_comparison(root:&Node,c:endgame::Comparison)->Result<(),String>{
     }
     Ok(())
 }
-pub(super) fn endgame_view(root:&Node,t:&TrackerView)->Result<(),String>{
+pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->Result<(),String>{
     text(root,"Endgame analytics",TextStyle::Heading,Some(ICE))?;
     text(root,"Hypothetical scheduling rule; does not control game actions.",TextStyle::Muted,None)?;
     text(root,&lf!("Hypothetical reference MAX · {}","Справочный сценарий MAX · {}",catalog::REFERENCE_DATE),TextStyle::Label,None)?;
@@ -85,10 +85,13 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView)->Result<(),String>{
     grid(root,&[("Capacity",&effects[0].to_string(),ICE),("Per collect",&effects[1].to_string(),ICE),
         ("Hit chance",&format!("{}%",effects[2]),GREEN),("Collect cooldown",&lf!("{}s","{} с",effects[3]),ICE)])?;
     let s=ENDGAME_SETTINGS.get();
-    scenario_controls(root,s.interval(),s.horizon(),Hook::EndgameIntervalDown,Hook::EndgameIntervalUp,
+    scenario_controls(root,draft,s.interval(),s.horizon(),Hook::EndgameIntervalSlider,Hook::EndgameIntervalDown,Hook::EndgameIntervalUp,
         Hook::EndgameHorizonDown,Hook::EndgameHorizonUp,endgame::Settings::HORIZONS[0],endgame::Settings::HORIZONS[5])?;
-    scenario_stepper(root,"Starting snowballs",&format!("{} / {}",s.balls(),effects[0]),
-        Hook::EndgameBallsDown,Hook::EndgameBallsUp,s.balls()==0,s.balls()==effects[0])?;
+    if !draft.slider(root,Hook::EndgameBallsSlider,"Starting snowballs",0,effects[0],s.balls())?{
+        scenario_stepper(root,"Starting snowballs",&format!("{} / {}",s.balls(),effects[0]),
+            Hook::EndgameBallsDown,Hook::EndgameBallsUp,s.balls()==0,s.balls()==effects[0])?;
+    }
+    draft.finish(root)?;
     let controls=row()?;
     planner_button(&controls,Hook::EndgameEmpty,"Empty inventory",false,s.balls()==0)?;
     planner_button(&controls,Hook::EndgameFull,"Full inventory",false,s.balls()==effects[0])?;
