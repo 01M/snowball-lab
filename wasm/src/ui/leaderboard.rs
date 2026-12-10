@@ -131,7 +131,7 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
     for (i,n) in last.scores.iter().enumerate(){
         cell(&table,&format!("#{:02}",i+1),TextStyle::Body,Some(if i==0{GOLD}else{ICE}))?;
         cell(&table,&grouped(u128::from(*n)),TextStyle::Heading,None)?;
-        let c=metric_column()?;fractional_bar(&c,*n,last.scores[0],5)?;table.insert(&c,None);
+        let c=metric_column()?;fractional_bar(&c,"RELATIVE SCORE",*n,last.scores[0],5)?;table.insert(&c,None);
         let d=first.map(|p|i64::from(*n)-i64::from(p.scores[i]));
         cell(&table,&d.map_or("—".to_owned(),signed_ui),TextStyle::Body,match d{Some(v) if v>0=>Some(GREEN),Some(v) if v<0=>Some(GOLD),_=>None})?;
     }

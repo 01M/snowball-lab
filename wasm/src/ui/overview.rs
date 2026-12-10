@@ -24,7 +24,7 @@ pub(crate) fn overview_metrics(root:&Node,s:&Stats)->Result<(),String>{
     let inv=compact_column()?;
     text(&inv,"INVENTORY",TextStyle::Label,None)?;
     text(&inv,&format!("{} / {}",s.balls,s.capacity),TextStyle::Heading,Some(ICE))?;
-    inventory_bar(&inv,s.balls,s.capacity)?;
+    inventory_bar(&inv,"INVENTORY",s.balls,s.capacity)?;
     if s.capacity>0{
         text(&inv,&decimal_ui(lf!("{:.1}% filled","Заполнено {:.1}%",100.0*f64::from(s.balls)/f64::from(s.capacity))),TextStyle::Muted,None)?;
     }
@@ -34,7 +34,7 @@ pub(crate) fn overview_metrics(root:&Node,s:&Stats)->Result<(),String>{
     let accuracy=ui_state::accuracy(s.hits,s.misses).map_or("—".to_owned(),|p|decimal_ui(format!("{p:.1}%")));
     text(&acc,&accuracy,TextStyle::Heading,Some(VIOLET))?;
     if let Some(fill)=ui_state::accuracy_fill(s.hits,s.misses){
-        inventory_bar(&acc,fill,1000)?;
+        inventory_bar(&acc,"ACCURACY",fill,1000)?;
     }else{text(&acc,"No recorded throws",TextStyle::Muted,None)?;}
     text(&acc,&lf!("Misses: {} · Listed chance: {}%","Промахи: {} · Заявленный шанс: {}%",s.misses,s.chance),TextStyle::Muted,None)?;
     indicators.insert(&acc,None);root.insert(&indicators,None);

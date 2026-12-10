@@ -1,10 +1,16 @@
 # Changelog
 
+## 2.2.1-dev.13 — native progress indicators (development)
+
+- Use the pinned SDK's native progress node for inventory, accuracy, upgrade levels, Road to MAX and relative leaderboard scores. Existing numeric labels, translations, model inputs and SVG/text charts remain unchanged.
+- Unsupported component builds retain the previous SVG indicators; other creation errors use existing UI error handling. Zero denominators retain the legacy rendering. The fallback requires a host exposing the new WASM import; it cannot make older runtimes instantiate the component.
+- Add bounded fraction regression coverage. Keep SDK pin, gateway grant and storage unchanged. Native layout/availability and performance comparison pending; no stable release preparation.
+
 ## 2.2.1-dev.12 — isolated Sunbird SDK migration (development)
 
 - Pin the SDK to 0e2b1077617cff69ef165750b1cf8b7be0001222, the source identified by the official rolling prerelease on 2026-12-09 UTC (SDK workspace 0.8.0). Retain the pinned Rust nightly, Binaryen, package name and gateway-only grant.
 - Raise the candidate minimum Sunbird metadata to 0.8.0 and update the manifest verification and synthetic test expectation. This version floor is not proof of compatibility with the published v0.8.0 tag: new controls were added after that release. Test this candidate on the matching prerelease channel/build; the channel is rolling.
-- No new UI methods, event handlers, storage changes or algorithm changes. CI and SDK-specific host smoke pending. Stable v2.2.0 unchanged; no release preparation.
+- No new UI methods, event handlers, storage changes or algorithm changes. [CI #150](https://github.com/01M/snowball-lab/actions/runs/48436502145) passed 260/260 native tests, 12/12 manifest tests, both benchmarks and the WASM build; maintainer reported the candidate working. Stable v2.2.0 unchanged; no release preparation.
 
 ## 2.2.1-dev.11 — passive observer and storage integration (development)
 

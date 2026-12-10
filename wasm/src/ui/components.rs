@@ -3,7 +3,7 @@ use crate::{Hook, ICE, GOLD, tr, russian, ui_state, chart_text};
 use crate::board::{Snapshot, PlotSize, inventory_fill, trend_coords, tile_path};
 use crate::sunbird::plugin::{
     types::Icon,
-    ui::{Align, Button, ButtonStyle, Component, Node, Scroll, Space, Stack, Text, TextStyle},
+    ui::{Align, Button, ButtonStyle, Component, Node, Progress, Scroll, Space, Stack, Text, TextStyle, UiError},
 };
 
 pub(crate) fn node(tag: Hook, component: Component) -> Result<Node, String> {
@@ -66,8 +66,19 @@ fn segment_count(value: u32, max: u32, slots: u32) -> u32 {
     if max == 0 { return 0; }
     ((u64::from(value.min(max)) * u64::from(slots) + u64::from(max)/2) / u64::from(max)) as u32
 }
-pub(crate) fn segments(parent: &Node, value: u32, max: u32, slots: u32) -> Result<(), String> {
+// A native bar is a single host node. Unsupported host builds retain the
+// previous renderer; unexpected errors follow normal UI error handling.
+fn native_progress(parent:&Node,label:&str,value:u32,max:u32)->Result<bool,String>{
+    let Some(value)=ui_state::progress_fraction(value,max) else{return Ok(false);};
+    match Node::create_progress(Hook::Static.into(),&Progress{value,label:tr(label).to_owned()}){
+        Ok(bar)=>{parent.insert(&bar,None);Ok(true)}
+        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>Ok(false),
+        Err(e)=>Err(e.name().to_owned()),
+    }
+}
+pub(crate) fn segments(parent: &Node, label:&str, value: u32, max: u32, slots: u32) -> Result<(), String> {
     let slots = slots.min(10);
+    if slots>0&&native_progress(parent,label,value,max)?{return Ok(());}
     let filled = segment_count(value, max, slots);
     let r = node(Hook::Static, Component::Row(stack(Space::None, Align::Center, false)))?;
     for i in 0..slots {
@@ -93,7 +104,7 @@ pub(crate) fn upgrade(parent:&Node,name:&str,level:u32,max:u32,path:&str,effect:
     text(&heading,name,TextStyle::Body,None)?;
     c.insert(&heading,None);
     text(&c,&lf!("Level {level} / {max}","Уровень {level} / {max}"),TextStyle::Label,Some(ICE))?;
-    segments(&c,level,max,max)?;
+    segments(&c,name,level,max,max)?;
     text(&c,effect,TextStyle::Muted,None)?;
     parent.insert(&c,None);Ok(())
 }
@@ -104,10 +115,11 @@ pub(crate) const MITTEN_ICON: &str = "M6 15V8a2 2 0 0 1 4 0V5a2 2 0 0 1 4 0v3a2 
 pub(crate) fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
 }
-pub(crate) fn inventory_bar(parent:&Node,value:u32,max:u32)->Result<(),String>{
-    fractional_bar(parent,value,max,max.min(10))
+pub(crate) fn inventory_bar(parent:&Node,label:&str,value:u32,max:u32)->Result<(),String>{
+    fractional_bar(parent,label,value,max,max.min(10))
 }
-pub(crate) fn fractional_bar(parent:&Node,value:u32,max:u32,slots:u32)->Result<(),String>{
+pub(crate) fn fractional_bar(parent:&Node,label:&str,value:u32,max:u32,slots:u32)->Result<(),String>{
+    if slots>0&&native_progress(parent,label,value,max)?{return Ok(());}
     let r=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
     for i in 0..slots{
         let fill=inventory_fill(value,max,slots,i);

@@ -44,6 +44,11 @@ pub fn receipt_age(receipt:Option<u64>,clock:u64)->ReceiptAge{
         },
     }
 }
+/// Native progress uses a bounded 0..=1 fraction; a zero denominator
+/// retains the legacy empty/unknown renderer rather than implying completion.
+pub fn progress_fraction(value:u32,max:u32)->Option<f32>{
+    (max!=0).then(||(f64::from(value.min(max))/f64::from(max)) as f32)
+}
 /// Fractional accuracy indicator in tenths of a percentage point.
 /// Keep the denominator wide and unknown accuracy distinct from zero.
 /// Bounded palette: 21 fill states, at most 5% of a cell error.
@@ -474,6 +479,27 @@ mod tests{
         assert_eq!(receipt_age(Some(1000),1000),ReceiptAge::Elapsed(0));
         assert_eq!(receipt_age(Some(1000),1234),ReceiptAge::Elapsed(234));
         assert_eq!(receipt_age(Some(1001),1000),ReceiptAge::ClockReversed);
+    }
+    #[test]fn native_progress_fraction_is_bounded_and_unknown_at_zero_max(){
+        assert_eq!(progress_fraction(0,0),None);
+        assert_eq!(progress_fraction(42,0),None);
+        assert_eq!(progress_fraction(0,35),Some(0.0));
+        assert_eq!(progress_fraction(35,35),Some(1.0));
+        assert_eq!(progress_fraction(36,35),Some(1.0));
+        assert_eq!(progress_fraction(3,5),Some(0.6));
+        assert_eq!(progress_fraction(583,1000),Some(0.583));
+        assert_eq!(progress_fraction(u32::MAX,u32::MAX),Some(1.0));
+        assert_eq!(progress_fraction(u32::MAX/2,u32::MAX),Some(0.5));
+        for max in [5,10,30,35,1000]{
+            let mut previous=0.0;
+            for value in 0..=max{
+                let fraction=progress_fraction(value,max).unwrap();
+                assert!(fraction.is_finite()&&(0.0..=1.0).contains(&fraction));
+                assert!(fraction>=previous);
+                assert!((f64::from(fraction)-f64::from(value)/f64::from(max)).abs()<1e-7);
+                previous=fraction;
+            }
+        }
     }
     #[test]fn progress_palette_is_bounded_monotonic_and_keeps_partial_cells(){
         assert_eq!(segment_palette(0),0);assert_eq!(segment_palette(1000),20);

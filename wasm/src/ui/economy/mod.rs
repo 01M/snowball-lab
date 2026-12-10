@@ -51,7 +51,7 @@ fn remaining_view(root:&Node,t:&TrackerView)->Result<(),String>{
     };
     let count=r.count();
     text(root,&lf!("{} / 30 levels completed","{} / 30 уровней куплено",30-count),TextStyle::Label,Some(ICE))?;
-    segments(root,30-count,30,10)?;
+    segments(root,"Road to MAX",30-count,30,10)?;
     if count==0{
         text(root,"All upgrades maxed.",TextStyle::Body,Some(GREEN))?;
         return Ok(());
@@ -246,7 +246,7 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView)->Result<(),String>{
     for (j,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){
         let c=compact_column()?;let heading=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;icon(&heading,path);text(&heading,NAMES[j],TextStyle::Body,None)?;c.insert(&heading,None);
         text(&c,&lf!("Level {} / {}","Уровень {} / {}",q.levels[j].0,q.levels[j].1),TextStyle::Label,Some(ICE))?;
-        segments(&c,q.levels[j].0,q.levels[j].1,q.levels[j].1)?;
+        segments(&c,NAMES[j],q.levels[j].0,q.levels[j].1,q.levels[j].1)?;
         if let Some(o)=q.offers.iter().find(|o|o.index==j){
             let effect=effect_change(j,q.current[j],o.value);
             text(&c,&match j{0=>lf!("Capacity: {effect}","Вместимость: {effect}"),3=>lf!("Collect cooldown: {effect}","Задержка сбора: {effect}"),_=>effect},TextStyle::Body,Some(ICE))?;

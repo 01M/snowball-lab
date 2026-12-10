@@ -259,7 +259,7 @@ pub(crate) fn session_review(root:&Node,t:&TrackerView,s:&Stats,archive:Option<&
     let mean=t.review.mean_listed_chance().expect("nonempty throws");
     let mean_units=(mean*100.0).round() as u32;
     for (label,fill,value,color) in [("OBSERVED",ui_state::accuracy_fill(t.review.hits,t.review.misses).expect("nonempty throws"),decimal_ui(format!("{p:.1}%")),VIOLET),("MEAN LISTED DURING THROWS",(mean_units+5)/10,decimal_ui(format!("{mean:.1}%")),ICE)]{
-        let c=compact_column()?;text(&c,label,TextStyle::Label,None)?;text(&c,&value,TextStyle::Heading,Some(color))?;inventory_bar(&c,fill,1000)?;probs.insert(&c,None);
+        let c=compact_column()?;text(&c,label,TextStyle::Label,None)?;text(&c,&value,TextStyle::Heading,Some(color))?;inventory_bar(&c,label,fill,1000)?;probs.insert(&c,None);
     }
     root.insert(&probs,None);
     text(root,&lf!("Current listed chance: {}% · may differ from earlier throws","Текущий заявленный шанс: {}% · может отличаться от прежних бросков",s.chance),TextStyle::Muted,None)?;
