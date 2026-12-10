@@ -1,9 +1,15 @@
 # Changelog
 
+## 2.2.1-dev.12 — isolated Sunbird SDK migration (development)
+
+- Pin the SDK to 0e2b1077617cff69ef165750b1cf8b7be0001222, the source identified by the official rolling prerelease on 2026-12-09 UTC (SDK workspace 0.8.0). Retain the pinned Rust nightly, Binaryen, package name and gateway-only grant.
+- Raise the candidate minimum Sunbird metadata to 0.8.0 and update the manifest verification and synthetic test expectation. This version floor is not proof of compatibility with the published v0.8.0 tag: new controls were added after that release. Test this candidate on the matching prerelease channel/build; the channel is rolling.
+- No new UI methods, event handlers, storage changes or algorithm changes. CI and SDK-specific host smoke pending. Stable v2.2.0 unchanged; no release preparation.
+
 ## 2.2.1-dev.11 — passive observer and storage integration (development)
 
 - Extract passive Gateway routing, parser adapter and observation into observer.rs; extract account reset, archive/journal/history load/save and rank/board restoration into persistence.rs.
-- Keep host subscription registrations, shared thread-local state, UI lifecycle and dispatch in lib.rs. Preserve all function bodies, keys, validation, receipt order and host calls; only module imports and required visibility change. No new grants or SDK changes. CI pending.
+- Keep host subscription registrations, shared thread-local state, UI lifecycle and dispatch in lib.rs. Preserve all function bodies, keys, validation, receipt order and host calls; only module imports and required visibility change. No new grants or SDK changes. [CI #149](https://github.com/01M/snowball-lab/actions/runs/48247087351) passed 260/260 native tests, 12/12 manifest tests, both benchmarks and WASM build; maintainer reported the combined candidate working in Phoenix on 2026-12-10.
 
 ## 2.2.1-dev.10 — overview and diagnostics presentation (development)
 

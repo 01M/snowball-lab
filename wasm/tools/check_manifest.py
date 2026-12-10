@@ -78,7 +78,7 @@ def verify(data, package):
         raise ValueError("Unexpected Cargo package identity")
     expected = {"version": package["version"], "author": "01M",
                 "description": DESCRIPTION, "platform": ["desktop"],
-                "min-sunbird": "0.6.9"}
+                "min-sunbird": "0.8.0"}
     if m != expected:
         raise ValueError(f"Unexpected manifest: {m!r}; expected {expected!r}")
     return m

@@ -7,8 +7,8 @@ The recommended installation is the ready-made [stable WASM release](https://git
 | Track | Status |
 | --- | --- |
 | Stable installation / distribution | [Latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution). |
-| Release source | 2.2.1-dev.11 — passive observer and storage integration; v2.2.0 remains stable. See [integration audit](SUNBIRD_INTEGRATION.md) and [refactoring audit](REFACTORING_AUDIT.md). |
-| Latest verified development build | 2.2.1-dev.10, [CI #143](https://github.com/01M/snowball-lab/actions/runs/48201862853), 260/260 native tests, 12/12 manifest tests, WASM 397,748 bytes, both benchmarks and component verification passed. Combined Gateway host smoke reported working for dev.5; exact local digest and all UPDATE paths not independently verified. |
+| Release source | 2.2.1-dev.12 — isolated SDK migration; v2.2.0 remains stable. See [integration audit](SUNBIRD_INTEGRATION.md) and [refactoring audit](REFACTORING_AUDIT.md). |
+| Latest verified development build | 2.2.1-dev.11, [CI #149](https://github.com/01M/snowball-lab/actions/runs/48247087351), 260/260 native tests, 12/12 manifest tests, WASM 397,745 bytes, both benchmarks and component verification passed. Maintainer reported combined host smoke working on 2026-12-10; exact local digest, host build and individual paths not independently verified. |
 | Phoenix acceptance | H05–H17 sampled corrected layouts, MAX analysis and guest performance; H18 user-confirmed final release smoke passed. Residual gaps remain documented. |
 
 Road to MAX and Beyond adds the dated complete reference, remaining-cost estimate, multi-level strategy planner, MAX forecast and paired payback, independent Endgame projection and optional retained receipt comparison. AnySpace remains the default collection rule; FullYield is an explicitly selected alternative. The stable one-step simulator, observer and storage formats are retained. The candidate also includes opt-in performance measurements and isolated synthetic probes.
@@ -31,7 +31,7 @@ See [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md) for active candidate checks a
 - Rust via rustup, with the Windows MSVC linker (Visual Studio Build Tools if needed)
 - Binaryen's `wasm-opt` on PATH
 
-The 2.2.1 development build pins Sunbird SDK revision `9823d96a4de863cc1286d87a01cf9675004e53af` (platform declaration support) and Rust `nightly-2026-11-20`. Stable v2.2.0 retains its original SDK revision. CI and host acceptance of the new SDK remain pending.
+The 2.2.1-dev.12 development build pins Sunbird SDK revision `0e2b1077617cff69ef165750b1cf8b7be0001222` (official rolling prerelease source, SDK 0.8.0) and retains Rust `nightly-2026-11-20`. Its candidate minimum host metadata is 0.8.0. Use the compatible Prerelease host for development smoke; [v0.8.0](https://github.com/sunbird-tools/sunbird/releases/tag/v0.8.0) itself predates native controls, and the rolling channel may have advanced since the pin was selected. Do not treat the minimum version as a verified compatibility floor. No new UI methods are used in dev.12. Stable v2.2.0 retains its original SDK revision. CI and host acceptance of the migrated SDK remain pending.
 
 ## Build and test
 

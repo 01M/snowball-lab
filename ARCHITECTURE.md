@@ -29,7 +29,7 @@ The post-release mechanical extraction separates host adapters from presentation
 - `ui/economy/`: shop, catalog, legacy comparison/simulation, scenario controls, Planner and Endgame presentation.
 - Existing domain modules retain their native test harness and offline computation boundaries.
 
-This describes the development candidate, not the tagged v2.2.0 source. The root intentionally remains the composition point; no new state abstraction or arbitrary file-size target. See the [refactoring audit](wasm/REFACTORING_AUDIT.md) for CI and host evidence. dev.11 build and combined host smoke are pending. SDK/native-control migration remains a separate stage.
+This describes the development candidate, not the tagged v2.2.0 source. The root intentionally remains the composition point; no new state abstraction or arbitrary file-size target. See the [refactoring audit](wasm/REFACTORING_AUDIT.md) for CI and host evidence. dev.11 passed CI #149 and the maintainer reported the combined host smoke working on 2026-12-10. SDK migration in dev.12 is isolated from native-control adoption; see the integration audit.
 
 ## 2.2.0 architecture at a glance
 

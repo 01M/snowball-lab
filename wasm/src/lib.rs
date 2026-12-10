@@ -659,10 +659,10 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.11",
+    version: "2.2.1-dev.12",
     author: "01M",
     platform: "desktop",
-    min_sunbird: "0.6.9",
+    min_sunbird: "0.8.0",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {
