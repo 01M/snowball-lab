@@ -228,7 +228,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     }
     let s=PLANNER_SETTINGS.get();
     scenario_controls(root,draft,s.interval(),s.horizon(),Hook::PlannerIntervalSlider,Hook::PlannerIntervalDown,Hook::PlannerIntervalUp,
-        Hook::PlannerHorizonDown,Hook::PlannerHorizonUp,planner::Settings::HORIZONS[0],planner::Settings::HORIZONS[5])?;
+        Hook::PlannerHorizonSelect,Hook::PlannerHorizonDown,Hook::PlannerHorizonUp,&planner::Settings::HORIZONS)?;
     draft.finish(root)?;
     collect_policy_controls(root,s.collect_policy(),Hook::PlannerCollectAny,Hook::PlannerCollectFull)?;
     planner_button(root,Hook::PlannerReset,"Reset planner",false,s==planner::Settings::DEFAULT&&objective==Objective::Hits)?;

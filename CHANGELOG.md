@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1-dev.15 — native horizon select (development)
+
+- Planner and Endgame use a native dropdown for all six existing horizon presets, with localized labels and a stepper fallback when the host refuses the control.
+- Horizon choices and slider changes share a page-local draft and explicit Apply. A selection does not run a model; Planner still requires an explicit calculation. No new grants or changes to stable distribution.
+
 ## 2.2.1-dev.14 — native scenario sliders (development)
 
 - Planner interval (3–60 s), Endgame interval (3–60 s) and starting inventory (0–reference MAX capacity) use native integer-step sliders when available, retaining the old stepper on unsupported hosts.

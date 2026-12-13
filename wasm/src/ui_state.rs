@@ -53,6 +53,12 @@ pub fn slider_integer(raw:&str,min:u32,max:u32)->Option<u32>{
     if !n.is_finite()||rounded<f64::from(min)||rounded>f64::from(max)||(n-rounded).abs()>1e-4{return None;}
     Some(rounded as u32)
 }
+/// Select sends the exact option ID, not its localized display label.
+pub fn horizon_option(raw:&str,options:&[u32])->Option<u32>{
+    if raw.is_empty()||raw.starts_with('0')||!raw.bytes().all(|b|b.is_ascii_digit()){return None;}
+    let seconds=raw.parse::<u32>().ok()?;
+    options.contains(&seconds).then_some(seconds)
+}
 /// Native progress uses a bounded 0..=1 fraction; a zero denominator
 /// retains the legacy empty/unknown renderer rather than implying completion.
 pub fn progress_fraction(value:u32,max:u32)->Option<f32>{
@@ -499,6 +505,27 @@ mod tests{
         }
         assert_eq!(slider_integer("36",0,35),None);
         assert_eq!(slider_integer("0",35,0),None);
+    }
+    #[test]fn horizon_select_preserves_exact_planner_and_endgame_presets(){
+        let planner_options=&crate::planner::Settings::HORIZONS;
+        let endgame_options=&crate::endgame::Settings::HORIZONS;
+        let mut planner=crate::planner::Settings::DEFAULT;
+        let mut endgame=crate::endgame::Settings::DEFAULT;
+        for seconds in [43200,900,21600,1800,10800,3600]{
+            let raw=seconds.to_string();
+            planner.select_horizon(horizon_option(&raw,planner_options).unwrap());
+            endgame.select_horizon(horizon_option(&raw,endgame_options).unwrap());
+            assert_eq!(planner.horizon(),seconds);
+            assert_eq!(endgame.horizon(),seconds);
+        }
+        for raw in ["","0900","+900","900.0","900 "," 900","15m","0","901","4294967296"]{
+            assert_eq!(horizon_option(raw,planner_options),None,"{raw}");
+            assert_eq!(horizon_option(raw,endgame_options),None,"{raw}");
+        }
+        planner.select_horizon(901);
+        endgame.select_horizon(901);
+        assert_eq!(planner.horizon(),3600);
+        assert_eq!(endgame.horizon(),3600);
     }
     #[test]fn native_progress_fraction_is_bounded_and_unknown_at_zero_max(){
         assert_eq!(progress_fraction(0,0),None);

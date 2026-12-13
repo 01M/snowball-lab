@@ -86,7 +86,7 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         ("Hit chance",&format!("{}%",effects[2]),GREEN),("Collect cooldown",&lf!("{}s","{} с",effects[3]),ICE)])?;
     let s=ENDGAME_SETTINGS.get();
     scenario_controls(root,draft,s.interval(),s.horizon(),Hook::EndgameIntervalSlider,Hook::EndgameIntervalDown,Hook::EndgameIntervalUp,
-        Hook::EndgameHorizonDown,Hook::EndgameHorizonUp,endgame::Settings::HORIZONS[0],endgame::Settings::HORIZONS[5])?;
+        Hook::EndgameHorizonSelect,Hook::EndgameHorizonDown,Hook::EndgameHorizonUp,&endgame::Settings::HORIZONS)?;
     if !draft.slider(root,Hook::EndgameBallsSlider,"Starting snowballs",0,effects[0],s.balls())?{
         scenario_stepper(root,"Starting snowballs",&format!("{} / {}",s.balls(),effects[0]),
             Hook::EndgameBallsDown,Hook::EndgameBallsUp,s.balls()==0,s.balls()==effects[0])?;

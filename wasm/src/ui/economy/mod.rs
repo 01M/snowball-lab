@@ -181,13 +181,15 @@ fn scenario_stepper(parent:&Node,label:&str,value:&str,down:Hook,up:Hook,min:boo
     Ok(())
 }
 fn scenario_controls(root:&Node,draft:&mut ScenarioDraft,interval:u32,horizon:u32,interval_slider:Hook,interval_down:Hook,interval_up:Hook,
-    horizon_down:Hook,horizon_up:Hook,min_horizon:u32,max_horizon:u32)->Result<(),String>{
+    horizon_select:Hook,horizon_down:Hook,horizon_up:Hook,horizons:&'static [u32])->Result<(),String>{
     if !draft.slider(root,interval_slider,"Throw interval",OBSERVED_THROW_COOLDOWN,MAX_INTERVAL,interval)?{
         scenario_stepper(root,"Throw interval",&lf!("{}s","{} с",interval),
             interval_down,interval_up,interval<=OBSERVED_THROW_COOLDOWN,interval>=MAX_INTERVAL)?;
     }
-    scenario_stepper(root,"Planning horizon",&display_span(u64::from(horizon)*1000),
-        horizon_down,horizon_up,horizon==min_horizon,horizon==max_horizon)?;
+    if !draft.horizon(root,horizon_select,horizons,horizon)?{
+        scenario_stepper(root,"Planning horizon",&display_span(u64::from(horizon)*1000),
+            horizon_down,horizon_up,horizons.first()==Some(&horizon),horizons.last()==Some(&horizon))?;
+    }
     Ok(())
 }
 fn planner_active()->bool{economy_section_active(EconomySection::Planner)}

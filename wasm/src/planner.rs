@@ -23,7 +23,10 @@ impl Settings {
         self.interval=self.interval.saturating_add_signed(delta)
             .clamp(OBSERVED_THROW_COOLDOWN,MAX_INTERVAL);
     }
-    pub fn adjust_horizon(&mut self,delta:i32) {
+    pub fn select_horizon(&mut self,seconds:u32){
+        if let Ok(index)=Self::HORIZONS.binary_search(&seconds){self.horizon_index=index;}
+    }
+    pub fn adjust_horizon(&mut self,delta:i32){
         self.horizon_index=self.horizon_index.saturating_add_signed(delta as isize)
             .min(Self::HORIZONS.len()-1);
     }
