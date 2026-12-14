@@ -1,6 +1,7 @@
 //! Page-owned typed scenario draft. Only Apply changes model inputs.
+use crate::{account_state, read_field, preferences};
 use crate::{
-    Hook, EconomySection, PAGE, ICE, GOLD, PREFERENCES, locale, next_ui_generation, notify, russian, scoped_tag, tr, ui_state, update,
+    Hook, EconomySection, PAGE, ICE, GOLD, locale, next_ui_generation, notify, russian, scoped_tag, tr, ui_state, update,
     endgame, planner, optimizer::Objective, progression::CollectPolicy,
     scenario::{Values,Field,Edit,EditorState},
 };
@@ -17,7 +18,7 @@ impl Options{
     fn select(&self,value:u32)->Select{
         let Self::Horizon(options)=self else{unreachable!()};
         Select{entries:options.iter().map(|&seconds|SelectEntry{
-            value:seconds.to_string(),label:locale::horizon_label(PREFERENCES.get().language,seconds),
+            value:seconds.to_string(),label:locale::horizon_label(preferences().language,seconds),
         }).collect(),selected:Some(value.to_string())}
     }
     fn slider(&self,value:u32)->Slider{
@@ -45,7 +46,7 @@ fn button_state(label:&str,active:bool,disabled:bool)->Component{
 }
 fn caption(field:Field,title:&str,options:&Options,native:bool,selected:u32,applied:u32)->Component{
     let format_value=|n|match options{
-        Options::Horizon(_)=>locale::horizon_label(PREFERENCES.get().language,n),
+        Options::Horizon(_)=>locale::horizon_label(preferences().language,n),
         Options::Slider{max,..} if field==Field::Balls=>format!("{n} / {max}"),
         Options::Slider{..}=>lf!("{n}s","{n} с"),
     };
@@ -304,7 +305,7 @@ pub(crate) fn scenario_input(tag:Hook,raw:&str)->Result<(),String>{
     })
 }
 pub(crate) fn scenario_apply()->Result<(),String>{
-    let section=crate::account_state(|owned|crate::read_field(&owned.economy_section,|s|*s));
+    let section=account_state(|owned|read_field(&owned.economy_section,|s|*s));
     if !matches!(section,EconomySection::Planner|EconomySection::Endgame)||!economy_section_active(section){return Ok(());}
     if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.scenario.editor_valid)){
         notify("Refresh the scenario editor before applying.");return Ok(());
@@ -314,8 +315,8 @@ pub(crate) fn scenario_apply()->Result<(),String>{
         if p.scenario.dirty(){p.scenario.selected()}else{None}
     });
     match (section,values){
-        (EconomySection::Planner,Some(Values::Planner(s,o)))=>{crate::account_state(|owned|owned.planner_settings.set(s));crate::account_state(|owned|owned.planner_objective.set(o));},
-        (EconomySection::Endgame,Some(Values::Endgame(s)))=>crate::account_state(|owned|owned.endgame_settings.set(s)),
+        (EconomySection::Planner,Some(Values::Planner(s,o)))=>{account_state(|owned|owned.planner_settings.set(s));account_state(|owned|owned.planner_objective.set(o));},
+        (EconomySection::Endgame,Some(Values::Endgame(s)))=>account_state(|owned|owned.endgame_settings.set(s)),
         _=>return Ok(()),
     }
     update(Hook::Economy)

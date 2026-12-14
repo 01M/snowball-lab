@@ -340,6 +340,11 @@ pub fn needs_initial_storage_check(status:StorageStatus)->bool{
 pub fn storage_count_known(status:StorageStatus)->bool{
     matches!(status.kind(),StorageKind::Loaded|StorageKind::LegacyLoaded|StorageKind::Queued|StorageKind::Error|StorageKind::Rejected)
 }
+/// First-write ambiguity is different from an error updating an already
+/// loaded record. The latter preserves accepted observations in memory.
+pub fn storage_write_decision(initial:bool,ok:bool,queued:StorageStatus,error:StorageStatus)->(StorageStatus,bool){
+    if ok{(queued,true)}else if initial{(StorageStatus::InitialUncertain,false)}else{(error,true)}
+}
 /// Known release and prerelease host build identifiers only.
 /// Never echo arbitrary host text, paths or additional suffixes.
 pub fn host_version_label(value:&str)->&str{
@@ -552,6 +557,16 @@ mod tests{
     #[test]fn navigation_reset_clears_previous_account_selection(){
         let mut n=NavigationMemory::new(0);n.commit(4);n.reset();
         assert_eq!(n.resolve(None),0);
+    }
+    #[test]fn write_failure_preserves_loaded_memory_but_blocks_uncertain_first_write(){
+        let q=StorageStatus::JournalQueued;let e=StorageStatus::JournalError;
+        for initial in [false,true]{
+            assert_eq!(storage_write_decision(initial,true,q,e),(q,true));
+        }
+        assert_eq!(storage_write_decision(false,false,q,e),(e,true));
+        let (status,retain)=storage_write_decision(true,false,q,e);
+        assert_eq!(status,StorageStatus::InitialUncertain);assert!(!retain);
+        assert!(!storage_count_known(status));assert!(!needs_initial_storage_check(status));
     }
     #[test]fn all_storage_states_have_explicit_wire_codes(){
         for (status,code) in [

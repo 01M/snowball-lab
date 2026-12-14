@@ -1,6 +1,7 @@
 //! Endgame reference and retained-observation comparison presentation.
+use crate::{account_state, read_field, preferences};
 use crate::{
-    Hook, EconomySection, PREFERENCES, ICE, GOLD, GREEN, catalog, endgame, locale, performance, planner,
+    Hook, EconomySection, ICE, GOLD, GREEN, catalog, endgame, locale, performance, planner,
     progression, ui_state, display_span, grouped, perf_begin,
     perf_end, planner_context, receipt_label, russian, tr, scenario::{Edit,Field},
 };
@@ -18,11 +19,11 @@ fn endgame_inventory(t:&TrackerView)->Option<u32>{
     (c.remaining().count()==0).then(||c.start().balls())
 }
 fn endgame_observation(interval:u32,policy:progression::CollectPolicy)->Result<endgame::Comparison,endgame::ObservationError>{
-    let account=crate::account_state(|owned|owned.data.user).ok_or(endgame::ObservationError::NoFreshStats)?;
-    let observed=crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|crate::account_state(|owned|crate::read_field(&owned.data.shop,|q|crate::account_state(|owned|crate::read_field(&owned.data.history,|h|{
+    let account=account_state(|owned|owned.data.user).ok_or(endgame::ObservationError::NoFreshStats)?;
+    let observed=account_state(|owned|read_field(&owned.data.tracker,|t|account_state(|owned|read_field(&owned.data.shop,|q|account_state(|owned|read_field(&owned.data.history,|h|{
         let quotes=h.as_ref().filter(|h|h.account==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
-        crate::account_state(|owned|crate::read_field(&owned.data.journal,|j|endgame::observe_with_evidence(account,t,j.as_ref(),q.as_ref(),quotes,
-            crate::account_state(|owned|owned.data.shop_evidence.get()),crate::account_state(|owned|owned.data.journal_coverage.get()))))
+        account_state(|owned|read_field(&owned.data.journal,|j|endgame::observe_with_evidence(account,t,j.as_ref(),q.as_ref(),quotes,
+            account_state(|owned|owned.data.shop_evidence.get()),account_state(|owned|owned.data.journal_coverage.get()))))
     }))))))?;
     endgame::compare_with_policy(observed,interval,policy)
 }
@@ -39,11 +40,11 @@ fn endgame_reason(e:endgame::ObservationError)->String{
         InvalidInterval=>tr("Invalid throw interval.").to_owned(),
     }
 }
-fn endgame_number(value:f64)->String{locale::grouped_fixed(PREFERENCES.get().language,&format!("{value:.1}"))}
+fn endgame_number(value:f64)->String{locale::grouped_fixed(preferences().language,&format!("{value:.1}"))}
 fn endgame_comparison(root:&Node,c:endgame::Comparison)->Result<(),String>{
     let o=c.observed;let p=c.reference;
     text(root,"Observed MAX activity",TextStyle::Heading,Some(ICE))?;
-    text(root,&lf!("Receipt span: {} · {} throws · {} retained events","Интервал получения: {} · {} бросков · {} записей",locale::precise_duration(PREFERENCES.get().language,o.span_ms),o.throws(),o.events),TextStyle::Body,None)?;
+    text(root,&lf!("Receipt span: {} · {} throws · {} retained events","Интервал получения: {} · {} бросков · {} записей",locale::precise_duration(preferences().language,o.span_ms),o.throws(),o.events),TextStyle::Body,None)?;
     text(root,&lf!("From {} to {}","С {} до {}",utc(o.first_ms),utc(o.last_ms)),TextStyle::Muted,None)?;
     text(root,&lf!("Last receipt: {}","Последнее наблюдение: {}",receipt_label(o.last_ms,now())),TextStyle::Muted,None)?;
     text(root,"Receipt span includes pauses; not active play time.",TextStyle::Muted,None)?;
@@ -69,7 +70,7 @@ fn endgame_comparison(root:&Node,c:endgame::Comparison)->Result<(),String>{
     collect_policy_summary(root,p.collect_policy)?;
     text(root,"Ratios may exceed 100%; the model is not a hard limit.",TextStyle::Muted,None)?;
     if !o.shovel_checked{text(root,"Shovel yield assumed from level; no matching shop.",TextStyle::Muted,None)?;}
-    if crate::account_state(|owned|owned.economy_details.get()){
+    if account_state(|owned|owned.economy_details.get()){
         text(root,&lf!("Cooldown responses: throw {} · collect {} · empty {}","Ответы: кулдаун броска {} · сбора {} · пусто {}",o.throw_cooldowns,o.collect_cooldowns,o.empty),TextStyle::Body,None)?;
         text(root,&lf!("Largest receipt gap: {} · ending snowballs: {}","Наибольший разрыв наблюдений: {} · снежков в конце: {}",display_span(o.longest_receipt_gap_ms),o.ending_balls),TextStyle::Muted,None)?;
     }
@@ -85,12 +86,12 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         text(&reference,&format!("{}: {}",tr(label),value),TextStyle::Body,None)?;
     }
     root.insert(&reference,None);
-    let s=crate::account_state(|owned|owned.endgame_settings.get());
+    let s=account_state(|owned|owned.endgame_settings.get());
     let ticket=perf_begin();
     let p=s.project();
     perf_end(ticket,performance::Metric::EndgameProjection,true,u64::from(p.actions));
     divider(root)?;
-    text(root,&lf!("Projected totals · {}","Расчётные итоги · {}",locale::horizon_label(PREFERENCES.get().language,p.horizon)),TextStyle::Heading,Some(ICE))?;
+    text(root,&lf!("Projected totals · {}","Расчётные итоги · {}",locale::horizon_label(preferences().language,p.horizon)),TextStyle::Heading,Some(ICE))?;
     text(root,&lf!("Applied: {}s · {} starting snowballs · {}","Применено: {} с · {} начальных снежков · {}",p.interval,p.starting_balls,tr(super::collect_policy_label(p.collect_policy))),TextStyle::Muted,None)?;
     grid_metrics(root,4,&[("Throws",&grouped(u128::from(p.throws)),ICE),
         ("Expected hits",&endgame_number(p.expected_hits_x100 as f64/100.0),GREEN),
@@ -99,7 +100,7 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     text(root,&lf!("Gathered: {} · Ending snowballs: {}","Собрано: {} · Снежков в конце: {}",grouped(u128::from(p.gathered)),grouped(u128::from(p.ending_balls))),TextStyle::Body,None)?;
     if p.horizon!=3600{text(root,&lf!("Per hour: {} throws · {} hits · {} coins","За час: {} бросков · {} попад. · {} монет",endgame_number(p.throws_per_hour()),endgame_number(p.hits_per_hour()),endgame_number(p.coins_per_hour())),TextStyle::Muted,None)?;}
     text(root,&lf!("Expected, not guaranteed rewards · both cooldowns initially ready; network delay excluded.","Ожидаемые, не гарантированные награды · в начале оба кулдауна готовы; сетевые задержки не учитываются."),TextStyle::Muted,None)?;
-    if crate::account_state(|owned|owned.economy_details.get()){text(root,&lf!("Modeled actions: {} · No purchases","Действий модели: {} · Без покупок",p.actions),TextStyle::Muted,None)?;}
+    if account_state(|owned|owned.economy_details.get()){text(root,&lf!("Modeled actions: {} · No purchases","Действий модели: {} · Без покупок",p.actions),TextStyle::Muted,None)?;}
     divider(root)?;
     text(root,"Scenario settings",TextStyle::Heading,Some(ICE))?;
     draft.endgame_form(root,effects[0],endgame_inventory(t))?;
@@ -115,8 +116,8 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             text(root,"Reference projection does not require personal history.",TextStyle::Muted,None)?;
         },
     }
-    let (status,warning)=ui_state::storage_display(crate::account_state(|owned|crate::read_field(&owned.data.journal_status,|s|*s)));
-    if warning||crate::account_state(|owned|owned.economy_details.get()){
+    let (status,warning)=ui_state::storage_display(account_state(|owned|read_field(&owned.data.journal_status,|s|*s)));
+    if warning||account_state(|owned|owned.economy_details.get()){
         text(root,&lf!("Journal storage: {}","Хранилище журнала: {}",tr(status)),TextStyle::Muted,if warning{Some(GOLD)}else{None})?;
     }
     Ok(())
@@ -132,7 +133,7 @@ pub(crate) fn endgame_press(tag:Hook)->Result<(),String>{
         Hook::EndgameBallsUp=>Edit::Step(Field::Balls,1),
         Hook::EndgameEmpty=>Edit::Step(Field::Balls,i32::MIN),
         Hook::EndgameFull=>Edit::Step(Field::Balls,i32::MAX),
-        Hook::EndgameCopyInventory=>match crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|endgame_inventory(&t.view()))){
+        Hook::EndgameCopyInventory=>match account_state(|owned|read_field(&owned.data.tracker,|t|endgame_inventory(&t.view()))){
             Some(balls)=>Edit::Set(Field::Balls,balls),None=>return Ok(()),
         },
         Hook::EndgameCollectAny=>Edit::Policy(progression::CollectPolicy::AnySpace),

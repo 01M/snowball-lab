@@ -1,4 +1,5 @@
 //! Account snapshot, upgrades and current-segment overview.
+use crate::{account_state, read_field};
 use crate::{
     ICE, GOLD, GREEN, VIOLET, catalog, ui_state,
     decimal_ui, display_effect, display_span, grouped, receipt_label, russian, tr,
@@ -35,7 +36,7 @@ pub(crate) fn overview_metrics(root:&Node,s:&Stats)->Result<(),String>{
     Ok(())
 }
 pub(super) fn freshness_details(root:&Node)->Result<(),String>{
-    let freshness=crate::account_state(|owned|owned.data.freshness.get());let clock=now();
+    let freshness=account_state(|owned|owned.data.freshness.get());let clock=now();
     let stamp=|t:Option<u64>|t.map_or(tr("Not observed this account session").to_owned(),|ms|receipt_label(ms,clock));
     text(root,&lf!("Last accepted state: {}","Последнее принятое состояние: {}",stamp(freshness.accepted)),TextStyle::Body,None)?;
     text(root,&lf!("Last verified /stats: {}","Последний подтверждённый /stats: {}",stamp(freshness.stats)),TextStyle::Body,None)?;
@@ -43,7 +44,7 @@ pub(super) fn freshness_details(root:&Node)->Result<(),String>{
     Ok(())
 }
 pub(crate) fn overview_receipt(root:&Node)->Result<(),String>{
-    let (label,color)=match ui_state::receipt_age(crate::account_state(|owned|owned.data.freshness.get()).accepted,now()){
+    let (label,color)=match ui_state::receipt_age(account_state(|owned|owned.data.freshness.get()).accepted,now()){
         ui_state::ReceiptAge::Elapsed(age)=>(lf!("Accepted snapshot · age at redraw: {}","Данные получены · возраст при обновлении: {}",display_span(age)),GREEN),
         ui_state::ReceiptAge::Unknown=>(tr("Accepted snapshot · receipt time unavailable").to_owned(),GOLD),
         ui_state::ReceiptAge::ClockReversed=>(tr("Accepted snapshot · clock moved backwards").to_owned(),GOLD),
@@ -54,12 +55,12 @@ pub(crate) fn stats_upgrades(root:&Node,t:&TrackerView,s:&Stats)->Result<(),Stri
     text(root,"Upgrades",TextStyle::Heading,Some(ICE))?;
     let ups=grid_node(2)?;
     let shovel=if t.stale.is_some(){None}else{
-        crate::account_state(|owned|crate::read_field(&owned.data.shop,|q|match q.as_ref(){
+        account_state(|owned|read_field(&owned.data.shop,|q|match q.as_ref(){
             Some(q)=>q.input(s).map(|i|display_effect(1,i.current[1])),
-            None=>crate::account_state(|owned|crate::read_field(&owned.data.history,|h|{
-                let account=crate::account_state(|owned|owned.data.user);
+            None=>account_state(|owned|read_field(&owned.data.history,|h|{
+                let account=account_state(|owned|owned.data.user);
                 let quotes=h.as_ref().filter(|h|Some(h.account)==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
-                catalog::reference_shovel(s,quotes,crate::account_state(|owned|owned.data.shop_evidence.get()))
+                catalog::reference_shovel(s,quotes,account_state(|owned|owned.data.shop_evidence.get()))
                     .map(|n|lf!("{} · reference","{} · справочник",display_effect(1,n)))
             })),
         }))

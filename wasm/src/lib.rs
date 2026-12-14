@@ -173,6 +173,12 @@ impl PublicBoards{
     }}
 }
 
+struct PreferenceState {
+    values:Cell<ui_state::Preferences>,
+    load:Cell<ui_state::PreferenceLoad>,
+    status:Cell<&'static str>,
+}
+fn preferences()->ui_state::Preferences{PREFS.with(|p|p.values.get())}
 fn account_state<R>(f:impl FnOnce(&AccountState)->R)->R{ACCOUNT_STATE.with_borrow(f)}
 fn public_boards<R>(f:impl FnOnce(&PublicBoards)->R)->R{PUBLIC_BOARDS.with(f)}
 fn read_field<T,R>(field:&RefCell<T>,f:impl FnOnce(&T)->R)->R{f(&field.borrow())}
@@ -184,9 +190,11 @@ thread_local! {
     static BUILD_GENERATION: Cell<u32> = const { Cell::new(0) };
     static HEADER: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
     static QUICK_ENTRY: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
-    static PREFERENCES: Cell<ui_state::Preferences> = const { Cell::new(ui_state::Preferences::DEFAULT) };
-    static PREF_LOAD: Cell<ui_state::PreferenceLoad> = const { Cell::new(ui_state::PreferenceLoad::Missing) };
-    static PREF_STATUS: Cell<&'static str> = const { Cell::new("Preferences not loaded") };
+    static PREFS: PreferenceState = const { PreferenceState{
+        values:Cell::new(ui_state::Preferences::DEFAULT),
+        load:Cell::new(ui_state::PreferenceLoad::Missing),
+        status:Cell::new("Preferences not loaded"),
+    } };
     static QUICK_OPEN: Cell<bool> = const { Cell::new(false) };
     static UI_ERRORS: Cell<u32> = const { Cell::new(0) };
     // Independent in-memory chart choices: (size, text renderer).
@@ -203,14 +211,14 @@ thread_local! {
     static ACTION_EPOCH: Cell<ui_state::ActionEpoch> = Cell::new(ui_state::ActionEpoch::default());
     static SUBS: RefCell<Vec<Subscription>> = const { RefCell::new(Vec::new()) };
 }
-fn russian()->bool{PREFERENCES.get().language==Language::Russian}
-fn tr(value:&str)->&str{locale::text(PREFERENCES.get().language,value)}
-fn display_span(ms:u64)->String{locale::duration(PREFERENCES.get().language,ms)}
-fn decimal_ui(value:String)->String{locale::decimal(PREFERENCES.get().language,value)}
-fn grouped(value:u128)->String{locale::grouped(PREFERENCES.get().language,value)}
-fn signed_ui(value:i64)->String{locale::signed_integer(PREFERENCES.get().language,value)}
-fn display_effect(i:usize,v:u32)->String{locale::effect(PREFERENCES.get().language,i,v)}
-fn effect_change(i:usize,from:u32,to:u32)->String{locale::effect_change(PREFERENCES.get().language,i,from,to)}
+fn russian()->bool{preferences().language==Language::Russian}
+fn tr(value:&str)->&str{locale::text(preferences().language,value)}
+fn display_span(ms:u64)->String{locale::duration(preferences().language,ms)}
+fn decimal_ui(value:String)->String{locale::decimal(preferences().language,value)}
+fn grouped(value:u128)->String{locale::grouped(preferences().language,value)}
+fn signed_ui(value:i64)->String{locale::signed_integer(preferences().language,value)}
+fn display_effect(i:usize,v:u32)->String{locale::effect(preferences().language,i,v)}
+fn effect_change(i:usize,from:u32,to:u32)->String{locale::effect_change(preferences().language,i,from,to)}
 macro_rules! lf {
     ($en:literal,$ru:literal $(,$arg:expr)* $(,)?) => {
         if russian(){format!($ru $(,$arg)*)}else{format!($en $(,$arg)*)}
@@ -231,8 +239,8 @@ const WINDOW_TABS:[(Hook,Window);5]=[(Hook::Board15m,Window::ALL[0]),(Hook::Boar
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum HistoryKind{Journal,Rank,Archive}
 impl HistoryKind{
-    fn page(self)->usize{match self{Self::Journal=>crate::account_state(|owned|owned.journal_page.get()),Self::Rank=>crate::account_state(|owned|owned.rank_page.get()),Self::Archive=>crate::account_state(|owned|owned.archive_page.get())}}
-    fn set(self,index:usize){match self{Self::Journal=>crate::account_state(|owned|owned.journal_page.set(index)),Self::Rank=>crate::account_state(|owned|owned.rank_page.set(index)),Self::Archive=>crate::account_state(|owned|owned.archive_page.set(index))}}
+    fn page(self)->usize{match self{Self::Journal=>account_state(|owned|owned.journal_page.get()),Self::Rank=>account_state(|owned|owned.rank_page.get()),Self::Archive=>account_state(|owned|owned.archive_page.get())}}
+    fn set(self,index:usize){match self{Self::Journal=>account_state(|owned|owned.journal_page.set(index)),Self::Rank=>account_state(|owned|owned.rank_page.set(index)),Self::Archive=>account_state(|owned|owned.archive_page.set(index))}}
     fn hooks(self)->[Hook;4]{match self{
         Self::Journal=>[Hook::JournalNewest,Hook::JournalNewer,Hook::JournalOlder,Hook::JournalOldest],
         Self::Rank=>[Hook::RankNewest,Hook::RankNewer,Hook::RankOlder,Hook::RankOldest],
@@ -262,30 +270,30 @@ const JOURNAL_FILTERS:[(Hook,journal::EventFilter,&str);5]=[
     (Hook::JournalFilterPurchases,journal::EventFilter::Purchases,"Purchases"),
     (Hook::JournalFilterStats,journal::EventFilter::Stats,"Stats"),
 ];
-fn journal_count(j:&Journal)->usize{let f=crate::account_state(|owned|owned.journal_filter.get());j.entries.iter().filter(|r|f.matches(r.event)).count()}
-fn archive_count(a:&Archive)->usize{let only=crate::account_state(|owned|owned.archive_throws.get());a.records.iter().filter(|r|!only||r.has_throws()).count()}
+fn journal_count(j:&Journal)->usize{let f=account_state(|owned|owned.journal_filter.get());j.entries.iter().filter(|r|f.matches(r.event)).count()}
+fn archive_count(a:&Archive)->usize{let only=account_state(|owned|owned.archive_throws.get());a.records.iter().filter(|r|!only||r.has_throws()).count()}
 fn rank_count(metric:Metric)->usize{
-    if metric==Metric::Hits{crate::account_state(|owned|crate::read_field(&owned.data.history,|h|h.as_ref().map_or(0,|h|h.ranks.len())))}
-    else{crate::account_state(|owned|crate::read_field(&owned.data.extra_rank,|h|h[metric.index()-1].as_ref().map_or(0,|h|h.ranks.len())))}
+    if metric==Metric::Hits{account_state(|owned|read_field(&owned.data.history,|h|h.as_ref().map_or(0,|h|h.ranks.len())))}
+    else{account_state(|owned|read_field(&owned.data.extra_rank,|h|h[metric.index()-1].as_ref().map_or(0,|h|h.ranks.len())))}
 }
 fn move_history(tag:Hook)->Result<(),String>{
     // Do not apply a queued body action to a different account.
-    let previous=crate::account_state(|owned|owned.data.user);
+    let previous=account_state(|owned|owned.data.user);
     let account=sync_account();
     let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|p.screen));
     if account!=previous{return if let Some(screen)=screen{update(screen)}else{Ok(())};}
     if account.is_none(){return Ok(());}
     let kind=match screen{
-        Some(Hook::Leaderboard) if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s==BoardSection::History))=>HistoryKind::Rank,
-        Some(Hook::Session) if crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Journal))=>HistoryKind::Journal,
-        Some(Hook::Session) if crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Review))=>HistoryKind::Archive,
+        Some(Hook::Leaderboard) if account_state(|owned|read_field(&owned.board_section,|s|*s==BoardSection::History))=>HistoryKind::Rank,
+        Some(Hook::Session) if account_state(|owned|read_field(&owned.session_section,|s|*s==SessionSection::Journal))=>HistoryKind::Journal,
+        Some(Hook::Session) if account_state(|owned|read_field(&owned.session_section,|s|*s==SessionSection::Review))=>HistoryKind::Archive,
         _=>return Ok(()),
     };
     let Some(i)=kind.hooks().iter().position(|&h|h==tag)else{return Ok(());};
     let total=match kind{
-        HistoryKind::Journal=>crate::account_state(|owned|crate::read_field(&owned.data.journal,|j|j.as_ref().map_or(0,journal_count))),
-        HistoryKind::Rank=>rank_count(crate::account_state(|owned|crate::read_field(&owned.board_metric,|m|*m))),
-        HistoryKind::Archive=>crate::account_state(|owned|crate::read_field(&owned.data.archive,|a|a.as_ref().map_or(0,archive_count))),
+        HistoryKind::Journal=>account_state(|owned|read_field(&owned.data.journal,|j|j.as_ref().map_or(0,journal_count))),
+        HistoryKind::Rank=>rank_count(account_state(|owned|read_field(&owned.board_metric,|m|*m))),
+        HistoryKind::Archive=>account_state(|owned|read_field(&owned.data.archive,|a|a.as_ref().map_or(0,archive_count))),
     };
     let current=kind.slice(total);
     let p=current.moved([ui_state::PageMove::Newest,ui_state::PageMove::Newer,ui_state::PageMove::Older,ui_state::PageMove::Oldest][i]);
@@ -300,26 +308,26 @@ fn receipt_label(time:u64,clock:u64)->String{
     }
 }
 fn planner_context(t:&TrackerView)->Result<planner::Context,planner::ContextError>{
-    let account=crate::account_state(|owned|owned.data.user).ok_or(planner::ContextError::NoAccount)?;
+    let account=account_state(|owned|owned.data.user).ok_or(planner::ContextError::NoAccount)?;
     let scope=planner::Scope{account,epoch:ACTION_EPOCH.get().account};
-    crate::account_state(|owned|crate::read_field(&owned.data.shop,|q|crate::account_state(|owned|crate::read_field(&owned.data.history,|h|{
+    account_state(|owned|read_field(&owned.data.shop,|q|account_state(|owned|read_field(&owned.data.history,|h|{
         let quotes=h.as_ref().filter(|h|h.account==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
         let saved_available=h.as_ref().is_some_and(|h|h.account==account)&&
-            ui_state::storage_count_known(crate::account_state(|owned|crate::read_field(&owned.data.history_status,|s|*s)));
-        planner::Context::from_evidence(scope,t,q.as_ref(),quotes,crate::account_state(|owned|owned.planner_settings.get()),
-            crate::account_state(|owned|owned.data.shop_evidence.get()),saved_available)
+            ui_state::storage_count_known(account_state(|owned|read_field(&owned.data.history_status,|s|*s)));
+        planner::Context::from_evidence(scope,t,q.as_ref(),quotes,account_state(|owned|owned.planner_settings.get()),
+            account_state(|owned|owned.data.shop_evidence.get()),saved_available)
     }))))
 }
 // No implicit heavy Planner calculation on gateway events. Discard invalid
 // evidence even with the panel closed; retain valid same-account snapshots.
 fn perf_begin()->Option<(u64,u64)>{
-    crate::account_state(|owned|owned.data.perf_enabled.get()).then(||(now(),ACTION_EPOCH.get().account))
+    account_state(|owned|owned.data.perf_enabled.get()).then(||(now(),ACTION_EPOCH.get().account))
 }
 fn perf_end(ticket:Option<(u64,u64)>,metric:performance::Metric,ok:bool,actions:u64){
     if let Some((start,epoch))=ticket{
-        if crate::account_state(|owned|owned.data.perf_enabled.get())&&epoch==ACTION_EPOCH.get().account{
+        if account_state(|owned|owned.data.perf_enabled.get())&&epoch==ACTION_EPOCH.get().account{
             let end=now();
-            crate::account_state(|owned|crate::mutate_field(&owned.data.perf,|r|r.record(metric,start,end,ok,actions)));
+            account_state(|owned|mutate_field(&owned.data.perf,|r|r.record(metric,start,end,ok,actions)));
         }
     }
 }
@@ -332,10 +340,10 @@ fn perf_task(ticket:Option<(u64,u64)>,task:planner::Task,result:&Result<planner:
     perf_end(ticket,metric,result.is_ok(),actions);
 }
 fn planner_observe(){
-    if !crate::account_state(|owned|crate::read_field(&owned.data.planner,|w|w.has_snapshot())){return;}
+    if !account_state(|owned|read_field(&owned.data.planner,|w|w.has_snapshot())){return;}
     let ticket=perf_begin();
-    let c=crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|planner_context(&t.view()))).ok();
-    crate::account_state(|owned|crate::mutate_field(&owned.data.planner,|w|w.observe(c.as_ref())));
+    let c=account_state(|owned|read_field(&owned.data.tracker,|t|planner_context(&t.view()))).ok();
+    account_state(|owned|mutate_field(&owned.data.planner,|w|w.observe(c.as_ref())));
     // A revalidation that clears invalid evidence still completed its work.
     perf_end(ticket,performance::Metric::Revalidate,true,0);
 }
@@ -347,19 +355,19 @@ fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
     let nav=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
     match screen{
         Hook::Leaderboard=>{
-            let section=crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s));
+            let section=account_state(|owned|read_field(&owned.board_section,|s|*s));
             for (tag,s,label) in BOARD_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
         },
         Hook::Session=>{
-            let section=crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s));
+            let section=account_state(|owned|read_field(&owned.session_section,|s|*s));
             for (tag,s,label) in SESSION_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
         },
         Hook::Economy=>{
-            let section=crate::account_state(|owned|crate::read_field(&owned.economy_section,|s|*s));
+            let section=account_state(|owned|read_field(&owned.economy_section,|s|*s));
             for (tag,s,label) in ECONOMY_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
         },
         Hook::Diagnostics=>{
-            for (tag,label) in DIAGNOSTIC_SECTIONS{nav.insert(&node(tag,button(label,crate::account_state(|owned|owned.diagnostic_section.get())==tag))?,None);}
+            for (tag,label) in DIAGNOSTIC_SECTIONS{nav.insert(&node(tag,button(label,account_state(|owned|owned.diagnostic_section.get())==tag))?,None);}
         },
         _=>{},
     }
@@ -369,12 +377,12 @@ fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
 // Category and window are independent choices; history has no window filter.
 fn leaderboard_filters(root:&Node)->Result<(),String>{
     let controls=node(Hook::Static,Component::Row(stack(Space::Sm,Align::Center,true)))?;
-    let metric=crate::account_state(|owned|crate::read_field(&owned.board_metric,|m|*m));
+    let metric=account_state(|owned|read_field(&owned.board_metric,|m|*m));
     text(&controls,"Metric",TextStyle::Label,None)?;
     for (tag,m) in METRIC_TABS{controls.insert(&node(tag,button(m.label(),m==metric))?,None);}
-    if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s!=BoardSection::History)){
+    if account_state(|owned|read_field(&owned.board_section,|s|*s!=BoardSection::History)){
         text(&controls,"Period",TextStyle::Label,None)?;
-        let window=crate::account_state(|owned|crate::read_field(&owned.board_window,|w|*w));
+        let window=account_state(|owned|read_field(&owned.board_window,|w|*w));
         for (tag,w) in WINDOW_TABS{controls.insert(&node(tag,button(w.label(),w==window))?,None);}
     }
     root.insert(&controls,None);
@@ -384,9 +392,9 @@ fn leaderboard_filters(root:&Node)->Result<(),String>{
 // the content even on empty/unavailable views so they remain reachable.
 fn content_actions(root:&Node,screen:Hook)->Result<(),String>{
     let details=match screen{
-        Hook::Leaderboard if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s!=BoardSection::History))=>Some((Hook::BoardDetails,crate::account_state(|owned|owned.board_details.get()))),
-        Hook::Session if crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s!=SessionSection::Journal))=>Some((Hook::SessionDetails,crate::account_state(|owned|owned.session_details.get()))),
-        Hook::Economy=>Some((Hook::EconomyDetails,crate::account_state(|owned|owned.economy_details.get()))),
+        Hook::Leaderboard if account_state(|owned|read_field(&owned.board_section,|s|*s!=BoardSection::History))=>Some((Hook::BoardDetails,account_state(|owned|owned.board_details.get()))),
+        Hook::Session if account_state(|owned|read_field(&owned.session_section,|s|*s!=SessionSection::Journal))=>Some((Hook::SessionDetails,account_state(|owned|owned.session_details.get()))),
+        Hook::Economy=>Some((Hook::EconomyDetails,account_state(|owned|owned.economy_details.get()))),
         _=>None,
     };
     if let Some((tag,expanded))=details{
@@ -398,9 +406,9 @@ fn content_actions(root:&Node,screen:Hook)->Result<(),String>{
     Ok(())
 }
 fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
-    let t=crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|t.view()));
+    let t=account_state(|owned|read_field(&owned.data.tracker,|t|t.view()));
     let root=compact_column()?;
-    let save_status=crate::account_state(|owned|crate::read_field(&owned.data.save_status,|s|*s));
+    let save_status=account_state(|owned|read_field(&owned.data.save_status,|s|*s));
     // The modal title carries the version; all screens start with their
     // own navigation/content, not a duplicate build label.
     if screen==Hook::Diagnostics{
@@ -414,14 +422,14 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
     }
     if screen==Hook::Session{
         session_time_controls(&root)?;
-        let section=crate::account_state(|owned|crate::read_field(&owned.session_section,|v|*v));
+        let section=account_state(|owned|read_field(&owned.session_section,|v|*v));
 
         if section==SessionSection::Journal{
             journal_view(&root)?;return Ok(root);
         }
         if section==SessionSection::Analytics{journal_summary_view(&root)?;return Ok(root);}
     }
-    let archive=if screen==Hook::Session||t.state.is_none(){crate::account_state(|owned|crate::read_field(&owned.data.archive,Clone::clone))}else{None};
+    let archive=if screen==Hook::Session||t.state.is_none(){account_state(|owned|read_field(&owned.data.archive,Clone::clone))}else{None};
     let Some(s)=t.state.as_ref() else{
         if let Some(r)=archive.as_ref().and_then(Archive::last){
             text(&root,"HISTORICAL · Not current · Fresh /stats required",TextStyle::Heading,Some(GOLD))?;
@@ -442,7 +450,7 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
             text(&root,"Historical segment is not resumed or added to the current session.",TextStyle::Muted,None)?;
             divider(&root)?;
         }
-        let has_account=crate::account_state(|owned|owned.data.user.is_some());
+        let has_account=account_state(|owned|owned.data.user.is_some());
         overview_status_row(&root,screen,|status|{
             if has_account{text(status,"Waiting for a fresh self /stats",TextStyle::Heading,Some(ICE))}
             else{text(status,"Waiting for account",TextStyle::Heading,Some(GOLD))}
@@ -464,13 +472,13 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
         Hook::Session=>session_review(&root,&t,s,archive.as_ref(),save_status)?,
         _=>{}
     }
-    if screen==Hook::Session&&crate::account_state(|owned|owned.session_details.get()){
+    if screen==Hook::Session&&account_state(|owned|owned.session_details.get()){
         divider(&root)?;text(&root,save_status.label(),TextStyle::Muted,None)?;
     }
     Ok(root)
 }
 fn remember_screen(screen:Hook){
-    let mut n=crate::account_state(|owned|owned.last_screen.get());n.commit(screen);crate::account_state(|owned|owned.last_screen.set(n));
+    let mut n=account_state(|owned|owned.last_screen.get());n.commit(screen);account_state(|owned|owned.last_screen.set(n));
 }
 fn show() -> Result<(), String> {show_at(None)}
 // Keep fixed Hook IDs for long-lived routes and use a non-reused generation
@@ -493,7 +501,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     PAGE.set(None);
     LIVE_REFRESH.set(ui_state::LiveRefresh::new());
     sync_account();
-    let screen=crate::account_state(|owned|owned.last_screen.get()).resolve(explicit);
+    let screen=account_state(|owned|owned.last_screen.get()).resolve(explicit);
     let root_generation=next_ui_generation()?;
     let root=Node::create(scoped_tag(root_generation,Hook::Root)?,&Component::Column(stack(Space::Sm,Align::Stretch,false)))
         .map_err(|e|e.name().to_owned())?;
@@ -517,7 +525,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     root.insert(&body_host,None);
     if let Some(action)=&scenario_action{root.insert(action,None);}
     let mounted = open_page(concat!("Snowball Lab · ",env!("CARGO_PKG_VERSION")), &root).map_err(|e| e.name().to_owned())?;
-    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:crate::account_state(|owned|owned.data.user), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario, scenario_action, root_generation, body_generation }));
+    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:account_state(|owned|owned.data.user), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario, scenario_action, root_generation, body_generation }));
     remember_screen(screen);
     Ok(())
 }
@@ -526,9 +534,9 @@ fn build_screen(screen:Hook,previous:Option<(Option<u64>,u64,scenario::Values)>)
     let account=sync_account();
     let epoch=ACTION_EPOCH.get().account;
     let ticket=if screen==Hook::Economy{perf_begin()}else{None};
-    let applied=if screen==Hook::Economy{match crate::account_state(|owned|crate::read_field(&owned.economy_section,|s|*s)){
-        EconomySection::Planner=>Some(scenario::Values::Planner(crate::account_state(|owned|owned.planner_settings.get()),crate::account_state(|owned|owned.planner_objective.get()))),
-        EconomySection::Endgame=>Some(scenario::Values::Endgame(crate::account_state(|owned|owned.endgame_settings.get()))),
+    let applied=if screen==Hook::Economy{match account_state(|owned|read_field(&owned.economy_section,|s|*s)){
+        EconomySection::Planner=>Some(scenario::Values::Planner(account_state(|owned|owned.planner_settings.get()),account_state(|owned|owned.planner_objective.get()))),
+        EconomySection::Endgame=>Some(scenario::Values::Endgame(account_state(|owned|owned.endgame_settings.get()))),
         _=>None,
     }}else{None};
     let mut scenario=match applied{
@@ -581,7 +589,7 @@ fn update(screen: Hook) -> Result<(), String> {
         p.scenario_action=scenario_action;
         let previous=p.screen;
         p.screen = screen;
-        p.account=crate::account_state(|owned|owned.data.user);
+        p.account=account_state(|owned|owned.data.user);
         p.account_epoch=ACTION_EPOCH.get().account;
         remember_screen(screen);
         p.view.body_ready();
@@ -601,7 +609,7 @@ fn update(screen: Hook) -> Result<(), String> {
 // pagination, graphs, diagnostics and scenario editors manual.
 fn live_scope(screen:Hook)->bool{
     screen==Hook::Overview||(screen==Hook::Session
-        &&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Review))&&crate::account_state(|owned|owned.archive_page.get())==0)
+        &&account_state(|owned|read_field(&owned.session_section,|s|*s==SessionSection::Review))&&account_state(|owned|owned.archive_page.get())==0)
 }
 // Inline the native switch alongside existing status/time controls.
 // Do not turn an unavailable switch back into a large action button.
@@ -626,7 +634,7 @@ fn overview_status_row(root:&Node,screen:Hook,render:impl FnOnce(&Node)->Result<
     Ok(())
 }
 fn live_screen()->Option<Hook>{
-    let account=crate::account_state(|owned|owned.data.user);
+    let account=account_state(|owned|owned.data.user);
     let epoch=ACTION_EPOCH.get().account;
     PAGE.with_borrow(|slot|slot.as_ref().filter(|p|account.is_some()&&p.account==account
         &&p.account_epoch==epoch&&p.view.body_valid()&&live_scope(p.screen)).map(|p|p.screen))
@@ -634,7 +642,7 @@ fn live_screen()->Option<Hook>{
 fn live_setting(enabled:bool)->Result<(),String>{
     let screen=PAGE.with_borrow(|slot|slot.as_ref().map(|p|p.screen));
     let Some(screen)=screen else{return Ok(());};
-    if screen!=Hook::Overview&&!(screen==Hook::Session&&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Review))){return Ok(());}
+    if screen!=Hook::Overview&&!(screen==Hook::Session&&account_state(|owned|read_field(&owned.session_section,|s|*s==SessionSection::Review))){return Ok(());}
     let mut live=LIVE_REFRESH.get();
     if live.enabled()==enabled{return Ok(());}
     live.set_enabled(enabled);LIVE_REFRESH.set(live);
@@ -671,42 +679,42 @@ const PREFERENCES_KEY:&str="snowball-ui-preferences-v1";
 fn load_preferences(){
     let raw=storage::get(PREFERENCES_KEY);
     let (p,loaded)=ui_state::PreferenceLoad::read(raw.as_deref());
-    PREFERENCES.set(p);PREF_LOAD.set(loaded);
-    PREF_STATUS.set(match loaded{
+    PREFS.with(|state|state.values.set(p));PREFS.with(|state|state.load.set(loaded));
+    PREFS.with(|state|state.status.set(match loaded{
         ui_state::PreferenceLoad::Loaded=>"Preferences loaded",
         ui_state::PreferenceLoad::Missing=>"Preferences not returned (absent or read error); using defaults",
         ui_state::PreferenceLoad::Invalid=>"Invalid preferences; defaults in memory, writes blocked until explicit reset",
         ui_state::PreferenceLoad::Uncertain=>"Existing preferences could not be verified; reload or explicitly reset.",
-    });
+    }));
 }
 fn save_preferences(explicit_reset:bool){
     // A missing get is ambiguous. Use the same positive existence check
     // as game history before an ordinary first write, without claiming
     // that two negative reads prove durable absence.
-    let loaded=PREF_LOAD.get();
+    let loaded=PREFS.with(|state|state.load.get());
     if !explicit_reset&&loaded==ui_state::PreferenceLoad::Missing{
-        PREF_LOAD.set(loaded.recheck_missing(persistence::storage_key_present(PREFERENCES_KEY)));
+        PREFS.with(|state|state.load.set(loaded.recheck_missing(persistence::storage_key_present(PREFERENCES_KEY))));
     }
-    if !explicit_reset&&PREF_LOAD.get()==ui_state::PreferenceLoad::Uncertain{
-        PREF_STATUS.set("Existing preferences could not be verified; reload or explicitly reset.");return;
+    if !explicit_reset&&PREFS.with(|state|state.load.get())==ui_state::PreferenceLoad::Uncertain{
+        PREFS.with(|state|state.status.set("Existing preferences could not be verified; reload or explicitly reset."));return;
     }
-    if !PREF_LOAD.get().may_write(explicit_reset){
-        PREF_STATUS.set("Invalid preferences; changes are session only until explicit reset");return;
+    if !PREFS.with(|state|state.load.get()).may_write(explicit_reset){
+        PREFS.with(|state|state.status.set("Invalid preferences; changes are session only until explicit reset"));return;
     }
-    match storage::set(PREFERENCES_KEY,&PREFERENCES.get().encode()){
-        Ok(())=>{PREF_LOAD.set(ui_state::PreferenceLoad::Loaded);PREF_STATUS.set("Preferences write queued; disk not confirmed");}
-        Err(_) if PREF_LOAD.get()==ui_state::PreferenceLoad::Missing=>{
-            PREF_LOAD.set(ui_state::PreferenceLoad::Uncertain);
-            PREF_STATUS.set("Initial preference write uncertain; reload or explicitly reset.");
+    match storage::set(PREFERENCES_KEY,&preferences().encode()){
+        Ok(())=>{PREFS.with(|state|state.load.set(ui_state::PreferenceLoad::Loaded));PREFS.with(|state|state.status.set("Preferences write queued; disk not confirmed"));}
+        Err(_) if PREFS.with(|state|state.load.get())==ui_state::PreferenceLoad::Missing=>{
+            PREFS.with(|state|state.load.set(ui_state::PreferenceLoad::Uncertain));
+            PREFS.with(|state|state.status.set("Initial preference write uncertain; reload or explicitly reset."));
         },
-        Err(_)=>PREF_STATUS.set("Preferences write failed; session changes remain in memory"),
+        Err(_)=>PREFS.with(|state|state.status.set("Preferences write failed; session changes remain in memory")),
     }
 }
 fn diagnostics_active()->bool{
     PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()))
 }
 fn settings_active()->bool{
-    diagnostics_active()&&crate::account_state(|owned|owned.diagnostic_section.get())==Hook::DiagnosticSettings
+    diagnostics_active()&&account_state(|owned|owned.diagnostic_section.get())==Hook::DiagnosticSettings
 }
 fn unmount_quick_entry(){
     if QUICK_ENTRY.with_borrow(|q|q.is_some()){
@@ -715,7 +723,7 @@ fn unmount_quick_entry(){
     }
 }
 fn reconcile_composer(){
-    if !PREFERENCES.get().composer{
+    if !preferences().composer{
         unmount_quick_entry();QUICK_STATUS.set("Composer entry disabled");return;
     }
     if QUICK_ENTRY.with_borrow(|q|q.is_some()){return;}
@@ -729,15 +737,15 @@ fn reconcile_composer(){
 }
 fn composer_checked(checked:bool)->Result<(),String>{
     if !settings_active(){return Ok(());}
-    let mut p=PREFERENCES.get();
+    let mut p=preferences();
     if p.composer==checked{return Ok(());}
-    p.composer=checked;PREFERENCES.set(p);save_preferences(false);
+    p.composer=checked;PREFS.with(|state|state.values.set(p));save_preferences(false);
     reconcile_composer();update(Hook::Diagnostics)
 }
 fn composer_setting(retry:bool)->Result<(),String>{
     if !settings_active(){return Ok(());}
-    if !retry{return composer_checked(!PREFERENCES.get().composer);}
-    if !PREFERENCES.get().composer{return Ok(());}
+    if !retry{return composer_checked(!preferences().composer);}
+    if !preferences().composer{return Ok(());}
     reconcile_composer();update(Hook::Diagnostics)
 }
 const CUSTOM_SHORTCUT:&str="custom-open-shortcut";
@@ -766,9 +774,9 @@ fn language_changed(){
 }
 fn select_language(language:Language)->Result<(),String>{
     if !settings_active(){return Ok(());}
-    let mut p=PREFERENCES.get();
+    let mut p=preferences();
     if p.language!=language{
-        p.language=language;PREFERENCES.set(p);save_preferences(false);language_changed();
+        p.language=language;PREFS.with(|state|state.values.set(p));save_preferences(false);language_changed();
     }
     update(Hook::Diagnostics)
 }
@@ -776,8 +784,8 @@ fn preferences_reset()->Result<(),String>{
     if !settings_active(){return Ok(());}
     // Reset only this separate preference key, never game history.
     release_shortcut();
-    let changed=PREFERENCES.get().language!=Language::English;
-    PREFERENCES.set(ui_state::Preferences::DEFAULT);
+    let changed=preferences().language!=Language::English;
+    PREFS.with(|state|state.values.set(ui_state::Preferences::DEFAULT));
     if changed{language_changed();}else{reconcile_composer();}
     save_preferences(true);update(Hook::Diagnostics)
 }
@@ -791,7 +799,7 @@ fn shortcut_checked(enabled:bool)->Result<(),String>{
             key:CUSTOM_SHORTCUT.to_owned(),
             title:"Open Snowball Lab statistics".to_owned(),
             description:Some("Active for this plugin load; disable in Snowball Lab settings.".to_owned()),
-            default:settings::Keys{key:PREFERENCES.get().shortcut.key().to_owned(),ctrl:true,shift:false,alt:true},
+            default:settings::Keys{key:preferences().shortcut.key().to_owned(),ctrl:true,shift:false,alt:true},
         }]);
         SHORTCUT_STATUS.set("Requested · host manages shortcut");
     }else{release_shortcut();}
@@ -808,7 +816,7 @@ fn native_settings_action(key:&str)->Result<(),String>{
     if QUICK_OPEN.get(){return Ok(());}
     sync_account();
     let screen=match key{
-        OPEN_SETTINGS=>{crate::account_state(|owned|owned.diagnostic_section.set(Hook::DiagnosticSettings));Hook::Diagnostics},
+        OPEN_SETTINGS=>{account_state(|owned|owned.diagnostic_section.set(Hook::DiagnosticSettings));Hook::Diagnostics},
         OPEN_STATISTICS=>Hook::Overview,
         _=>return Ok(()),
     };
@@ -835,7 +843,7 @@ fn mount_quick_entry() -> Result<(),String>{
 struct QuickGuard;
 impl Drop for QuickGuard{fn drop(&mut self){QUICK_OPEN.set(false);}}
 async fn quick_actions()->Result<(),String>{
-    if !PREFERENCES.get().composer||!QUICK_ENTRY.with_borrow(|q|q.is_some()){return Ok(());}
+    if !preferences().composer||!QUICK_ENTRY.with_borrow(|q|q.is_some()){return Ok(());}
     if QUICK_OPEN.replace(true){return Ok(());}
     let _guard=QuickGuard;
     sync_account();let ticket=ACTION_EPOCH.get();
@@ -845,7 +853,7 @@ async fn quick_actions()->Result<(),String>{
         Some(tr("Copy command text to clipboard, or open local statistics. Nothing is sent.").to_owned()),
         options).await;
     sync_account();
-    if !ACTION_EPOCH.get().accepts(ticket)||!PREFERENCES.get().composer||!QUICK_ENTRY.with_borrow(|q|q.is_some()){return Ok(());}
+    if !ACTION_EPOCH.get().accepts(ticket)||!preferences().composer||!QUICK_ENTRY.with_borrow(|q|q.is_some()){return Ok(());}
     match selected{
         Some(0)=>{copy("/throw");notify("Copy requested: /throw");}
         Some(1)=>{copy("/collect");notify("Copy requested: /collect");}
@@ -944,7 +952,7 @@ impl Plugin for Preview {
             (Hook::ComposerToggle,Event::Press)=>composer_setting(false),
             (Hook::ComposerRetry,Event::Press)=>composer_setting(true),
             (Hook::DiagnosticStatus|Hook::DiagnosticStorage|Hook::DiagnosticSettings|Hook::DiagnosticPerformance,Event::Press)=>{
-                if diagnostics_active(){crate::account_state(|owned|owned.diagnostic_section.set(tag));update(Hook::Diagnostics)}else{Ok(())}
+                if diagnostics_active(){account_state(|owned|owned.diagnostic_section.set(tag));update(Hook::Diagnostics)}else{Ok(())}
             },
             (Hook::PerfToggle|Hook::PerfReset|Hook::PerfHour|Hook::PerfLong|Hook::PerfForecast|Hook::PerfPayback,Event::Press)=>performance_press(tag),
             (Hook::PreferencesReset,Event::Press)=>preferences_reset(),
@@ -958,26 +966,26 @@ impl Plugin for Preview {
             (Hook::ExportJournalJson | Hook::ExportJournalCsv, Event::Press) => export_journal(tag),
             (Hook::CopyDiagnostics,Event::Press)=>copy_diagnostics(),
             (Hook::DiagnosticDetails,Event::Press)=>{
-                if diagnostics_active()&&crate::account_state(|owned|owned.diagnostic_section.get())!=Hook::DiagnosticSettings{
-                    crate::account_state(|owned|owned.diagnostic_details.set(!crate::account_state(|owned|owned.diagnostic_details.get())));update(Hook::Diagnostics)
+                if diagnostics_active()&&account_state(|owned|owned.diagnostic_section.get())!=Hook::DiagnosticSettings{
+                    account_state(|owned|owned.diagnostic_details.set(!account_state(|owned|owned.diagnostic_details.get())));update(Hook::Diagnostics)
                 }else{Ok(())}
             },
             (Hook::JournalFilterAll|Hook::JournalFilterThrows|Hook::JournalFilterCollects|Hook::JournalFilterPurchases|Hook::JournalFilterStats,Event::Press)=>{
-                if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))&&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Journal)){
-                    if let Some((_,f,_))=JOURNAL_FILTERS.iter().find(|(h,_,_)|*h==tag){crate::account_state(|owned|owned.journal_filter.set(*f));crate::account_state(|owned|owned.journal_page.set(0));}
+                if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))&&account_state(|owned|read_field(&owned.session_section,|s|*s==SessionSection::Journal)){
+                    if let Some((_,f,_))=JOURNAL_FILTERS.iter().find(|(h,_,_)|*h==tag){account_state(|owned|owned.journal_filter.set(*f));account_state(|owned|owned.journal_page.set(0));}
                     update(Hook::Session)
                 }else{Ok(())}
             },
             (Hook::SessionUtc|Hook::SessionLocal,Event::Press)=>{
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session)){
                     let local=tag==Hook::SessionLocal;
-                    if crate::account_state(|owned|owned.session_local_time.get())==local{Ok(())}
-                    else{crate::account_state(|owned|owned.session_local_time.set(local));update(Hook::Session)}
+                    if account_state(|owned|owned.session_local_time.get())==local{Ok(())}
+                    else{account_state(|owned|owned.session_local_time.set(local));update(Hook::Session)}
                 }else{Ok(())}
             },
             (Hook::ArchiveFilterAll|Hook::ArchiveFilterThrows,Event::Press)=>{
-                if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))&&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Review)){
-                    crate::account_state(|owned|owned.archive_throws.set(tag==Hook::ArchiveFilterThrows));crate::account_state(|owned|owned.archive_page.set(0));update(Hook::Session)
+                if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))&&account_state(|owned|read_field(&owned.session_section,|s|*s==SessionSection::Review)){
+                    account_state(|owned|owned.archive_throws.set(tag==Hook::ArchiveFilterThrows));account_state(|owned|owned.archive_page.set(0));update(Hook::Session)
                 }else{Ok(())}
             },
             (Hook::JournalNewest | Hook::JournalNewer | Hook::JournalOlder | Hook::JournalOldest |
@@ -985,28 +993,28 @@ impl Plugin for Preview {
              Hook::ArchiveNewest | Hook::ArchiveNewer | Hook::ArchiveOlder | Hook::ArchiveOldest,Event::Press)=>move_history(tag),
             (Hook::BalanceTimeAxis|Hook::BalanceObservationAxis,Event::Press)=>{
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))
-                    &&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Analytics)){
+                    &&account_state(|owned|read_field(&owned.session_section,|s|*s==SessionSection::Analytics)){
                     let axis=if tag==Hook::BalanceTimeAxis{journal::BalanceAxis::Time}else{journal::BalanceAxis::Observations};
-                    if crate::account_state(|owned|owned.balance_axis.get())!=axis{crate::account_state(|owned|owned.balance_axis.set(axis));update(Hook::Session)}else{Ok(())}
+                    if account_state(|owned|owned.balance_axis.get())!=axis{account_state(|owned|owned.balance_axis.set(axis));update(Hook::Session)}else{Ok(())}
                 }else{Ok(())}
             },
             (Hook::BalanceAll|Hook::Balance15m|Hook::Balance1h|Hook::BalanceCurrent,Event::Press)=>{
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))
-                    &&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Analytics)){
-                    crate::account_state(|owned|owned.balance_scope.set(tag));update(Hook::Session)
+                    &&account_state(|owned|read_field(&owned.session_section,|s|*s==SessionSection::Analytics)){
+                    account_state(|owned|owned.balance_scope.set(tag));update(Hook::Session)
                 }else{Ok(())}
             },
             (Hook::BoardDetails|Hook::SessionDetails|Hook::EconomyDetails,Event::Press)=>{
                 let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|p.screen));
                 match (tag,screen){
                     (Hook::EconomyDetails,Some(Hook::Economy))=>{
-                        crate::account_state(|owned|owned.economy_details.set(!crate::account_state(|owned|owned.economy_details.get())));update(Hook::Economy)
+                        account_state(|owned|owned.economy_details.set(!account_state(|owned|owned.economy_details.get())));update(Hook::Economy)
                     },
-                    (Hook::BoardDetails,Some(Hook::Leaderboard)) if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s!=BoardSection::History))=>{
-                        crate::account_state(|owned|owned.board_details.set(!crate::account_state(|owned|owned.board_details.get())));update(Hook::Leaderboard)
+                    (Hook::BoardDetails,Some(Hook::Leaderboard)) if account_state(|owned|read_field(&owned.board_section,|s|*s!=BoardSection::History))=>{
+                        account_state(|owned|owned.board_details.set(!account_state(|owned|owned.board_details.get())));update(Hook::Leaderboard)
                     },
-                    (Hook::SessionDetails,Some(Hook::Session)) if crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s!=SessionSection::Journal))=>{
-                        crate::account_state(|owned|owned.session_details.set(!crate::account_state(|owned|owned.session_details.get())));update(Hook::Session)
+                    (Hook::SessionDetails,Some(Hook::Session)) if account_state(|owned|read_field(&owned.session_section,|s|*s!=SessionSection::Journal))=>{
+                        account_state(|owned|owned.session_details.set(!account_state(|owned|owned.session_details.get())));update(Hook::Session)
                     },
                     _=>Ok(()),
                 }
@@ -1015,50 +1023,50 @@ impl Plugin for Preview {
                 let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|p.screen));
                 let mode=(if tag==Hook::ChartCompact{PlotSize::Compact}else{PlotSize::Wide},tag==Hook::ChartTextToggle);
                 match screen{
-                    Some(Hook::Leaderboard) if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s==BoardSection::Trends))=>{
-                        crate::account_state(|owned|owned.trend_chart.set(mode));update(Hook::Leaderboard)
+                    Some(Hook::Leaderboard) if account_state(|owned|read_field(&owned.board_section,|s|*s==BoardSection::Trends))=>{
+                        account_state(|owned|owned.trend_chart.set(mode));update(Hook::Leaderboard)
                     },
-                    Some(Hook::Session) if crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Analytics))=>{
-                        crate::account_state(|owned|owned.balance_chart.set(mode));update(Hook::Session)
+                    Some(Hook::Session) if account_state(|owned|read_field(&owned.session_section,|s|*s==SessionSection::Analytics))=>{
+                        account_state(|owned|owned.balance_chart.set(mode));update(Hook::Session)
                     },
                     _=>Ok(()),
                 }
             },
             (Hook::SessionReview | Hook::SessionAnalytics | Hook::SessionJournal, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session)){
-                    if let Some((_,section,_))=SESSION_SECTIONS.iter().find(|(h,_,_)|*h==tag){crate::account_state(|owned|*owned.session_section.borrow_mut()=*section);}
+                    if let Some((_,section,_))=SESSION_SECTIONS.iter().find(|(h,_,_)|*h==tag){account_state(|owned|*owned.session_section.borrow_mut()=*section);}
                     update(Hook::Session)
                 }else{Ok(())}
             },
             (Hook::BoardHits | Hook::BoardCoins | Hook::BoardPelted | Hook::Board15m | Hook::Board1h | Hook::Board6h | Hook::Board24h | Hook::BoardAll, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Leaderboard)){
                     if let Some((_,metric))=METRIC_TABS.iter().find(|(h,_)|*h==tag){
-                        if crate::account_state(|owned|crate::read_field(&owned.board_metric,|m|*m))!=*metric{crate::account_state(|owned|owned.rank_page.set(0));}
-                        crate::account_state(|owned|*owned.board_metric.borrow_mut()=*metric);
+                        if account_state(|owned|read_field(&owned.board_metric,|m|*m))!=*metric{account_state(|owned|owned.rank_page.set(0));}
+                        account_state(|owned|*owned.board_metric.borrow_mut()=*metric);
                     }
                     if let Some((_,window))=WINDOW_TABS.iter().find(|(h,_)|*h==tag){
-                        if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s==BoardSection::History)){return;}
-                        crate::account_state(|owned|*owned.board_window.borrow_mut()=*window);
+                        if account_state(|owned|read_field(&owned.board_section,|s|*s==BoardSection::History)){return;}
+                        account_state(|owned|*owned.board_window.borrow_mut()=*window);
                     }
                     update(Hook::Leaderboard)
                 }else{Ok(())}
             },
             (Hook::BoardScores | Hook::BoardTrends | Hook::BoardHistory, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Leaderboard)){
-                    if let Some((_,section,_))=BOARD_SECTIONS.iter().find(|(h,_,_)|*h==tag){crate::account_state(|owned|*owned.board_section.borrow_mut()=*section);}
+                    if let Some((_,section,_))=BOARD_SECTIONS.iter().find(|(h,_,_)|*h==tag){account_state(|owned|*owned.board_section.borrow_mut()=*section);}
                     update(Hook::Leaderboard)
                 }else{Ok(())}
             },
             (Hook::EconomyCatalog, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy)){
-                    crate::account_state(|owned|*owned.economy_section.borrow_mut()=EconomySection::Catalog);update(Hook::Economy)
+                    account_state(|owned|*owned.economy_section.borrow_mut()=EconomySection::Catalog);update(Hook::Economy)
                 }else{Ok(())}
             },
             (Hook::EconomyShop | Hook::EconomyCompare | Hook::EconomySimulation | Hook::EconomyTiming | Hook::EconomyPlanner | Hook::EconomyEndgame, Event::Press) => {
                 let active=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy));
                 if !active{Ok(())}else{
                     if let Some((_,section,_))=ECONOMY_SECTIONS.iter().find(|(hook,_,_)|*hook==tag){
-                        crate::account_state(|owned|*owned.economy_section.borrow_mut()=*section);
+                        account_state(|owned|*owned.economy_section.borrow_mut()=*section);
                     }
                     update(Hook::Economy)
                 }
@@ -1067,8 +1075,8 @@ impl Plugin for Preview {
             (Hook::EndgameIntervalDown|Hook::EndgameIntervalUp|Hook::EndgameHorizonDown|Hook::EndgameHorizonUp|Hook::EndgameBallsDown|Hook::EndgameBallsUp|Hook::EndgameEmpty|Hook::EndgameFull|Hook::EndgameCopyInventory|Hook::EndgameReset|Hook::EndgameCollectAny|Hook::EndgameCollectFull,Event::Press)=>endgame_press(tag),
             (Hook::TimingAMinus | Hook::TimingAPlus | Hook::TimingBMinus | Hook::TimingBPlus | Hook::TimingCMinus | Hook::TimingCPlus | Hook::TimingReset, Event::Press) => {
                 let active=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy));
-                if !active||crate::account_state(|owned|crate::read_field(&owned.economy_section,|s|*s!=EconomySection::Timing)){Ok(())}else{
-                    crate::account_state(|owned|crate::mutate_field(&owned.timing,|t|match tag{
+                if !active||account_state(|owned|read_field(&owned.economy_section,|s|*s!=EconomySection::Timing)){Ok(())}else{
+                    account_state(|owned|mutate_field(&owned.timing,|t|match tag{
                         Hook::TimingAMinus=>t.adjust(0,-1),Hook::TimingAPlus=>t.adjust(0,1),
                         Hook::TimingBMinus=>t.adjust(1,-1),Hook::TimingBPlus=>t.adjust(1,1),
                         Hook::TimingCMinus=>t.adjust(2,-1),Hook::TimingCPlus=>t.adjust(2,1),

@@ -1,7 +1,7 @@
 //! Leaderboard presentation: scores, trend charts and saved personal ranks.
+use crate::{account_state, public_boards, read_field, preferences};
 use crate::{
     board, history, locale, ui_state, BoardSection, HistoryKind,
-    PREFERENCES,
     ICE, GREEN, GOLD, display_span, grouped, history_controls,
     receipt_label, russian, signed_ui, tr,
 };
@@ -18,13 +18,13 @@ fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
     let kind=HistoryKind::Rank;
     text(root,"My rank history",TextStyle::Heading,Some(ICE))?;
     let rows=if metric==Metric::Hits{
-        crate::account_state(|owned|crate::read_field(&owned.data.history,|h|h.as_ref().map(|h|h.ranks.clone()).unwrap_or_default()))
+        account_state(|owned|read_field(&owned.data.history,|h|h.as_ref().map(|h|h.ranks.clone()).unwrap_or_default()))
     }else{
-        crate::account_state(|owned|crate::read_field(&owned.data.extra_rank,|h|h[metric.index()-1].as_ref().map(|h|h.ranks.clone()).unwrap_or_default()))
+        account_state(|owned|read_field(&owned.data.extra_rank,|h|h[metric.index()-1].as_ref().map(|h|h.ranks.clone()).unwrap_or_default()))
     };
     let p=kind.slice(rows.len());
     if rows.is_empty(){
-        let status=if metric==Metric::Hits{crate::account_state(|owned|crate::read_field(&owned.data.history_status,|s|*s))}else{crate::account_state(|owned|crate::read_field(&owned.data.extra_rank_status,|s|s[metric.index()-1]))};
+        let status=if metric==Metric::Hits{account_state(|owned|read_field(&owned.data.history_status,|s|*s))}else{account_state(|owned|read_field(&owned.data.extra_rank_status,|s|s[metric.index()-1]))};
         text(root,status.label(),TextStyle::Muted,None)?;
         text(root,if ui_state::storage_count_known(status){"No saved personal rank in this category yet. Run /leaderboard for yourself."}else{"Saved personal rank history unavailable."},TextStyle::Muted,None)?;return Ok(());
     }
@@ -48,49 +48,49 @@ fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
     root.insert(&table,None);text(root,"Historical personal responses · newest first. Refresh may shift rows as new observations arrive.",TextStyle::Muted,None)?;Ok(())
 }
 fn personal_rank_view(root:&Node,metric:Metric,latest:Option<u64>)->Result<(),String>{
-    let live=crate::account_state(|owned|crate::read_field(&owned.data.personal,|p|p[metric.index()].clone()));
+    let live=account_state(|owned|read_field(&owned.data.personal,|p|p[metric.index()].clone()));
     let saved=if metric==Metric::Hits{
-        crate::account_state(|owned|crate::read_field(&owned.data.history,|h|h.as_ref().and_then(|h|h.ranks.last()).cloned()))
+        account_state(|owned|read_field(&owned.data.history,|h|h.as_ref().and_then(|h|h.ranks.last()).cloned()))
     }else{
-        crate::account_state(|owned|crate::read_field(&owned.data.extra_rank,|h|h[metric.index()-1].as_ref().and_then(|h|h.ranks.last()).cloned()))
+        account_state(|owned|read_field(&owned.data.extra_rank,|h|h[metric.index()-1].as_ref().and_then(|h|h.ranks.last()).cloned()))
     };
     if let Some((r,current))=display_rank(live.as_ref(),saved.as_ref(),latest){
         let rank=format!("#{}",r.rank);let score=grouped(u128::from(r.hits));
         grid(root,&[(if current{"YOUR RANK"}else{"YOUR RANK · HISTORICAL"},&rank,if current{ICE}else{GOLD}),(metric.label(),&score,if current{GREEN}else{GOLD})])?;
-        let receipt=if crate::account_state(|owned|owned.board_details.get()){receipt_label(r.time,now())}else{now().checked_sub(r.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("{} ago","{} назад",display_span(ms)))};
+        let receipt=if account_state(|owned|owned.board_details.get()){receipt_label(r.time,now())}else{now().checked_sub(r.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("{} ago","{} назад",display_span(ms)))};
         text(root,&format!("{} · {}",tr(if current{"From latest observed own response"}else{"Last known own rank; not verified for current table"}),receipt),
             if current{TextStyle::Muted}else{TextStyle::Body},if current{None}else{Some(GOLD)})?;
     }else{text(root,"Your rank unavailable until an own leaderboard response in this category is observed.",TextStyle::Muted,None)?;}
     Ok(())
 }
 fn board_methodology(root:&Node)->Result<(),String>{
-    if crate::account_state(|owned|owned.board_details.get()){
+    if account_state(|owned|owned.board_details.get()){
         text(root,"Position totals, not individual player trajectories. Coins are balance, not lifetime earnings. Dense history is thinned at the retention limit.",TextStyle::Muted,None)?;
     }
     Ok(())
 }
 pub(crate) fn board_view(root:&Node)->Result<(),String>{
-    let metric=crate::account_state(|owned|crate::read_field(&owned.board_metric,|m|*m));
-    let window=crate::account_state(|owned|crate::read_field(&owned.board_window,|w|*w));
-    let section=crate::account_state(|owned|crate::read_field(&owned.board_section,|v|*v));
+    let metric=account_state(|owned|read_field(&owned.board_metric,|m|*m));
+    let window=account_state(|owned|read_field(&owned.board_window,|w|*w));
+    let section=account_state(|owned|read_field(&owned.board_section,|v|*v));
     if section==BoardSection::History{return rank_history_view(root,metric);}
     text(root,metric.title(),TextStyle::Heading,Some(ICE))?;
     // Cheap immutable render snapshot; no RefCell borrow across host UI calls.
-    let b=crate::public_boards(|owned|crate::read_field(&owned.board,|b|b[metric.index()].as_ref().map(Rc::clone)));
-    let status=crate::public_boards(|owned|crate::read_field(&owned.board_status,|s|s[metric.index()]));
+    let b=public_boards(|owned|read_field(&owned.board,|b|b[metric.index()].as_ref().map(Rc::clone)));
+    let status=public_boards(|owned|read_field(&owned.board_status,|s|s[metric.index()]));
     let Some(b)=b else{text(root,status.label(),TextStyle::Body,Some(GOLD))?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
     let Some(last)=b.rows.last() else{text(root,status.label(),TextStyle::Muted,None)?;text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
     let age=now().checked_sub(last.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("Received {} ago","Получено {} назад",display_span(ms)));
     text(root,&age,TextStyle::Muted,None)?;
-    if crate::account_state(|owned|owned.board_details.get()){text(root,&lf!("{} · {} / {} snapshots","{} · {} / {} снимков",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;}
+    if account_state(|owned|owned.board_details.get()){text(root,&lf!("{} · {} / {} snapshots","{} · {} / {} снимков",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;}
     let rows=window_rows(&b.rows,window);
     let first=rows.first().filter(|s|s.time<last.time);
     if let Some(first)=first{
         let span=last.time-first.time;
-        let details=crate::account_state(|owned|owned.board_details.get());
+        let details=account_state(|owned|owned.board_details.get());
         let coverage=board::coverage(window,span);
         let warning=matches!(coverage,Coverage::Partial|Coverage::OlderBaseline);
-        let mut duration=if details||warning{locale::precise_duration(PREFERENCES.get().language,span)}else{display_span(span)};
+        let mut duration=if details||warning{locale::precise_duration(preferences().language,span)}else{display_span(span)};
         // Do not display two identical rounded durations with a mismatch
         // warning when the actual difference is below one second.
         if warning&&window.millis().is_some_and(|ms|span.abs_diff(ms)<1000)&&span%1000!=0{
@@ -112,7 +112,7 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
     if section==BoardSection::Trends{
     if let Some(first)=first{
         divider(root)?;text(root,"Score trends",TextStyle::Heading,Some(ICE))?;
-        let (size,is_text)=crate::account_state(|owned|owned.trend_chart.get());chart_size_button(root,size,is_text,true)?;
+        let (size,is_text)=account_state(|owned|owned.trend_chart.get());chart_size_button(root,size,is_text,true)?;
         let ranks=[0,1,2,4,9];let (lo,hi)=trend_range(rows,&ranks);
         text(root,&lf!("Shared scale: {} to {} {} · {} observations","Общая шкала: {}…{} {} · наблюдений: {}",signed_ui(lo),signed_ui(hi),tr(metric.unit()),grouped(rows.len() as u128)),TextStyle::Body,Some(ICE))?;
         text(root,&format!("{} → {}",utc(first.time),utc(last.time)),TextStyle::Muted,None)?;
@@ -128,7 +128,7 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
             plots.insert(&panel,None);
         }
         root.insert(&plots,None);
-        if crate::account_state(|owned|owned.board_details.get())&&!is_text{
+        if account_state(|owned|owned.board_details.get())&&!is_text{
             text(root,"Quantized SVG · fixed palette. Use Text if blank or too coarse.",TextStyle::Muted,None)?;
         }
     }
@@ -151,5 +151,5 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
     }
     root.insert(&table,None);
     board_methodology(root)?;
-    if crate::account_state(|owned|owned.board_details.get()){text(root,status.label(),TextStyle::Muted,None)?;}Ok(())
+    if account_state(|owned|owned.board_details.get()){text(root,status.label(),TextStyle::Muted,None)?;}Ok(())
 }

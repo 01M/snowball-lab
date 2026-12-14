@@ -1,4 +1,5 @@
 //! Economy presentation, shared scenario controls and section validation.
+use crate::{account_state, read_field, mutate_field, preferences};
 mod planner_ui;
 mod endgame_ui;
 mod sliders;
@@ -8,7 +9,7 @@ pub(crate) use endgame_ui::endgame_press;
 use planner_ui::planner_view;
 use endgame_ui::endgame_view;
 use crate::{
-    Hook, EconomySection, ACTION_EPOCH, PAGE, ICE, GOLD, GREEN, PREFERENCES, catalog, locale, progression, ui_state,
+    Hook, EconomySection, ACTION_EPOCH, PAGE, ICE, GOLD, GREEN, catalog, locale, progression, ui_state,
     decimal_ui, display_effect, effect_change, grouped, russian, tr,
 };
 use crate::board::utc;
@@ -26,9 +27,9 @@ fn remaining_view(root:&Node,t:&TrackerView,show_balance:bool)->Result<(),String
         text(root,"Fresh stats required for remaining cost.",TextStyle::Muted,None)?;
         return Ok(());
     };
-    let q=crate::account_state(|owned|crate::read_field(&owned.data.shop,Clone::clone));
-    let result=crate::account_state(|owned|owned.data.shop_evidence.get()).check().and_then(|_|crate::account_state(|owned|crate::read_field(&owned.data.history,|h|{
-        let account=crate::account_state(|owned|owned.data.user);
+    let q=account_state(|owned|read_field(&owned.data.shop,Clone::clone));
+    let result=account_state(|owned|owned.data.shop_evidence.get()).check().and_then(|_|account_state(|owned|read_field(&owned.data.history,|h|{
+        let account=account_state(|owned|owned.data.user);
         let quotes=h.as_ref().filter(|h|Some(h.account)==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
         catalog::remaining(s,q.as_ref(),quotes)
     })));
@@ -80,14 +81,14 @@ fn remaining_view(root:&Node,t:&TrackerView,show_balance:bool)->Result<(),String
     if !r.shovel_checked{
         text(root,"Shovel yield assumed from level; no matching shop.",TextStyle::Muted,None)?;
     }
-    if !ui_state::storage_count_known(crate::account_state(|owned|crate::read_field(&owned.data.history_status,|s|*s))){
+    if !ui_state::storage_count_known(account_state(|owned|read_field(&owned.data.history_status,|s|*s))){
         text(root,"Saved catalog unavailable.",TextStyle::Muted,None)?;
     }
     Ok(())
 }
 fn catalog_view(root:&Node,t:&TrackerView)->Result<(),String>{
-    let quotes=crate::account_state(|owned|crate::read_field(&owned.data.history,|h|h.as_ref().map(|h|h.quotes.clone()).unwrap_or_default()));
-    let q=crate::account_state(|owned|crate::read_field(&owned.data.shop,Clone::clone));
+    let quotes=account_state(|owned|read_field(&owned.data.history,|h|h.as_ref().map(|h|h.quotes.clone()).unwrap_or_default()));
+    let q=account_state(|owned|read_field(&owned.data.shop,Clone::clone));
     let matching=q.as_ref().zip(t.state.as_ref().filter(|_|t.stale.is_none()));
     let rows=catalog::rows(&quotes,matching);
     remaining_view(root,t,true)?;
@@ -100,7 +101,7 @@ fn catalog_view(root:&Node,t:&TrackerView)->Result<(),String>{
     if differences>0{
         text(root,&lf!("{} observed rows differ from reference.","{} наблюдаемых строк отличаются от справочника.",differences),TextStyle::Body,Some(GOLD))?;
     }
-    let status=crate::account_state(|owned|crate::read_field(&owned.data.history_status,|s|*s));
+    let status=account_state(|owned|read_field(&owned.data.history_status,|s|*s));
     if !ui_state::storage_count_known(status){
         text(root,"Saved catalog unavailable.",TextStyle::Muted,None)?;
     }
@@ -132,13 +133,13 @@ fn catalog_view(root:&Node,t:&TrackerView)->Result<(),String>{
         root.insert(&table,None);
     }
     text(root,"Matching shop first, then saved quotes, then reference. Prices may change.",TextStyle::Muted,None)?;
-    if crate::account_state(|owned|owned.economy_details.get()){
+    if account_state(|owned|owned.economy_details.get()){
         text(root,"Saved times are receipts, not purchases. Reference rows are not live offers or journal entries.",TextStyle::Muted,None)?;
         text(root,"The existing comparison and simulation still use validated next-level offers only.",TextStyle::Muted,None)?;
     }
     Ok(())
 }
-fn model_number(value:f64)->String{locale::grouped_fixed(PREFERENCES.get().language,&format!("{value:.1}"))}
+fn model_number(value:f64)->String{locale::grouped_fixed(preferences().language,&format!("{value:.1}"))}
 fn economy_delta_cell(parent:&Node,value:i64,best:Option<i64>)->Result<(),String>{
     let mut label=decimal_ui(ui_state::delta_label(value));
     if best==Some(value){label.push_str(" ★");}
@@ -161,13 +162,13 @@ fn collect_policy_summary(root:&Node,policy:progression::CollectPolicy)->Result<
 }
 fn planner_active()->bool{economy_section_active(EconomySection::Planner)}
 fn economy_section_active(section:EconomySection)->bool{
-    let account=crate::account_state(|owned|owned.data.user);
-    crate::account_state(|owned|crate::read_field(&owned.economy_section,|s|*s==section))&&
+    let account=account_state(|owned|owned.data.user);
+    account_state(|owned|read_field(&owned.economy_section,|s|*s==section))&&
         PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy&&p.view.body_valid()
             &&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account))
 }
 pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->Result<(),String>{
-    let section=crate::account_state(|owned|crate::read_field(&owned.economy_section,|s|*s));
+    let section=account_state(|owned|read_field(&owned.economy_section,|s|*s));
 
     if section==EconomySection::Planner{return planner_view(root,t,draft);}
     if section==EconomySection::Endgame{return endgame_view(root,t,draft);}
@@ -179,8 +180,8 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     let collect=t.state.as_ref().filter(|_|t.stale.is_none()).map(|s|lf!("{}s","{} с",s.cooldown)).unwrap_or_else(||tr("Unknown").to_owned());
     text(root,&lf!("Throw: {}s (manual observation) · Collect: {} (from /stats)","Бросок: {} с (ручное наблюдение) · Сбор: {} (из /stats)",OBSERVED_THROW_COOLDOWN,collect),TextStyle::Body,Some(ICE))?;
     text(root,"Slow mode and network delay not modeled.",TextStyle::Muted,None)?;
-    if crate::account_state(|owned|owned.economy_details.get()){text(root,"Separate cooldowns observed manually; channel slow mode and network delay not modeled.",TextStyle::Muted,None)?;}
-    let timing=crate::account_state(|owned|crate::read_field(&owned.timing,|t|*t));
+    if account_state(|owned|owned.economy_details.get()){text(root,"Separate cooldowns observed manually; channel slow mode and network delay not modeled.",TextStyle::Muted,None)?;}
+    let timing=account_state(|owned|read_field(&owned.timing,|t|*t));
     let intervals=timing.intervals();
     text(root,&lf!("Hypothetical throw intervals · {}–{}s · {}s assumed action gap","Гипотетические интервалы бросков · {}–{} с · допущение между действиями {} с",OBSERVED_THROW_COOLDOWN,MAX_INTERVAL,GAP),TextStyle::Label,None)?;
     let table=grid_node(3)?;
@@ -203,12 +204,12 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         return Ok(());
     }
     let Some(s)=t.state.as_ref().filter(|_|t.stale.is_none()) else{
-        text(root,if crate::account_state(|owned|owned.data.user.is_some()){"Run /stats for yourself, then Refresh."}else{"Waiting for account"},TextStyle::Body,Some(GOLD))?;return Ok(());
+        text(root,if account_state(|owned|owned.data.user.is_some()){"Run /stats for yourself, then Refresh."}else{"Waiting for account"},TextStyle::Body,Some(GOLD))?;return Ok(());
     };
     if section==EconomySection::Shop{
         text(root,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Heading,Some(GOLD))?;
     }
-    let q=crate::account_state(|owned|crate::read_field(&owned.data.shop,Clone::clone));
+    let q=account_state(|owned|read_field(&owned.data.shop,Clone::clone));
     let input=q.as_ref().and_then(|q|q.input(s));
     if input.is_none()&&section==EconomySection::Shop{
         super::overview::stats_upgrades(root,t,s)?;
@@ -261,11 +262,11 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     }
     divider(root)?;
     remaining_view(root,t,false)?;
-    if crate::account_state(|owned|owned.economy_details.get()){text(root,"Prices and effects are observed offers, not purchase actions. Refresh redraws local state only.",TextStyle::Muted,None)?;}
+    if account_state(|owned|owned.economy_details.get()){text(root,"Prices and effects are observed offers, not purchase actions. Refresh redraws local state only.",TextStyle::Muted,None)?;}
 
         return Ok(());
     }
-    let timing=crate::account_state(|owned|crate::read_field(&owned.timing,|t|*t));
+    let timing=account_state(|owned|read_field(&owned.timing,|t|*t));
     let intervals=timing.intervals();
     text(root,&lf!("Offline estimates · {} / {} / {}s scenarios","Локальные оценки · сценарии {} / {} / {} с",intervals[0],intervals[1],intervals[2]),TextStyle::Muted,None)?;
     text(root,"Collect whenever any space is available (legacy).",TextStyle::Muted,None)?;
@@ -305,7 +306,7 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         }
         root.insert(&table,None);
         text(root,"★ Largest positive change per metric and scenario; ties shown.",TextStyle::Muted,None)?;
-        if crate::account_state(|owned|owned.economy_details.get()){
+        if account_state(|owned|owned.economy_details.get()){
             text(root,"Coin change = upgraded gross earnings − baseline gross earnings − purchase price. Stars compare observed next-level offers at displayed precision, not overall optimal strategies.",TextStyle::Muted,None)?;
         }
         return Ok(());
@@ -313,11 +314,11 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     text(root,"Monte Carlo · Offline comparison",TextStyle::Heading,Some(ICE))?;
     text(root,"Hypothetical sequences · not a live forecast.",TextStyle::Muted,None)?;
     text(root,"Goal: most simulated hits, then ending coins.",TextStyle::Body,Some(ICE))?;
-    if crate::account_state(|owned|owned.economy_details.get()){
+    if account_state(|owned|owned.economy_details.get()){
         text(root,"16 screening / 64 held-out runs per scenario. Each observed offer at most once; no unknown levels. Independent hits; existing collection deadline unchanged.",TextStyle::Muted,None)?;
         text(root,"Screening ties prefer shorter plans. Purchases require coins and consume the assumed action gap; comparison assumes an immediate purchase without that gap.",TextStyle::Muted,None)?;
     }
-    let result=crate::account_state(|owned|crate::mutate_field(&owned.data.model_cache,|cache|ModelCache::evaluate(cache,&i,timing)));
+    let result=account_state(|owned|mutate_field(&owned.data.model_cache,|cache|ModelCache::evaluate(cache,&i,timing)));
     let count=(0..=i.offers.len()).map(|k|(0..k).fold(1usize,|a,j|a*(i.offers.len()-j))).sum::<usize>();
     text(root,&lf!("{count} candidate sequences · {} hour horizon","Вариантов: {count} · горизонт {} ч",HORIZON/3600),TextStyle::Label,None)?;
     for (j,m) in result.iter().enumerate(){
@@ -334,7 +335,7 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         divider(root)?;
     }
     text(root,"Selected plans are not proven optimal.",TextStyle::Muted,None)?;
-    if crate::account_state(|owned|owned.economy_details.get()){
+    if account_state(|owned|owned.economy_details.get()){
         text(root,"Screen-selected hypothetical sequences, not proven optimal or live forecasts. Refresh redraws local state only.",TextStyle::Muted,None)?;
         text(root,"P10–P90 summarizes held-out trial hit counts; plan completion is the share of trials purchasing every selected offer.",TextStyle::Muted,None)?;
     }Ok(())
