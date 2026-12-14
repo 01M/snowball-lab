@@ -7,7 +7,7 @@ use crate::sunbird::plugin::{
 };
 
 pub(crate) fn node(tag: Hook, component: Component) -> Result<Node, String> {
-    Node::create(tag.into(), &component).map_err(|e| e.name().to_owned())
+    Node::create(crate::body_tag(tag)?, &component).map_err(|e| e.name().to_owned())
 }
 pub(crate) fn stack(gap: Space, align: Align, wrap: bool) -> Stack { Stack { gap, align, wrap } }
 pub(crate) fn column() -> Result<Node, String> {

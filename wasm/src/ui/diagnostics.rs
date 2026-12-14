@@ -1,8 +1,8 @@
 //! Diagnostics, redacted reports, settings presentation and synthetic probes.
 use crate::{
-    Hook, VERSION, ICE, GOLD, GREEN, ACTION_EPOCH, PAGE, PREFERENCES, PREF_STATUS, QUICK_ENTRY, QUICK_STATUS, SHORTCUT_HANDLE, SHORTCUT_PRESSES, SHORTCUT_STATUS,
+    Hook, VERSION, ICE, GOLD, GREEN, ACTION_EPOCH, PAGE, PREFERENCES, PREF_STATUS, QUICK_ENTRY, QUICK_STATUS, SHORTCUT_ENABLED, SHORTCUT_PRESSES, SHORTCUT_STATUS,
     UI_ERRORS, archive, board, history, journal, performance, ui_state, decimal_ui,
-    custom_shortcut, diagnostics_active, grouped, notify, rank_count, russian, sync_account, tr, update,
+    diagnostics_active, grouped, notify, rank_count, russian, sync_account, tr, update,
 };
 use crate::board::Metric;
 use crate::core::TrackerView;
@@ -138,7 +138,7 @@ fn diagnostics_storage_view(root:&Node)->Result<(),String>{
 // The base Toggle component sends the requested Toggled state. Use the
 // existing guarded handlers; do not invert state on duplicate callbacks.
 fn switch(parent:&Node,tag:Hook,label:&str,checked:bool)->Result<bool,String>{
-    match Node::create(tag.into(),&Component::Toggle(Toggle{label:tr(label).to_owned(),on:checked})){
+    match Node::create(crate::body_tag(tag)?,&Component::Toggle(Toggle{label:tr(label).to_owned(),on:checked})){
         Ok(control)=>{parent.insert(&control,None);Ok(true)},
         Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>Ok(false),
         Err(e)=>Err(e.name().to_owned()),
@@ -149,7 +149,7 @@ fn language_radio(root:&Node,language:Language)->Result<(),String>{
         value:value.to_owned(),label:label.to_owned(),
     }).collect();
     let selected=Some(if language==Language::English{"0"}else{"1"}.to_owned());
-    match Node::create_radio(Hook::LanguageRadio.into(),&Select{entries,selected}){
+    match Node::create_radio(crate::body_tag(Hook::LanguageRadio)?,&Select{entries,selected}){
         Ok(control)=>{root.insert(&control,None);Ok(())},
         Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>{
             let languages=row()?;
@@ -177,38 +177,18 @@ fn settings_view(root:&Node)->Result<(),String>{
             composer.insert(&node(Hook::ComposerRetry,button("Retry Composer",false))?,None);
         }
         root.insert(&composer,None);
-        let enabled=SHORTCUT_HANDLE.with_borrow(|h|h.is_some());
+        let enabled=SHORTCUT_ENABLED.get();
         divider(root)?;text(root,"Keyboard shortcut",TextStyle::Heading,None)?;
-        let custom=custom_shortcut();
-        if matches!(&custom,Ok(None))&&!enabled{
-            text(root,"Shortcut preset",TextStyle::Label,None)?;
-            let options=row()?;
-            for (preset,tag) in ui_state::ShortcutPreset::ALL.into_iter().zip([Hook::ShortcutSeven,Hook::ShortcutEight,Hook::ShortcutNine]){
-                options.insert(&node(tag,button(preset.label(),p.shortcut==preset))?,None);
-            }
-            root.insert(&options,None);
+        if !switch(root,Hook::ShortcutToggle,"Enable keyboard shortcut",enabled)?{
+            root.insert(&node(Hook::ShortcutToggle,button(if enabled{"Disable"}else{"Enable"},enabled))?,None);
         }
-        let shortcut=row()?;
-        match custom{
-            Ok(binding)=>{
-                let binding=binding.unwrap_or_else(||ui_state::ShortcutChoice::preset(p.shortcut));
-                let label=format!("{} {}",tr(if enabled{"Disable"}else{"Enable"}),binding.label());
-                shortcut.insert(&node(Hook::ShortcutToggle,button(&label,enabled))?,None);
-            },
-            Err(())=>{
-                text(root,"Invalid custom shortcut. Edit it in Sunbird settings.",TextStyle::Body,Some(GOLD))?;
-                if enabled{shortcut.insert(&node(Hook::ShortcutToggle,button("Disable",true))?,None);}
-            },
-        }
-        text(&shortcut,&lf!("{} · callbacks: {}","{} · срабатываний: {}",tr(SHORTCUT_STATUS.with_borrow(|s|*s)),grouped(u128::from(SHORTCUT_PRESSES.get()))),TextStyle::Body,None)?;
-        root.insert(&shortcut,None);
-        text(root,"Custom shortcut: Sunbird plugin settings. Leave empty to use a preset.",TextStyle::Muted,None)?;
-        text(root,"Desktop only · disable before changing preset. Shortcut off after reload.",TextStyle::Muted,None)?;
-        text(root,"Focused client only; shortcut conflicts may go undetected.",TextStyle::Muted,None)?;
+        text(root,&lf!("{} · callbacks: {}","{} · срабатываний: {}",tr(SHORTCUT_STATUS.with_borrow(|s|*s)),grouped(u128::from(SHORTCUT_PRESSES.get()))),TextStyle::Muted,None)?;
+        text(root,if enabled{"Edit the shortcut in Sunbird plugin settings."}else{"Enable to configure a native shortcut for this session."},TextStyle::Muted,None)?;
+        text(root,"Focused client only · off after reload.",TextStyle::Muted,None)?;
         divider(root)?;text(root,"Saved preferences",TextStyle::Heading,None)?;
         text(root,PREF_STATUS.get(),TextStyle::Body,None)?;
         root.insert(&node(Hook::PreferencesReset,button("Reset UI preferences",false))?,None);
-        text(root,"Reset: English, Composer on, Ctrl+Alt+9 preset, shortcut off. Game history and native custom shortcut are untouched.",TextStyle::Muted,None)?;
+        text(root,"Reset: English, Composer on, shortcut off. Game history and native key choice are untouched.",TextStyle::Muted,None)?;
     Ok(())
 }
 fn performance_view(root:&Node)->Result<(),String>{

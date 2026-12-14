@@ -153,45 +153,10 @@ pub fn wilson95(hits:u32,misses:u32)->Option<(f64,f64)>{
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum ShortcutPreset{Seven,Eight,Nine}
 impl ShortcutPreset{
-    pub const ALL:[Self;3]=[Self::Seven,Self::Eight,Self::Nine];
+    #[cfg(test)] pub const ALL:[Self;3]=[Self::Seven,Self::Eight,Self::Nine];
     pub fn digit(self)->u64{match self{Self::Seven=>7,Self::Eight=>8,Self::Nine=>9}}
     pub fn key(self)->&'static str{match self{Self::Seven=>"7",Self::Eight=>"8",Self::Nine=>"9"}}
-    pub fn label(self)->&'static str{match self{Self::Seven=>"Ctrl+Alt+7",Self::Eight=>"Ctrl+Alt+8",Self::Nine=>"Ctrl+Alt+9"}}
-}
-/// User-entered host shortcut. Keep custom values in the native settings
-/// store; do not create a second copy in the legacy preferences record.
-#[derive(Clone,Debug,PartialEq,Eq)]
-pub struct ShortcutChoice{pub key:String,pub ctrl:bool,pub alt:bool,pub shift:bool}
-impl ShortcutChoice{
-    pub fn preset(preset:ShortcutPreset)->Self{
-        Self{key:preset.key().to_owned(),ctrl:true,alt:true,shift:false}
-    }
-    pub fn parse(raw:&str)->Result<Option<Self>,()>{
-        if raw.len()>80{return Err(());}
-        if raw.trim().is_empty(){return Ok(None);}
-        let mut out=Self{key:String::new(),ctrl:false,alt:false,shift:false};
-        for token in raw.split('+'){
-            let token=token.trim().to_ascii_lowercase();
-            match token.as_str(){
-                "ctrl" if !out.ctrl=>out.ctrl=true,
-                "alt" if !out.alt=>out.alt=true,
-                "shift" if !out.shift=>out.shift=true,
-                "ctrl"|"alt"|"shift"=>return Err(()),
-                _ if out.key.is_empty()&&!token.is_empty()&&token.len()<=32&&
-                    token.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')=>out.key=token,
-                _=>return Err(()),
-            }
-        }
-        if out.key.is_empty()||(!out.ctrl&&!out.alt){return Err(());}
-        Ok(Some(out))
-    }
-    pub fn label(&self)->String{
-        let mut label=String::new();
-        if self.ctrl{label.push_str("Ctrl+");}
-        if self.alt{label.push_str("Alt+");}
-        if self.shift{label.push_str("Shift+");}
-        label.push_str(&self.key.to_ascii_uppercase());label
-    }
+    #[cfg(test)] pub fn label(self)->&'static str{match self{Self::Seven=>"Ctrl+Alt+7",Self::Eight=>"Ctrl+Alt+8",Self::Nine=>"Ctrl+Alt+9"}}
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Preferences{pub composer:bool,pub shortcut:ShortcutPreset,pub language:crate::locale::Language}
@@ -482,17 +447,6 @@ mod tests{
         assert_eq!(best_positive(std::iter::empty()),None);
         assert_eq!(best_positive([28,28,-1].into_iter()),Some(28));
     }
-    #[test]fn custom_shortcut_requires_explicit_supported_modifier_shape(){
-        assert_eq!(ShortcutChoice::parse("  "),Ok(None));
-        let s=ShortcutChoice::parse("Shift + Ctrl + F10").unwrap().unwrap();
-        assert_eq!(s.label(),"Ctrl+Shift+F10");assert_eq!(s.key,"f10");
-        assert_eq!(ShortcutChoice::parse("alt+k").unwrap().unwrap().label(),"Alt+K");
-        for p in ShortcutPreset::ALL{assert_eq!(ShortcutChoice::parse(p.label()),Ok(Some(ShortcutChoice::preset(p))));}
-        for invalid in ["a","Shift+F1","Ctrl+Ctrl+9","Ctrl+","Alt+Shift","Ctrl+9+8","Ctrl+9+","Ctrl+bad key","Ctrl+\nkey\tword","Ctrl+💥","Ctrl+Shift+Alt+Meta+9"]{
-            assert_eq!(ShortcutChoice::parse(invalid),Err(()),"{invalid}");
-        }
-        assert_eq!(ShortcutChoice::parse(&"x".repeat(81)),Err(()));
-    }
     #[test]fn preferences_roundtrip_all_presets_and_composer_states(){
         for composer in [false,true]{
             for shortcut in ShortcutPreset::ALL{
@@ -598,6 +552,42 @@ mod tests{
     #[test]fn navigation_reset_clears_previous_account_selection(){
         let mut n=NavigationMemory::new(0);n.commit(4);n.reset();
         assert_eq!(n.resolve(None),0);
+    }
+    #[test]fn all_storage_states_have_explicit_wire_codes(){
+        for (status,code) in [
+            (StorageStatus::NotLoaded,"not_loaded"),
+            (StorageStatus::Unloaded,"not_loaded"),
+            (StorageStatus::ArchiveLoaded,"loaded"),
+            (StorageStatus::JournalLoaded,"loaded"),
+            (StorageStatus::HistoryLoaded,"loaded"),
+            (StorageStatus::RankLoaded,"loaded"),
+            (StorageStatus::BoardLoaded,"loaded"),
+            (StorageStatus::LegacyLoaded,"legacy_loaded"),
+            (StorageStatus::ArchiveMissing,"absent_or_read_error"),
+            (StorageStatus::JournalMissing,"absent_or_read_error"),
+            (StorageStatus::HistoryMissing,"absent_or_read_error"),
+            (StorageStatus::RankMissing,"absent_or_read_error"),
+            (StorageStatus::BoardMissing,"absent_or_read_error"),
+            (StorageStatus::ArchiveInvalid,"invalid_writes_blocked"),
+            (StorageStatus::JournalInvalid,"invalid_writes_blocked"),
+            (StorageStatus::HistoryInvalid,"invalid_writes_blocked"),
+            (StorageStatus::RankInvalid,"invalid_writes_blocked"),
+            (StorageStatus::BoardInvalid,"invalid_writes_blocked"),
+            (StorageStatus::ArchiveQueued,"write_queued_not_confirmed"),
+            (StorageStatus::JournalQueued,"write_queued_not_confirmed"),
+            (StorageStatus::HistoryQueued,"write_queued_not_confirmed"),
+            (StorageStatus::RankQueued,"write_queued_not_confirmed"),
+            (StorageStatus::RankCorrectionQueued,"write_queued_not_confirmed"),
+            (StorageStatus::ReloadRequired,"reload_required"),
+            (StorageStatus::InitialUncertain,"reload_required"),
+            (StorageStatus::ArchiveError,"storage_error"),
+            (StorageStatus::JournalError,"storage_error"),
+            (StorageStatus::HistoryError,"storage_error"),
+            (StorageStatus::RankError,"storage_error"),
+            (StorageStatus::BoardError,"storage_error"),
+            (StorageStatus::ArchiveRejected,"record_rejected"),
+            (StorageStatus::JournalRejected,"record_rejected"),
+        ]{assert_eq!(storage_label(status),code);assert!(!status.label().is_empty());}
     }
     #[test]fn diagnostic_storage_status_is_allowlisted(){
         assert_eq!(StorageStatus::ArchiveQueued.label(),"Write queued by host");

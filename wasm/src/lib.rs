@@ -33,7 +33,7 @@ use exports::sunbird::plugin::ui_handler::Event;
 use sunbird::plugin::{
     log::{write, Level},
     types::{Icon, Place},
-    ui::{mount, open_page, toast, choose, copy, add_shortcut, Shortcut, Align, Button, ButtonStyle, Choice, Component,
+    ui::{mount, open_page, toast, choose, copy, Align, Button, ButtonStyle, Choice, Component,
          Mounted, Node, Scroll, Space, TextStyle, Toggle, UiError},
 };
 use sunbird_sdk::{Slot, Event as GatewayEvent};
@@ -92,6 +92,7 @@ struct Page {
     scenario: ScenarioDraft,
     scenario_action: Option<Node>,
     root_generation:u32,
+    body_generation:u32,
 }
 // Own all account-local data and view choices together. Inner cells preserve
 // the existing short independent borrows; only account switching replaces the owner.
@@ -180,6 +181,7 @@ thread_local! {
     static ACCOUNT_STATE: RefCell<AccountState> = RefCell::new(AccountState::new(None));
     static PUBLIC_BOARDS: PublicBoards = PublicBoards::new();
     static UI_GENERATION: Cell<u32> = const { Cell::new(0) };
+    static BUILD_GENERATION: Cell<u32> = const { Cell::new(0) };
     static HEADER: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
     static QUICK_ENTRY: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
     static PREFERENCES: Cell<ui_state::Preferences> = const { Cell::new(ui_state::Preferences::DEFAULT) };
@@ -192,8 +194,7 @@ thread_local! {
     // the registry-independent text renderer. Both offer a manual fallback.
     // Index, not a stored segment ID: resolve Current at render time.
     static QUICK_STATUS: RefCell<&'static str> = const { RefCell::new("Not registered") };
-    static SHORTCUT_HANDLE: RefCell<Option<Mounted>> = const { RefCell::new(None) };
-    static SHORTCUT_GENERATION: Cell<u32> = const { Cell::new(0) };
+    static SHORTCUT_ENABLED: Cell<bool> = const { Cell::new(false) };
     static SHORTCUT_STATUS: RefCell<&'static str> = const { RefCell::new("Off (not registered)") };
     static SHORTCUT_PRESSES: Cell<u32> = const { Cell::new(0) };
     static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
@@ -484,6 +485,10 @@ fn scoped_tag(generation:u32,hook:Hook)->Result<u32,String>{
     if generation==0||generation>0x00ff_ffff||id>255{return Err("Invalid scoped UI tag".to_owned());}
     Ok((generation<<8)|id)
 }
+fn body_tag(tag:Hook)->Result<u32,String>{
+    let generation=BUILD_GENERATION.get();
+    if generation==0||tag==Hook::Static{Ok(tag.into())}else{scoped_tag(generation,tag)}
+}
 fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     PAGE.set(None);
     LIVE_REFRESH.set(ui_state::LiveRefresh::new());
@@ -495,28 +500,28 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let tabs = node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
     let mut nav = Vec::new();
     for (tag, label) in TABS {
-        let n = node(tag, button(label, tag == screen))?;
+        let n = Node::create(scoped_tag(root_generation,tag)?,&button(label,tag==screen)).map_err(|e|e.name().to_owned())?;
         tabs.insert(&n, None);
         nav.push((tag, n));
     }
-    let refresh=node(Hook::Refresh,button("Refresh",false))?;
+    let refresh=Node::create(scoped_tag(root_generation,Hook::Refresh)?,&button("Refresh",false)).map_err(|e|e.name().to_owned())?;
     tabs.insert(&refresh,None);nav.push((Hook::Refresh,refresh));
     root.insert(&tabs, None);
     // Keep navigation outside the independently scrollable screen content.
     // The host exposes no viewport query: a very short window may still scroll
     // the outer modal. Use a fixed, conservative body height.
     let body_host=node(Hook::Static,Component::Scroll(Scroll{max_height:Some(520),columns:1}))?;
-    let (body,secondary,scenario,scenario_action)=build_screen(screen,None)?;
+    let (body,secondary,scenario,scenario_action,body_generation)=build_screen(screen,None)?;
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
     if let Some(action)=&scenario_action{root.insert(action,None);}
     let mounted = open_page(concat!("Snowball Lab · ",env!("CARGO_PKG_VERSION")), &root).map_err(|e| e.name().to_owned())?;
-    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:crate::account_state(|owned|owned.data.user), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario, scenario_action, root_generation }));
+    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:crate::account_state(|owned|owned.data.user), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario, scenario_action, root_generation, body_generation }));
     remember_screen(screen);
     Ok(())
 }
-fn build_screen(screen:Hook,previous:Option<(Option<u64>,u64,scenario::Values)>)->Result<(Node,Option<Node>,ScenarioDraft,Option<Node>),String>{
+fn build_screen(screen:Hook,previous:Option<(Option<u64>,u64,scenario::Values)>)->Result<(Node,Option<Node>,ScenarioDraft,Option<Node>,u32),String>{
     // Account synchronization must precede draft retention and applied values.
     let account=sync_account();
     let epoch=ACTION_EPOCH.get().account;
@@ -530,11 +535,14 @@ fn build_screen(screen:Hook,previous:Option<(Option<u64>,u64,scenario::Values)>)
         Some(applied)=>ScenarioDraft::new(applied,scenario::retain(applied,previous,account,epoch),next_ui_generation()?),
         None=>ScenarioDraft::default(),
     };
+    let body_generation=next_ui_generation()?;
+    let previous_generation=BUILD_GENERATION.replace(body_generation);
     let result=content(screen,&mut scenario).and_then(|body|{
         content_actions(&body,screen)?;
         let action=scenario.primary()?;
-        Ok((body,secondary_navigation(screen)?,scenario,action))
+        Ok((body,secondary_navigation(screen)?,scenario,action,body_generation))
     });
+    BUILD_GENERATION.set(previous_generation);
     perf_end(ticket,performance::Metric::EconomyTree,result.is_ok(),0);
     result
 }
@@ -559,7 +567,8 @@ fn update(screen: Hook) -> Result<(), String> {
                 return Err(e);
             }
         };
-        let (body,secondary,scenario,scenario_action)=next;
+        let (body,secondary,scenario,scenario_action,body_generation)=next;
+        p.body_generation=body_generation;
         p.body_host.remove(&p.body);
         if let Some(action)=p.scenario_action.take(){p._root.remove(&action);}
         if let Some(nav)=p.secondary.take(){p._root.remove(&nav);}
@@ -599,7 +608,7 @@ fn live_scope(screen:Hook)->bool{
 fn live_control(parent:&Node,screen:Hook)->Result<(),String>{
     let enabled=LIVE_REFRESH.get().enabled();
     let label=if enabled&&!live_scope(screen){"Live updates · paused"}else{"Live updates"};
-    match Node::create(Hook::LiveToggle.into(),&Component::Toggle(Toggle{label:tr(label).to_owned(),on:enabled})){
+    match Node::create(body_tag(Hook::LiveToggle)?,&Component::Toggle(Toggle{label:tr(label).to_owned(),on:enabled})){
         Ok(control)=>{parent.insert(&control,None);Ok(())},
         Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>{
             LIVE_REFRESH.set(ui_state::LiveRefresh::new());
@@ -736,34 +745,18 @@ const OPEN_SETTINGS:&str="open-snowball-settings";
 const OPEN_STATISTICS:&str="open-snowball-statistics";
 fn define_native_settings(){
     use settings::{Spec,Kind};
-    // Host-native text is the single source for the optional override.
-    // Keep existing checksummed UI preferences and reset semantics separate.
+    // Keep the original native key: its saved valid text is understood by
+    // the host's shortcut parser. Registration is still opt-in per load.
     settings::define(&[
-        Spec{key:CUSTOM_SHORTCUT.to_owned(),title:"Custom keyboard shortcut".to_owned(),
-            description:Some("Example: Ctrl+Shift+F10. Ctrl or Alt required. Leave empty to use the in-panel preset. Changes release the active shortcut; enable it in Snowball Lab Settings.".to_owned()),
-            kind:Kind::Text(String::new())},
         Spec{key:OPEN_SETTINGS.to_owned(),title:"Open Snowball Lab settings".to_owned(),description:None,kind:Kind::Button(None)},
         Spec{key:OPEN_STATISTICS.to_owned(),title:"Open statistics".to_owned(),description:None,kind:Kind::Button(None)},
     ]);
-}
-fn custom_shortcut()->Result<Option<ui_state::ShortcutChoice>,()>{
-    match settings::get(CUSTOM_SHORTCUT){
-        settings::Value::Text(raw)=>ui_state::ShortcutChoice::parse(&raw),
-        settings::Value::None=>Ok(None),
-        _=>Err(()),
-    }
+    settings::define_shortcuts(&[]);
 }
 fn release_shortcut(){
-    SHORTCUT_GENERATION.set(0);SHORTCUT_HANDLE.set(None);SHORTCUT_STATUS.set("Off (released)");
-}
-fn shortcut_select(preset:ui_state::ShortcutPreset)->Result<(),String>{
-    if !settings_active()||SHORTCUT_HANDLE.with_borrow(|h|h.is_some())||!matches!(custom_shortcut(),Ok(None)){return Ok(());}
-    let mut p=PREFERENCES.get();
-    if p.shortcut!=preset{
-        p.shortcut=preset;PREFERENCES.set(p);save_preferences(false);
-        SHORTCUT_STATUS.set("Off (not registered)");
-    }
-    update(Hook::Diagnostics)
+    SHORTCUT_ENABLED.set(false);
+    settings::define_shortcuts(&[]);
+    SHORTCUT_STATUS.set("Off (released)");
 }
 fn language_changed(){
     // Refresh all top-level labels, not just the previously active tab.
@@ -788,34 +781,24 @@ fn preferences_reset()->Result<(),String>{
     if changed{language_changed();}else{reconcile_composer();}
     save_preferences(true);update(Hook::Diagnostics)
 }
-fn toggle_shortcut()->Result<(),String>{
-    if !settings_active(){return Ok(());}
-    if SHORTCUT_HANDLE.with_borrow(|h|h.is_some()){
-        release_shortcut();
-    }else{
-        let binding=match custom_shortcut(){
-            Ok(custom)=>custom.unwrap_or_else(||ui_state::ShortcutChoice::preset(PREFERENCES.get().shortcut)),
-            Err(())=>{notify("Invalid custom shortcut. Edit it in Sunbird settings.");return Ok(());}
-        };
-        let generation=next_ui_generation()?;
-        match add_shortcut(scoped_tag(generation,Hook::ShortcutOpen)?,&Shortcut{
-            key:binding.key,ctrl:binding.ctrl,shift:binding.shift,alt:binding.alt,
-        }){
-            Ok(handle)=>{
-                SHORTCUT_HANDLE.set(Some(handle));SHORTCUT_GENERATION.set(generation);
-                SHORTCUT_STATUS.set("Registered; callback not yet verified");
-            },
-            Err(e)=>{
-                SHORTCUT_STATUS.set("Registration failed");
-                write(Level::Warn,&format!("Snowball Lab: optional shortcut: {}",e.name()));
-                notify("Shortcut unavailable");
-            }
-        }
-    }
+fn shortcut_checked(enabled:bool)->Result<(),String>{
+    if !settings_active()||SHORTCUT_ENABLED.get()==enabled{return Ok(());}
+    if enabled{
+        // Native API returns no registration result. Report requested, not
+        // registered, until a real callback is received.
+        SHORTCUT_ENABLED.set(true);
+        settings::define_shortcuts(&[settings::Shortcut{
+            key:CUSTOM_SHORTCUT.to_owned(),
+            title:"Open Snowball Lab statistics".to_owned(),
+            description:Some("Active for this plugin load; disable in Snowball Lab settings.".to_owned()),
+            default:settings::Keys{key:PREFERENCES.get().shortcut.key().to_owned(),ctrl:true,shift:false,alt:true},
+        }]);
+        SHORTCUT_STATUS.set("Requested · host manages shortcut");
+    }else{release_shortcut();}
     update(Hook::Diagnostics)
 }
 fn shortcut_open()->Result<(),String>{
-    if !SHORTCUT_HANDLE.with_borrow(|h|h.is_some()){return Ok(());}
+    if !SHORTCUT_ENABLED.get(){return Ok(());}
     SHORTCUT_PRESSES.set(SHORTCUT_PRESSES.get().saturating_add(1));
     SHORTCUT_STATUS.set("Callback received");
     if QUICK_OPEN.get(){return Ok(());}
@@ -920,31 +903,26 @@ impl Plugin for Preview {
             write(Level::Warn,&format!("Snowball Lab {VERSION}: account redraw: {e}"));
         }}
     }
-    async fn setting_changed(key:String,_value:settings::Value){
-        if key!=CUSTOM_SHORTCUT{return;}
-        // No automatic registration. Release the old binding even on an
-        // invalid edit; a queued callback cannot match a new generation.
-        release_shortcut();
-        if settings_active(){report_native_settings_error(update(Hook::Diagnostics));}
-    }
     async fn setting_pressed(key:String){
-        report_native_settings_error(native_settings_action(&key));
+        report_native_settings_error(if key==CUSTOM_SHORTCUT{shortcut_open()}else{native_settings_action(&key)});
     }
     async fn ui_event(raw:u32, event: Event, _place: Place) {
         let generation=raw>>8;
         let Ok(tag)=Hook::try_from(raw&255) else{return;};
-        if tag==Hook::ShortcutOpen{
-            if generation==0||generation!=SHORTCUT_GENERATION.get(){return;}
-        }else if generation!=0{
-            let current=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|if tag==Hook::Root{
-                p.root_generation==generation
-            }else{p.scenario.accepts_event(tag,generation)}));
+        let shell=matches!(tag,Hook::Root|Hook::Overview|Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics|Hook::Refresh);
+        if generation==0{
+            if !matches!(tag,Hook::Header|Hook::QuickActions){return;}
+        }else{
+            let current=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|{
+                if shell{p.root_generation==generation}
+                else{p.view.body_valid()&&(p.body_generation==generation||p.scenario.accepts_event(tag,generation))}
+            }));
             if !current{return;}
-        }else if tag==Hook::Root{return;}
+        }
         // Ignore queued actions from a detached/failed body. Top-level navigation
         // and Refresh remain available for recovery.
         let body_action=matches!(&event,Event::Press|Event::Input(_)|Event::Toggled(_))
-            && !matches!(tag,Hook::Header|Hook::QuickActions|Hook::ShortcutOpen|Hook::ShortcutOpenSeven|Hook::ShortcutOpenEight|Hook::Overview|Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics|Hook::Refresh);
+            && !matches!(tag,Hook::Header|Hook::QuickActions|Hook::Overview|Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics|Hook::Refresh);
         if body_action&&!PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.view.body_valid())){return;}
         let account_changed=if body_action{
             let account=sync_account();
@@ -961,13 +939,10 @@ impl Plugin for Preview {
             (Hook::PerfCheckbox,Event::Toggled(checked))=>performance_checked(checked),
             (Hook::ScenarioApply,Event::Press)=>scenario_apply(),
             (Hook::QuickActions, Event::Press) => quick_actions().await,
-            (Hook::ShortcutToggle, Event::Press) => toggle_shortcut(),
-            (Hook::ShortcutOpen, Event::Press) => shortcut_open(),
+            (Hook::ShortcutToggle,Event::Toggled(checked))=>shortcut_checked(checked),
+            (Hook::ShortcutToggle,Event::Press)=>shortcut_checked(!SHORTCUT_ENABLED.get()),
             (Hook::ComposerToggle,Event::Press)=>composer_setting(false),
             (Hook::ComposerRetry,Event::Press)=>composer_setting(true),
-            (Hook::ShortcutSeven,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Seven),
-            (Hook::ShortcutEight,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Eight),
-            (Hook::ShortcutNine,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Nine),
             (Hook::DiagnosticStatus|Hook::DiagnosticStorage|Hook::DiagnosticSettings|Hook::DiagnosticPerformance,Event::Press)=>{
                 if diagnostics_active(){crate::account_state(|owned|owned.diagnostic_section.set(tag));update(Hook::Diagnostics)}else{Ok(())}
             },
