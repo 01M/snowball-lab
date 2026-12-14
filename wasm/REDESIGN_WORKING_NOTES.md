@@ -4,6 +4,57 @@
 
 Это временный рабочий документ, не release gate и не новый архитектурный контракт. Источник визуальных замечаний — 12 скриншотов владельца проекта, в порядке отправки. Скриншоты содержат личную статистику и не коммитятся. После редизайна перенести актуальные выводы и результаты приёмки в существующие ROADMAP / SUNBIRD_INTEGRATION / RELEASE_VALIDATION, затем удалить этот файл. Не считать пункт закрытым по одному CI.
 
+## START HERE — передача следующей сессии (актуально на 2026-12-14)
+
+**Следующая задача — реализовать R3, а не заново проводить аудит или обсуждать план.** Сначала проверить актуальный main; последняя кодовая ревизия на момент передачи [f502cc3](https://github.com/01M/snowball-lab/commit/f502cc3d4978b19497fcc77a2b75529f7cca99bd), dev.20. [CI #159](https://github.com/01M/snowball-lab/actions/runs/49206789631) завершён успешно: 266 native tests, 12 manifest tests, оба бенчмарка, WASM/manifest/component/checksum, в просмотренных логах нет warning. [Артефакт dev.20](https://github.com/01M/snowball-lab/actions/runs/49206789631/artifacts/16714837879), ZIP 177866 B. R2 визуально ещё не принят; R1 частично принят. Stable v2.2.0 не затрагивать. Ветка automation вне задачи.
+
+### Как сократить цикл разработки
+
+- Не повторять весь аудит и исследования SDK без новых фактов. Читать этот блок + раздел 3, затем только исходники целевого этапа и относящиеся к нему пункты S06–S09. Остальные замечания уже записаны ниже.
+- В начале каждой сессии сверять HEAD, CI для последнего **кодового** коммита (docs-only HEAD не означает отсутствия сборки) и незакрытые evidence. Не просить пользователя сообщать то, что доступно из Actions.
+- Один целостный кандидат на пользовательскую задачу, не отдельные сборки ради каждого отступа или документа. Если CI падает — изучить точную ошибку, исправить её и перепроверить соседние места. Не продолжать поверх сломанной сборки. Не повышать версию только ради исправления CI до приёмки кандидата.
+- Не запрашивать полный набор скриншотов после каждого изменения. Объединить проверки нескольких совместимых изменений; при новом критическом дефекте остановить продвижение затронутого экрана, исправить причину. Результат сессии: готовый коммит/артефакт или конкретно названный blocker, а не пересказ плана.
+- По возможности выполнять native tests до push; доступ к локальному checkout и toolchain не предполагать. Если доступны только GitHub connector/CI, делать один атомарный tree/commit с проверкой ожидаемого HEAD, проверять imports, типы, call sites, новые строки EN/RU и оба объявления версии. CI — не замена Phoenix. Не менять чужие репозитории и не добавлять автоматизацию игровых команд.
+
+### R3: точная карта кода и рекомендуемое решение
+
+На dev.20 подтверждено чтением файлов, не исполнением:
+
+| Файл | Точка изменения |
+|---|---|
+| `src/ui/economy/sliders.rs` | `ScenarioDraft` сейчас Vec<DraftControl> с Node label + applied/selected u32; `input` меняет только label, `scenario_apply` собирает 5 числовых Option, `require_applied` блокирует вычисление при dirty. |
+| `src/ui/economy/mod.rs` | `scenario_controls`, fallback stepper, `scenario_choice_buttons`, collect policy. Старые Press hooks должны работать с тем же draft, что Input. |
+| `src/ui/economy/planner_ui.rs` | `planner_view` строит форму и результаты; `planner_press` меняет settings/objective напрямую, затем update. Особые пути FindMax, переключение pane, выбор payback, frozen forecast и 7 Calculate hooks. |
+| `src/ui/economy/endgame_ui.rs` | `endgame_view` вызывает project + compare при каждом полном rebuild; `endgame_press` сразу меняет settings, включая inventory presets и copy. |
+| `src/lib.rs` | Page хранит scenario, account и epoch; build_screen создаёт новый draft; update заменяет его при каждой перерисовке, content вызывает sync_account. show_at и Dismissed закрывают Page. |
+| `src/planner.rs`, `src/endgame.rs` | Settings уже Copy + Eq, валидированные setters, HORIZONS=[900,1800,3600,10800,21600,43200]. Не дублировать диапазоны и не переписывать модели. |
+| `src/persistence.rs`, `src/ui_state.rs` | sync_account сбрасывает applied settings, objective, pane и workspace, увеличивает epoch. Есть проверенные slider_integer/horizon_option, native tests и body validity. |
+
+**Минимальный вариант реализации, выбранный для исследования, не готовый патч:**
+
+1. Использовать value-only draft на основе существующих typed Settings (Planner + objective или Endgame). Хранить applied baseline и selected values отдельно от Node handles; не заводить второй набор числовых параметров, глобальный кэш или persisted preferences. Чистую логику переходов разместить там, где она попадает в native test harness (проверить регистрацию модулей; ui_state.rs уже тестируется).
+2. Input слайдера/Select и Press цели, policy, fallback stepper, Empty/Full/Copy inventory меняют одну selected форму. Native drag обновляет только label/status. Для дискретных действий обновлять соответствующие handles или заменять только поддерево редактора, не весь экран. WIT на SDK pin d4ea59d6f6f4faaaaa09c49eb0a82a68ba77b913 подтверждает Node::update, update-slider и update-select; фактическое поведение при программном изменении проверить в Phoenix. Не делать полный update для каждого редактирования: Endgame сейчас запускает projection/compare при rebuild. Не повторно записывать slider при каждом его собственном Input.
+3. Передать только значения draft через build_screen/update при том же account+epoch и Economy section; хранить их независимо от старых Node. Учесть, что sync_account вызывается внутри content: нельзя переносить данные на основании только старого состояния PAGE до синхронизации. Проверить A→B→A, закрытие страницы, failed body. При переходе между Planner/Endgame или уходе с Economy разрешён осознанный discard с понятным пояснением (не смешивать формы); внутри Planner pane, Refresh и methodology при том же scope — не терять значения. Reset — явный сброс всей формы, предпочтительно к defaults в draft до Apply.
+4. Apply коммитит typed settings и objective вместе, clean Apply no-op, один rebuild. Для первого кандидата безопаснее оставить отдельные Apply и Calculate: все старые Calculate/frozen/forecast/payback gates сохраняются, dirty блокирует запуск с понятной причиной. Не добавлять Apply & Calculate до проверки бюджета/контекста на **новых** входах; иначе кнопка может оценивать work bound по старому applied context. FindMax меняет draft objective и pane, не теряя остальные поля. Payback index — выбор представления, не параметр Settings. Не менять model cache keys, frozen provenance, seeds или action limit.
+5. Результаты подписаны applied параметрами, selected не выдавать за рассчитанные. Вернуть читабельный Body/value для slider summary без дублирования. Группировка: все поля, рядом inventory presets, Apply/Reset, далее Calculate и результаты. Endgame: компактная сводка reference, видимые projected totals с applied scope, observed отдельно. Убрать повтор hourly при 1h, в scenario-specific строках применять horizon_label, не трогать точные receipt durations. Не обещать новую ширину или исправление clipping: SDK её не контролирует. C02/C04 открыты.
+6. Тесты: изменение нескольких полей в обоих порядках; exact presets и min/max, invalid event и no-op; revert → clean; all-at-once apply; Reset и copy invalid/valid; перенос values при том же scope и отказ при смене; frozen/forecast/payback и existing native suite. Не заменять host тесты чистыми тестами. Проверить локализацию всех новых literal labels.
+
+Если при реализации найдётся более простой вариант, сохраняющий эти свойства, предпочесть его. Не превращать редактор в универсальный UI framework. Если часть UI-компоновки зависит от хоста, сначала закрыть no-lost-edits и correctness, не блокировать на косметике.
+
+### Одна объединённая приёмка dev.20 + R3-кандидата
+
+Не требовать отдельной установки dev.20, если нет признаков навигационной регрессии: следующий кандидат включает R2. Минимальный ручной сценарий (локальные настройки, не игровые действия):
+
+| Проверка | Действия / ожидаемое |
+|---|---|
+| Planner | Выбрать интервал 7s → горизонт 3h → Full yield → цель Maximum coins. Проверить, что все значения сохраняются. Переключить MAX forecast и обратно, Refresh; значения не пропадают. Apply, затем Calculate; результат привязан к этим входам. До Apply старый результат явно обозначен. |
+| Endgame | Интервал 7s, горизонт 3h, Empty inventory, Full yield; все поля остаются. Apply; показать applied totals. Затем Full inventory и проверить, что другие selected значения не сбрасываются. Copy MAX проверить только при совместимом аккаунте. Reset/Apply возвращают defaults. |
+| R2 routes | Открыть все 7 Economy-разделов, 3 Leaderboard views, 3 Session и 4 Diagnostics. Проверить выбранную вкладку, scroll, Refresh. В History нет period; методология/copy/details доступны, в том числе при пустых данных. |
+| Скриншоты | Только Planner верх (goal+form/actions), Endgame форма и результат, Shop (ещё не принят R1 badge), Leaderboard Scores/History, Diagnostics с action row. Остальные при найденном дефекте. Одна узкая/короткая модалка и RU вариант наиболее длинных controls. |
+| Evidence | Если не проверено — так и записать; факт выбора/Apply/Calculate сообщить отдельно, снимок сам по себе не подтверждает событие. Не повторять уже принятые Overview/Session numbers. Performance on + checkbox оставить для R7, если нет регрессии. |
+
+Критерий окончания следующей сессии: код R3 отправлен, тесты покрывают единый draft и его lifecycle, один кандидат пригоден к объединённой приёмке; если CI ещё выполняется, не называть его зелёным. Последующие этапы R4–R9 уже расписаны ниже. Обновлять этот START HERE при каждом существенном переходе; старые evidence оставлять в журнале, не раздувать новый handoff.
+
 ## 0. Цель и правила
 
 Сделать единый нативный интерфейс аналитического плагина: понятный при первом открытии, быстрый в повседневных задачах, компактный без потери точности и полезных данных. Приоритет — реальная работа в Phoenix, а не количество внедрённых типов контролов. Сохранить read-only observer, отсутствие новых grants, данные, форматы хранения, границы сегментов, расчёты, seed/profile/work limits, точные пресеты и EN/RU. Не переносить automation из отдельной ветки. Не подменять настройки реальными игровыми действиями.
@@ -153,7 +204,7 @@
 |---|---|---|
 | R0 [x] | Audit & research | этот файл, источники и ограничения; no code changes |
 | R1 [~] | Shared visual foundation + безопасные дефекты (dev.19, CI #158 passed; partial host acceptance) | компактные общие helpers/форматирование; theme contrast badge, segmented fallback, disabled-state explanation. Не менять модели. Проверить Shop/Planner/Performance сразу. |
-| R2 [~] | Общая навигация / структура (dev.20, CI/host pending) | разделить actions/filters/views, сократить Economy chrome, проверить 520 и narrow/short; каждый прежний раздел достижим, top-level recovery и EN/RU. |
+| R2 [~] | Общая навигация / структура (dev.20, CI #159 passed; host pending) | разделить actions/filters/views, сократить Economy chrome, проверить 520 и narrow/short; каждый прежний раздел достижим, top-level recovery и EN/RU. |
 | R3 [ ] | Economy scenario UX (раньше косметики остальных экранов) | контракт раздела 3, clean/dirty, точные пресеты, no lost edits, explicit Planner calculations, Endgame projection. Визуально form/results. |
 | R4 [ ] | Overview + Shop | единое представление улучшений, KPI, MAX/partial/empty/stale. Catalog/Comparison/Simulation/Timing — проверить весь набор, не только Shop. |
 | R5 [ ] | Leaderboard | Scores/Trends/History, видимая coverage, grouping, layout и графики без нового renderer. |
