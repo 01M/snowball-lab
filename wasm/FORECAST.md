@@ -1,6 +1,6 @@
 # MAX forecast and next-level payback
 
-Current presentation and frozen request semantics are described below; see [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md) for validation status.
+Current calculation and frozen-request contracts are described below. In 2.2.1, the Planner editor requires explicit Apply before a new calculation; a retained preview always describes the original result. A new MAX calculation needs the matching Fastest MAX strategy; a frozen calculation remains a separate explicit request. See [Planner](PLANNER.md) and [NEXT.md](NEXT.md) for the UI contract and current acceptance. Historical CI results below describe their own versions.
 
 ## Fixed-plan MAX timing
 
@@ -20,7 +20,7 @@ The two paths use the same RNG stream by accepted throw ordinal, not time; price
 
 64 runs for MAX; two paired runs per seed for each queried upgrade. Each run has at most ceil(horizon/2) actions. At 12h: 1,382,400 actions for a MAX distribution and 2,764,800 for a single payback, at most 12,441,600 if evaluating MAX plus all four next upgrades. Only two next-action events are buffered per pair, plus fixed arrays of 64 times. This is a deterministic core work bound, not a measured UI latency. Current Planner gates each explicit task independently at 8M and caches one input snapshot. No host calls, new dependencies or storage changes.
 
-Eight new native tests: censor-aware quantiles; partial, complete, already-maxed and invalid plans; selected-plan replay; seed separation (extension to existing optimizer test); no purchase vs loss vs recovery; paired aggregates; independent per-second replay of both paths across four cases/three seeds; first vs sustained recovery; purchase boundaries. The existing dev.3 differential tests remain in the suite. CI #85 passed 209/209 and WASM packaging. Native/host performance and real gameplay assumptions remain open. Dev.9 exposes the forecasts in Planner, with explicit single-task requests, all-run counts and quantiles, signed mean differences, conditional post-purchase recovery means, and labels distinguishing unreached, partial plans and already MAX. CI #89 passed 227/227; host validation pending.
+Eight new native tests: censor-aware quantiles; partial, complete, already-maxed and invalid plans; selected-plan replay; seed separation (extension to existing optimizer test); no purchase vs loss vs recovery; paired aggregates; independent per-second replay of both paths across four cases/three seeds; first vs sustained recovery; purchase boundaries. The existing dev.3 differential tests remain in the suite. CI #85 passed 209/209 and WASM packaging. Historical validation did not establish host performance or real gameplay assumptions; later measured guest evidence is in [PERFORMANCE.md](PERFORMANCE.md). Dev.9 exposes the forecasts in Planner, with explicit single-task requests, all-run counts and quantiles, signed mean differences, conditional post-purchase recovery means, and labels distinguishing unreached, partial plans and already MAX. CI #89 passed 227/227; host validation pending.
 
 Dev.13: the selected collection policy in Scenario applies unchanged to the fixed MAX plan and both paired payback paths; no cross-policy comparisons disguised as isolated upgrade effects. Planner snapshot labels the policy. AnySpace default retains prior results. CI #93 passed 243/243.
 

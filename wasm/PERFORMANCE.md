@@ -1,6 +1,26 @@
 # Performance validation and measurement protocol
 
-Storage limits and the legacy one-step model remain unchanged from v2.1.2. Historical native figures describe their named fixtures, not the current WASM or Phoenix. Current candidate and active host gates: [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md).
+Storage limits and the legacy one-step model contract remain unchanged from v2.1.2. dev.35 shares the scheduler and RNG without changing model contracts. Current candidate and active host gates: [NEXT.md](NEXT.md).
+
+## Latest accepted measurements (dev.30, not dev.35)
+
+Host reported by Diagnostics: 2026.12.13.2208-6e2a14fcb-pre.1797199733. Guest clock is host.now Unix milliseconds (nonmonotonic; zero below resolution). No reversed samples reported.
+
+| Probe | Samples | Mean ms | Max ms |
+| --- | ---: | ---: | ---: |
+| Economy tree construction | 5 | 0.60 | 1 |
+| Endgame projection | 5 | below resolution | 0 |
+| Strategy 1h | 3 | 47.67 | 48 |
+| Strategy 12h | 3 | 59.67 | 60 |
+| Cached batch (1,000 requests) | 6 | 0.33 | 1 |
+| Fixed-plan MAX 12h | 3 | 14.67 | 15 |
+| Shovel payback 12h | 3 | 9.00 | 9 |
+
+Endgame comparison: zero successful samples and five unsuccessful (reason not independently established). This does not by itself establish a computation fault. These are aggregate guest timings, not p95, UI paint or process-wide timings. Earlier dev.18 timing used a different host; no controlled speedup claim.
+
+Preliminary Windows Discord process samples (PID 8436, crash handler excluded): baseline 273.56 / 439.38 MiB private/working set; after ten Overview cycles 277.75 / 441.79; after ten Trends cycles 281.44 / 442.57. Total +7.88 / +3.19 MiB. No allocation attribution, matched baseline, or steady-state plateau; neither establishes nor excludes a leak. Extended memory testing explicitly declined by maintainer. See [historical working notes](REDESIGN_WORKING_NOTES.md) for original evidence.
+
+**Disposition:** no measured guest bottleneck warrants optimization. dev.35 [CI #180](https://github.com/01M/snowball-lab/actions/runs/49243418155) passed both native benchmark suites. No new dev.35 Phoenix performance measurements or frame claims. The optional protocol below is for investigating actual regressions, not a standing requirement before each release.
 
 ## Static review
 
@@ -8,11 +28,11 @@ Storage limits and the legacy one-step model remain unchanged from v2.1.2. Histo
 - Full retained boards are shared by Rc for view rendering. Archive clone is at most 256 rows; rank lists may be cloned before pagination, and displayed pages contain at most ten rows. No full tracker dedup map cloned for display.
 - Wide charts have 36 SVG icons per plot, 180 for five leaderboard plots versus 60 in compact mode. This is a node count, not measured memory or GPU cost. Integer disjoint rejection avoids unnecessary floating-point clipping but leaves the same output geometry. The host still renders each tile. dev.23 Trends bounds asset identity to 581 possible bodies; the native benchmark reports both historical exact paths and bounded trends on the same fixture. Quantization/complex masks change geometry, so do not equate the new renderer's CPU timing with identical visual quality. Host memory/paint acceptance remains separate.
 - Simulation uses 65 candidate sequences for four offers, 16 screening and 64 held-out runs for selected and baseline sequences per scenario. The cache holds only one complete input and three scenarios. Repeated validated identical offers need not invalidate the cache; actual changed inputs miss. No changes to trials, seeds, or selection rules.
-- Page, shortcut and Composer handles are owned resources. Dropping handles and detaching prior bodies is visible in source, not proof the host releases all resources. Do not claim leak-free behavior without measurement.
+- Page and Composer handles are owned resources; dev.35 delegates shortcut registration to native settings. Dropping handles, releasing native shortcuts and detaching prior bodies are visible in source, not proof the host releases all resources. Do not claim leak-free behavior without measurement.
 
 ## Native measurement
 
-From the repository root run `rustc --edition=2024 -O .\wasm\bench.rs -o $env:TEMP\snowball-native-bench.exe` and execute that binary (see README for guarded commands). Run three times with the same power state and idle background; retain output, compiler version, commit and CPU. Fixtures are synthetic, at the retained limits, validated by round-trip assertions. The 40-quote fixture stresses codec capacity, not actual observed game levels. Median and nearest-rank p95 represent single operations after three warmups; no performance acceptance threshold is assumed. Native timings are not WASM/host/disk timings.
+From the repository root run `rustc +nightly-2026-11-20 --edition=2024 -O .\wasm\bench.rs -o $env:TEMP\snowball-native-bench.exe` and execute that binary (see README for guarded commands). Run three times with the same power state and idle background; retain output, compiler version, commit and CPU. Fixtures are synthetic, at the retained limits, validated by round-trip assertions. The 40-quote fixture stresses codec capacity, not actual observed game levels. Median and nearest-rank p95 represent single operations after three warmups; no performance acceptance threshold is assumed. Native timings are not WASM/host/disk timings.
 
 ## Phoenix measurement (manual, after build)
 
@@ -52,14 +72,14 @@ CI #95: 247/247, WASM 387,176 bytes, zero WASM warnings. The pinned SDK WIT prov
 
 ### Phoenix test protocol (partially executed on dev.18; H10–H16)
 
-1. Install the exact current CI candidate identified in RELEASE_VALIDATION.md; record WASM SHA256 (not artifact ZIP digest), host version, CPU/VM configuration, window size, and whether running on main PC or VM. Open Diagnostics > Performance, enable and reset. First capture a cold 1h and 12h strategy, then repeat each three times (separate clicks); each also measures a 1000-cache-request batch. Run fixed MAX and shovel payback probes three times each. Copy diagnostics from Performance. Synthetic fixture is always zero levels/balls/coins, AnySpace, never actual account; long case uses 3s, 12h; 1h uses 5s. No commands are sent. Probe can briefly block UI; stop if host becomes unresponsive.
+1. Install the exact current CI candidate identified in NEXT.md; record WASM SHA256 (not artifact ZIP digest), host version, CPU/VM configuration, window size, and whether running on main PC or VM. Open Diagnostics > Performance, enable and reset. First capture a cold 1h and 12h strategy, then repeat each three times (separate clicks); each also measures a 1000-cache-request batch. Run fixed MAX and shovel payback probes three times each. Copy diagnostics from Performance. Synthetic fixture is always zero levels/balls/coins, AnySpace, never actual account; long case uses 3s, 12h; 1h uses 5s. No commands are sent. Probe can briefly block UI; stop if host becomes unresponsive.
 2. Open Planner, calculate one allowed actual strategy and repeat exact inputs without gameplay if possible, then MAX forecast/payback if eligible. Already MAX means those paths may be unavailable; do not alter real data to exercise them. Switch to Endgame, 12h and both policies; refresh three times, switch to Catalog, return. Record screen recording/frame latency separately; the tree metric is not a frame metric. Copy performance report again.
 3. With a Planner snapshot retained, use normal manual gameplay or naturally arriving own responses (no new automation), refresh Diagnostics after a few observations and copy. Record revalidation sample counts and max/mean; with no snapshot this path is skipped, so no-snapshot is an absence-of-samples check, not a timed comparison. Switch off measurements and verify counters stop increasing; reset clears them. Verify no game state or storage changes from synthetic probes. Test EN/RU and narrow window alongside E07.
 4. Provisional review targets (not measured guarantees): cold synthetic guest strategy <=100 ms typical and <=250 ms observed max on reference PC; investigate >250 ms, any visible multi-frame stall or errors, and >16 ms repeated Economy tree build or gateway revalidation. Use external frame capture for actual UI; repeat and record environment before changing budget. VM performance assessed separately. Do not remove work guard. If clock samples all zero, report below resolution; do not infer microseconds. If rollback or large unexplained forward jump, repeat. Native CI remains a separate reference. E08 cannot close on CI alone.
 
 CI #96: dev.16 250/250, optimized WASM 398,894 bytes, zero guest warnings; timing aggregates still unmeasured in Phoenix. Dev.17 retains the same instrumentation and fixture/budget, sanitizes exported host version using the existing allowlist, adds the legacy optimized native harness to CI alongside Planner and denies native test warnings. CI pending. Keep actual frame latency, guest timing, native timings and process memory as separate observations.
 
-CI #97 (dev.17): native 252/252, both benchmark assertions passed, 43 comparable action counts unchanged from dev.16. Zero compiler warnings; WASM 398,894 bytes. New-player 12h/3s AnySpace native medians Hits/Coins/FastestMax 22.76/23.32/21.54ms; FullYield 20.52/21.80/19.45ms. These are CI measurements only. Exact guest candidate and host checks in RELEASE_VALIDATION.md.
+CI #97 (dev.17): native 252/252, both benchmark assertions passed, 43 comparable action counts unchanged from dev.16. Zero compiler warnings; WASM 398,894 bytes. New-player 12h/3s AnySpace native medians Hits/Coins/FastestMax 22.76/23.32/21.54ms; FullYield 20.52/21.80/19.45ms. These are CI measurements only. Historical guest candidate and host checks are in [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md).
 
 Dev.18 measured guest synthetic strategy means 49.25/68.00ms (1h/12h), worst 71ms; actual Economy tree mean 0.26ms, max 2ms, 13 gateway revalidation samples below resolution and one successful personal comparison. See H10–H13 for full counts and limits. H14 opt-out/reset and H15 user-reported restart; external frame/memory and environment remain unmeasured. Dev.19 adds a UI explanation of the existing unsuccessful counter without changing its semantics or export format. Do not equate unavailable personal history with a computational fault.
 
@@ -72,4 +92,4 @@ Same optimized native benchmark invocation/fixture, 50 samples per case. [CI #16
 | Compact, five plots | 1.2557 / 1.2790 | 0.2013 / 0.2313 | 6.24× |
 | Wide, five plots | 2.0754 / 3.1756 | 0.3249 / 0.3901 | 6.39× |
 
-This measures generation, not identical geometry, WASM/host latency, registry occupancy, CPU/GPU usage or frame rate. Tile counts unchanged. Actual visual quality and paired Phoenix measurements remain R8/R9 gates. No performance claim for dev.24 Session changes yet.
+This measures generation, not identical geometry, WASM/host latency, registry occupancy, CPU/GPU usage or frame rate. Tile counts unchanged. Subsequent sampled visual acceptance and the deferred paired Phoenix measurement decision are in the historical working notes; they are not new mandatory R8/R9 gates. No performance claim for dev.24 Session changes yet.

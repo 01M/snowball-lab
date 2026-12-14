@@ -64,7 +64,7 @@ All paths below are relative to [wasm/src](wasm/src).
 4. Accepted state updates archive and journal where eligible. A valid matching stats snapshot preserves the active segment; mismatch or recovery starts a new one. Public boards and observed price/rank history have their own acceptance rules.
 5. Rendering reads validated snapshots. Planner calculations are explicit, not performed by incoming events, navigation or redraw. A redraw may update visible values or an inexpensive independent Endgame projection; it never sends a game command.
 
-Freshness uses receipt time (not server execution time), freezes when stale and detects backwards clock movement. Relative snapshot age is evaluated at redraw, not continuously. Cumulative journal totals cover accepted recorded events, not the entire lifetime account. Archive gross throw earnings are not a full expense ledger. Leaderboard plots track positions, not individual trajectories; own rank requires compatible evidence. Missing observations, incomplete edits and unknown retention gaps are not reconstructed.
+Freshness tracks accepted state and verified stats receipt times (not server execution time); observation spans stop advancing when stale and detect backwards clock movement. Relative snapshot age is evaluated at redraw, not continuously. Cumulative journal totals cover accepted recorded events, not the entire lifetime account. Archive gross throw earnings are not a full expense ledger. Leaderboard plots track positions, not individual trajectories; own rank requires compatible evidence. Missing observations, incomplete edits and unknown retention gaps are not reconstructed.
 
 ## Storage
 

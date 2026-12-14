@@ -16,4 +16,4 @@ Open the matching experiment README inside that worktree. The pinned revision al
 - Historical RC 1 comparison: [benchmarks](../benchmarks/README.md).
 - [Archived local sandbox](https://github.com/01M/snowball-lab/tree/76019649c11702e00defca88e8db7a01a9366171/experiments/local-sandbox).
 
-The separate automation experiment is not part of the stable observer release.
+The separate automation experiment is not part of the stable observer release or current main development. See [current handoff](../wasm/NEXT.md) for maintained work.

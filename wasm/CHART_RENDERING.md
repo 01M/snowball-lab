@@ -1,8 +1,19 @@
-# Chart rendering investigation (dev.36)
+# Chart rendering
 
-Historical renderer investigation at the pinned SDK revision. Intermediate dev defaults below are retained for evidence; the final chart policy at the end remains unchanged in 2.1.1. For current behavior see [architecture](../ARCHITECTURE.md).
+## Current policy (2.2.1-dev.35)
 
-Pinned Sunbird: 3c0869fec4353e1dd46355c78f9b515c9eb0ffda.
+| View | Default | Alternatives / meaning |
+| --- | --- | --- |
+| Leaderboard Trends | Wide SVG | Compact SVG or Text; position scores against elapsed receipt time, not individual trajectories |
+| Session balance | Text; Observations X axis | Wide/Compact SVG; Time preserves elapsed receipt spacing, Observations compresses gaps. Period selection is independent of axis and cumulative journal totals. |
+
+SVG uses fixed 20px host tiles (Wide 18×2; Compact 12×1). Trends uses a bounded palette of at most 581 distinct SVG bodies; the balance SVG path is unchanged. The shared host registry limit (1,024 in inspected code) is not eliminated or independently measured. Text is a bounded approximate raster that avoids chart SVG allocation; no cross-segment lines are invented. If SVG becomes blank or incomplete, use Text or restart Phoenix. Earlier host evidence is below and in [performance](PERFORMANCE.md). Final dev.35 host acceptance remains pending; see [NEXT.md](NEXT.md).
+
+## Historical renderer investigation
+
+The following records describe their named versions and pinned host, not new tasks or current default settings.
+
+Historical Sunbird pin: 3c0869fec4353e1dd46355c78f9b515c9eb0ffda.
 
 ## What the actual host exposes
 
