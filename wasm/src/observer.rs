@@ -4,7 +4,7 @@ use crate::{
     OBSERVATION_SPAN, OWNER_FOREIGN, OWNER_UNVERIFIED, OWNER_VERIFIED, PERSONAL,
     PLANNER, RESTORED_SKIPPED, SHOP, SHOP_EVIDENCE, SHOP_STATUS, TRACKER,
     UPDATE_IGNORED, UPDATE_ROUTED, UPDATE_UNCERTAIN, core, journal,
-    planner_observe, ui_state,
+    planner_observe, request_live_refresh, ui_state,
 };
 use crate::board::{Change, Metric, Snapshot, parse_board};
 use crate::core::{
@@ -193,6 +193,7 @@ fn gate_update(v:&Value,me:u64)->Option<RoutedUpdate>{
                 UPDATE_UNCERTAIN.set(UPDATE_UNCERTAIN.get().saturating_add(1));
                 SHOP.set(None);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());SHOP_STATUS.set("State stale; refresh stats and shop");
                 write(Level::Warn,"Snowball Lab: incomplete update to known response; refresh stats");
+                request_live_refresh();
             }
             None
         }
@@ -234,6 +235,7 @@ pub(super) fn observe(tag:Hook,payload:&Payload){
         if owner!=StatsOwner::Verified{
             if TRACKER.with_borrow_mut(|t|t.note_stats_owner_conflict(message)){
                 SHOP.set(None);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());SHOP_STATUS.set("State stale; refresh stats and shop");
+                request_live_refresh();
             }
             write(Level::Info,if owner==StatsOwner::Foreign{"Snowball Lab: foreign stats subject ignored"}else{"Snowball Lab: unverified stats subject ignored"});
             return;
@@ -252,6 +254,8 @@ pub(super) fn observe(tag:Hook,payload:&Payload){
     let is_purchase=matches!(&result,Response::Purchase(_));
     let needs_quote=is_purchase||matches!(&result,Response::InsufficientCoins{..});
     let quote=if let Response::ShopQuote(s)=&result{Some(s.clone())}else{None};
+    let had_quote=quote.is_some();
+    let stale_before=TRACKER.with_borrow(|t|t.stale);
     let outcome=TRACKER.with_borrow_mut(|t|{
         if needs_quote{SHOP.with_borrow(|q|t.apply_with_shop(message,key,result,q.as_ref()))}
         else{t.apply(message,key,result)}
@@ -291,5 +295,7 @@ pub(super) fn observe(tag:Hook,payload:&Payload){
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
     planner_observe();
+    let stale_changed=TRACKER.with_borrow(|t|t.stale)!=stale_before;
+    if ui_state::live_observation(outcome,stale_changed,had_quote){request_live_refresh();}
     if outcome!="duplicate" {write(Level::Info,&format!("Snowball {VERSION}: {command}: {outcome}"));}
 }

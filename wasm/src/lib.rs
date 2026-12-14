@@ -46,7 +46,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback, PlannerIntervalSlider, EndgameIntervalSlider, EndgameBallsSlider, ScenarioApply, PlannerHorizonSelect, EndgameHorizonSelect, PlannerGoalSegment, PlannerPolicySegment, EndgamePolicySegment, LanguageRadio, ComposerCheckbox, PerfCheckbox, SessionUtc, SessionLocal, BalanceTimeAxis, BalanceObservationAxis }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback, PlannerIntervalSlider, EndgameIntervalSlider, EndgameBallsSlider, ScenarioApply, PlannerHorizonSelect, EndgameHorizonSelect, PlannerGoalSegment, PlannerPolicySegment, EndgamePolicySegment, LanguageRadio, ComposerCheckbox, PerfCheckbox, SessionUtc, SessionLocal, BalanceTimeAxis, BalanceObservationAxis, LiveEnable, LiveDisable, LiveRedraw }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -126,6 +126,7 @@ thread_local! {
     static SHORTCUT_STATUS: RefCell<&'static str> = const { RefCell::new("Off (not registered)") };
     static SHORTCUT_PRESSES: Cell<u32> = const { Cell::new(0) };
     static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
+    static LIVE_REFRESH: Cell<ui_state::LiveRefresh> = const { Cell::new(ui_state::LiveRefresh::new()) };
     static LAST_SCREEN: Cell<ui_state::NavigationMemory<Hook>> = const { Cell::new(ui_state::NavigationMemory::new(Hook::Overview)) };
     static TRACKER: RefCell<Tracker> = RefCell::new(Tracker::default());
     static FRESHNESS: Cell<ui_state::Freshness> = Cell::new(ui_state::Freshness::default());
@@ -391,6 +392,7 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
         }
         if section==SessionSection::Analytics{journal_summary_view(&root)?;return Ok(root);}
     }
+    live_controls(&root,screen)?;
     let archive=if screen==Hook::Session||t.state.is_none(){ARCHIVE.with_borrow(Clone::clone)}else{None};
     let Some(s)=t.state.as_ref() else{
         if let Some(r)=archive.as_ref().and_then(Archive::last){
@@ -414,7 +416,7 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
         }
         if ACCOUNT.with_borrow(|a|a.is_some()){
             text(&root,"Waiting for a fresh self /stats",TextStyle::Heading,Some(ICE))?;
-            text(&root,"Run /stats with no target, then press Refresh.",TextStyle::Body,None)?;
+            text(&root,if LIVE_REFRESH.get().enabled()&&live_scope(screen){"Run /stats with no target. Live updates show accepted observations."}else{"Run /stats with no target, then press Refresh."},TextStyle::Body,None)?;
         }else{text(&root,"Waiting for account",TextStyle::Heading,Some(GOLD))?;}
         if let Some(reason)=t.stale{text(&root,reason,TextStyle::Body,Some(GOLD))?;}
         if screen==Hook::Session{archive_view(&root,archive.as_ref(),save_status)?;}
@@ -452,6 +454,7 @@ fn scoped_tag(generation:u32,hook:Hook)->Result<u32,String>{
 }
 fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     PAGE.set(None);
+    LIVE_REFRESH.set(ui_state::LiveRefresh::new());
     sync_account();
     let screen=LAST_SCREEN.get().resolve(explicit);
     let root_generation=next_ui_generation()?;
@@ -504,6 +507,8 @@ fn build_screen(screen:Hook,previous:Option<(Option<u64>,u64,scenario::Values)>)
     result
 }
 fn update(screen: Hook) -> Result<(), String> {
+    // Any explicit redraw/navigation supersedes a queued live redraw.
+    let mut live=LIVE_REFRESH.get();live.invalidate();LIVE_REFRESH.set(live);
     PAGE.with_borrow_mut(|page| {
         let Some(p) = page.as_mut() else { return Ok(()); };
         let previous=if p.screen==Hook::Economy&&p.view.body_valid(){
@@ -550,6 +555,61 @@ fn update(screen: Hook) -> Result<(), String> {
         p.view.nav_finished(failure.is_none());
         if let Some(e)=failure{Err(e)}else{Ok(())}
     })
+}
+// Opt-in for the lifetime of an open panel, never persisted. Keep historical
+// pagination, graphs, diagnostics and scenario editors manual.
+fn live_scope(screen:Hook)->bool{
+    screen==Hook::Overview||(screen==Hook::Session
+        &&SESSION_SECTION.with_borrow(|s|*s==SessionSection::Review)&&ARCHIVE_PAGE.get()==0)
+}
+fn live_controls(root:&Node,screen:Hook)->Result<(),String>{
+    let enabled=LIVE_REFRESH.get().enabled();
+    let controls=row()?;
+    let (tag,label)=if enabled{(Hook::LiveDisable,"Pause live updates")}else{(Hook::LiveEnable,"Enable live updates")};
+    controls.insert(&node(tag,button(label,false))?,None);
+    let status=if !enabled{"Manual refresh"}
+        else if live_scope(screen){"Live · accepted local observations"}
+        else{"Live paused on older pages"};
+    text(&controls,status,TextStyle::Muted,if enabled&&live_scope(screen){Some(GREEN)}else{None})?;
+    root.insert(&controls,None);
+    Ok(())
+}
+fn live_screen()->Option<Hook>{
+    let account=ACCOUNT.with_borrow(|a|*a);
+    let epoch=ACTION_EPOCH.get().account;
+    PAGE.with_borrow(|slot|slot.as_ref().filter(|p|account.is_some()&&p.account==account
+        &&p.account_epoch==epoch&&p.view.body_valid()&&live_scope(p.screen)).map(|p|p.screen))
+}
+fn live_setting(enabled:bool)->Result<(),String>{
+    let screen=PAGE.with_borrow(|slot|slot.as_ref().map(|p|p.screen));
+    let Some(screen)=screen else{return Ok(());};
+    if screen!=Hook::Overview&&!(screen==Hook::Session&&SESSION_SECTION.with_borrow(|s|*s==SessionSection::Review)){return Ok(());}
+    let mut live=LIVE_REFRESH.get();
+    if live.enabled()==enabled{return Ok(());}
+    live.set_enabled(enabled);LIVE_REFRESH.set(live);
+    update(screen)
+}
+fn request_live_refresh(){
+    let mut live=LIVE_REFRESH.get();
+    if !live.can_queue()||live_screen().is_none(){return;}
+    let Ok(ticket)=next_ui_generation() else{return;};
+    if live.queue(ticket){LIVE_REFRESH.set(live);sunbird::plugin::host::defer(Hook::LiveRedraw.into(),u64::from(ticket));}
+}
+fn finish_live_refresh(id:u64){
+    // Re-check the active account before using any pending page token.
+    // Navigation, dismissal and account changes invalidate the old ticket.
+    sync_account();
+    let Ok(ticket)=u32::try_from(id) else{return;};
+    let mut live=LIVE_REFRESH.get();
+    if !live.take(ticket){return;}
+    LIVE_REFRESH.set(live);
+    let Some(screen)=live_screen() else{return;};
+    if let Err(e)=update(screen){
+        LIVE_REFRESH.set(ui_state::LiveRefresh::new());
+        UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
+        write(Level::Warn,&format!("Snowball Lab {VERSION}: live redraw: {e}"));
+        notify("Live updates paused after a UI error; press Refresh.");
+    }
 }
 fn refresh_or_open(open_if_closed:bool)->Result<(),String>{
     let account=sync_account();
@@ -775,7 +835,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.30",
+    version: "2.2.1-dev.31",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",
@@ -806,6 +866,9 @@ impl Plugin for Preview {
     }
     async fn gateway_event(raw:u32,payload:&Payload){
         if let Ok(tag @ (Hook::MessageCreate|Hook::MessageUpdate))=Hook::try_from(raw){observe(tag,payload);}
+    }
+    async fn deferred(tag:Hook,id:u64){
+        if tag==Hook::LiveRedraw{finish_live_refresh(id);}
     }
     async fn account_switched(_user:u64){
         let account=sync_account();
@@ -870,7 +933,8 @@ impl Plugin for Preview {
             (Hook::PreferencesReset,Event::Press)=>preferences_reset(),
             (Hook::LanguageEnglish,Event::Press)=>select_language(Language::English),
             (Hook::LanguageRussian,Event::Press)=>select_language(Language::Russian),
-            (Hook::Root, Event::Dismissed) => { PAGE.set(None); Ok(()) }
+            (Hook::Root, Event::Dismissed) => { PAGE.set(None); LIVE_REFRESH.set(ui_state::LiveRefresh::new()); Ok(()) }
+            (Hook::LiveEnable|Hook::LiveDisable,Event::Press)=>live_setting(tag==Hook::LiveEnable),
             (Hook::Header, Event::Press) => refresh_or_open(true),
             (Hook::Overview | Hook::Leaderboard | Hook::Session | Hook::Economy | Hook::Diagnostics,
              Event::Press) => update(tag),

@@ -13,6 +13,30 @@ impl ViewState{
     }
     pub fn nav_finished(&mut self,success:bool){self.nav_dirty=!success;}
 }
+/// Single deferred redraw ticket. IDs are non-reused within a plugin load.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct LiveRefresh{enabled:bool,pending:Option<u32>}
+impl LiveRefresh{
+    pub const fn new()->Self{Self{enabled:false,pending:None}}
+    pub fn enabled(self)->bool{self.enabled}
+    pub fn set_enabled(&mut self,enabled:bool){self.enabled=enabled;self.invalidate();}
+    pub fn invalidate(&mut self){self.pending=None;}
+    pub fn can_queue(self)->bool{self.enabled&&self.pending.is_none()}
+    pub fn queue(&mut self,ticket:u32)->bool{
+        if ticket==0||!self.can_queue(){return false;}
+        self.pending=Some(ticket);true
+    }
+    pub fn take(&mut self,ticket:u32)->bool{
+        if !self.enabled||self.pending!=Some(ticket){return false;}
+        self.invalidate();true
+    }
+}
+/// Redraw only on visible state changes, not unrelated messages or ordinary
+/// duplicate/cooldown replies. A duplicate that invalidates state must redraw.
+pub fn live_observation(outcome:&str,stale_changed:bool,had_quote:bool)->bool{
+    stale_changed||matches!(outcome,"stats accepted"|"event accepted")
+        ||(had_quote&&outcome=="shop observed; not imported")
+}
 /// Account epoch also detects an observed A -> B -> A transition.
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 pub struct ActionEpoch{pub account:u64,pub composer:u64}
@@ -721,6 +745,28 @@ mod tests{
         let refreshed=HistoryPage::new(rows.len(),p.index);
         assert_eq!(refreshed.newest_first(&rows).copied().collect::<Vec<_>>(),(1..=10).rev().collect::<Vec<_>>());
         assert_eq!(refreshed.moved(PageMove::Older).newest_first(&rows).copied().collect::<Vec<_>>(),vec![0]);
+    }
+    #[test]fn live_refresh_is_opt_in_and_coalesces_one_ticket(){
+        let mut live=LiveRefresh::new();
+        assert!(!live.enabled());assert!(!live.queue(1));
+        live.set_enabled(true);assert!(live.enabled()&&live.can_queue());
+        assert!(!live.queue(0));assert!(live.queue(1));
+        assert!(!live.can_queue());assert!(!live.queue(2));assert!(!live.take(2));
+        assert!(live.take(1));assert!(!live.take(1));assert!(live.can_queue());
+        assert!(live.queue(2));live.invalidate();assert!(!live.take(2));
+        assert!(live.queue(3));live.set_enabled(false);assert!(!live.take(3));
+        live.set_enabled(true);assert!(live.queue(4));assert!(!live.take(3));assert!(live.take(4));
+        live=LiveRefresh::new();assert!(!live.can_queue());
+    }
+    #[test]fn live_refresh_ignores_unchanged_events_but_not_invalidations(){
+        for outcome in ["duplicate","cooldown; unchanged","empty; unchanged","rejected","self target; unchanged","shop observed; not imported"]{
+            assert!(!live_observation(outcome,false,false));
+            assert!(live_observation(outcome,true,false));
+        }
+        assert!(live_observation("stats accepted",false,false));
+        assert!(live_observation("event accepted",false,false));
+        assert!(live_observation("shop observed; not imported",false,true));
+        assert!(!live_observation("duplicate",false,true));
     }
     #[test]fn same_screen_skips_clean_nav(){
         let s=ViewState::default();
