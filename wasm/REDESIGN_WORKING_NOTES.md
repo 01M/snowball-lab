@@ -207,9 +207,9 @@
 | R0 [x] | Audit & research | этот файл, источники и ограничения; no code changes |
 | R1 [~] | Shared visual foundation + безопасные дефекты (dev.19, CI #158 passed; partial host acceptance) | компактные общие helpers/форматирование; theme contrast badge, segmented fallback, disabled-state explanation. Не менять модели. Проверить Shop/Planner/Performance сразу. |
 | R2 [~] | Общая навигация / структура (dev.20, CI #159 passed; host pending) | разделить actions/filters/views, сократить Economy chrome, проверить 520 и narrow/short; каждый прежний раздел достижим, top-level recovery и EN/RU. |
-| R3 [~] | Economy scenario UX (dev.26 EN visual evidence: footer and one applied calculation; draft lifecycle pending) | контракт раздела 3, clean/dirty, точные пресеты, no lost edits, explicit Planner calculations, Endgame projection. Визуально form/results. |
+| R3 [~] | Economy scenario UX (dev.29 clean footer and applied Forecast visually accepted; dirty lifecycle pending) | контракт раздела 3, clean/dirty, точные пресеты, no lost edits, explicit Planner calculations, Endgame projection. Визуально form/results. |
 | R4 [~] | Overview + Shop (dev.26 EN fresh/MAX visual acceptance; minor polish and other states pending) | единое представление улучшений, KPI, MAX/partial/empty/stale. Catalog/Comparison/Simulation/Timing — проверить весь набор, не только Shop. |
-| R5 [~] | Leaderboard (dev.27 R8.1 CI #166 passed; targeted host pending) | Scores/Trends/History, видимая coverage, grouping, layout и finite palette candidate T12. |
+| R5 [~] | Leaderboard (dev.29 Scores alignment visually accepted; Trends/History retest pending) | Scores/Trends/History, видимая coverage, grouping, layout и finite palette candidate T12. |
 | R6 [~] | Session (dev.26 EN/UTC visual evidence; local time and interaction pending) | segments + saved analytics + journal, archive table/filters/paging, distinction gross/net. |
 | R7 [~] | Diagnostics/Settings (dev.26 EN visual evidence; native settings and switch callbacks pending; T07) | summary/status/storage, language/checkbox/shortcut, performance results/availability, details. |
 | R8 [~] | Host acceptance и полировка (dev.29 CI #168 passed; R8.4 targeted host checks pending) | весь набор экранов, EN/RU, narrow/short, keyboard/dropdown, stale/missing/MAX/partial; записать остаточные upstream ограничения. |
@@ -535,3 +535,14 @@ First focused host check (one installation, three screenshots maximum):
 - Next focused group after findings: Endgame result-first + presets and Apply; balance Time vs Observations on same scope (same bounds, count, balances, gaps); remaining shared polish, native settings, RU/short layout and restart as needed. Do not require screenshots of unchanged screens. Stable release and automation branch unchanged.
 
 Status: code complete for three planned polish passes, build verified; host acceptance pending. This is a docs-only evidence update, not a new binary.
+
+
+### R8.4 — dev.29 targeted host evidence, group 1
+
+Three maintainer-provided EN screenshots showing dev.29. Image dimensions checked from uploads: 064551 1191×938; 064607 1182×937; 064628 1175×945. Exact host build and binary checksum not independently shown.
+
+1. Scores, Hits/6h: prior three-column regression visually resolved at this width. All ten ranks fit, one text line per rank; headers, bars, deltas align; zero deltas muted, positive grouped values readable. Actual coverage 36h54m20s vs requested 6h clearly warned. Own #8/52,431 is now from latest observed own response (25s), not historical in this capture. Position #8 score change +6 is not a rank change. Methodology partly below scroll boundary; retain accessibility, no need to change proven cell layout. Other metrics/RU/narrow, Trends and History pending.
+2. Strategy clean 5s/1h, Hits, Any space: Close footer, no redundant Apply; explicit Calculate visible, Reset/status in same row, fewer repeated hints. No visible overlap. Upper part of snapshot context visible. Pane and objective styling still similar; minor polish only. No dirty screenshot or post-calculation result.
+3. MAX forecast clean 3s/3h, Any space: changed applied values visible in another pane, Close footer, ineligible calculation absent, correct already-MAX message. Duplicate Current account already MAX confirmed in planner_ui.rs (Forecast branch and Empty view branch). Minimum slider thumb still horizontally clipped. Methodology partially below fold. This does not establish whether values survived an unapplied pane transition, Refresh, or how they were applied. Do not mark dirty footer lifecycle passed.
+
+Disposition: Scores P1 resolved for shown normal EN viewport. Clean footer behavior visually accepted, dirty generation/Apply/Refresh/pane retention still open. No new critical defect visible. Record duplicate MAX text and methodology access as small remaining polish; do not make new binary before next targeted group without need. Next: Endgame result-first and one dirty state, Saved analytics balance Time vs Observations (same scope); brief actual Planner behavior report in words. No full screenshot repeats. No code change in this evidence update.
