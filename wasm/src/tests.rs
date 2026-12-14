@@ -12,6 +12,7 @@ mod history;
 mod journal;
 mod storage_codec;
 mod ui_state;
+mod scenario;
 mod locale;
 mod chart_text;
 mod performance;

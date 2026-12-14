@@ -4,13 +4,14 @@ use crate::{
     JOURNAL, JOURNAL_COVERAGE, JOURNAL_STATUS, PREFERENCES, SHOP, SHOP_EVIDENCE,
     TRACKER, ICE, GOLD, GREEN, catalog, endgame, locale, performance, planner,
     progression, ui_state, display_span, grouped, perf_begin,
-    perf_end, planner_context, receipt_label, russian, tr, update,
+    perf_end, planner_context, receipt_label, russian, tr, scenario::{Edit,Field},
 };
 use crate::board::utc;
 use crate::core::TrackerView;
 use crate::sunbird::plugin::{host::now, ui::{Node, TextStyle}};
 use crate::ui::components::{cell, divider, grid, grid_node, metric_column, row, text};
-use super::{collect_policy_controls, collect_policy_summary, economy_section_active, planner_button, scenario_controls, scenario_stepper, ScenarioDraft};
+use super::{collect_policy_summary, economy_section_active, ScenarioDraft};
+use super::sliders::scenario_edit;
 use super::planner_ui::planner_reason;
 
 fn endgame_inventory(t:&TrackerView)->Option<u32>{
@@ -82,34 +83,26 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     text(root,"Hypothetical scheduling rule; does not control game actions.",TextStyle::Muted,None)?;
     text(root,&lf!("Hypothetical reference MAX · {}","Справочный сценарий MAX · {}",catalog::REFERENCE_DATE),TextStyle::Label,None)?;
     let effects:[u32;4]=std::array::from_fn(|i|catalog::reference_effect(i,catalog::CAPS[i]).expect("reference MAX"));
-    grid(root,&[("Capacity",&effects[0].to_string(),ICE),("Per collect",&effects[1].to_string(),ICE),
-        ("Hit chance",&format!("{}%",effects[2]),GREEN),("Collect cooldown",&lf!("{}s","{} с",effects[3]),ICE)])?;
-    let s=ENDGAME_SETTINGS.get();
-    scenario_controls(root,draft,s.interval(),s.horizon(),Hook::EndgameIntervalSlider,Hook::EndgameIntervalDown,Hook::EndgameIntervalUp,
-        Hook::EndgameHorizonSelect,Hook::EndgameHorizonDown,Hook::EndgameHorizonUp,&endgame::Settings::HORIZONS)?;
-    if !draft.slider(root,Hook::EndgameBallsSlider,"Starting snowballs",0,effects[0],s.balls())?{
-        scenario_stepper(root,"Starting snowballs",&format!("{} / {}",s.balls(),effects[0]),
-            Hook::EndgameBallsDown,Hook::EndgameBallsUp,s.balls()==0,s.balls()==effects[0])?;
+    let reference=row()?;
+    for (label,value) in [("Capacity",effects[0].to_string()),("Per collect",effects[1].to_string()),
+        ("Hit chance",format!("{}%",effects[2])),("Collect cooldown",lf!("{}s","{} с",effects[3]))]{
+        text(&reference,&format!("{}: {}",tr(label),value),TextStyle::Body,None)?;
     }
-    draft.finish(root)?;
-    let controls=row()?;
-    planner_button(&controls,Hook::EndgameEmpty,"Empty inventory",false,s.balls()==0)?;
-    planner_button(&controls,Hook::EndgameFull,"Full inventory",false,s.balls()==effects[0])?;
-    planner_button(&controls,Hook::EndgameCopyInventory,"Copy MAX inventory",false,endgame_inventory(t).is_none())?;
-    planner_button(&controls,Hook::EndgameReset,"Reset endgame",false,s==endgame::Settings::DEFAULT)?;
-    root.insert(&controls,None);
-    collect_policy_controls(root,s.collect_policy(),Hook::EndgamePolicySegment)?;
+    root.insert(&reference,None);
+    let s=ENDGAME_SETTINGS.get();
+    draft.endgame_form(root,effects[0],endgame_inventory(t).is_some())?;
     let ticket=perf_begin();
     let p=s.project();
     perf_end(ticket,performance::Metric::EndgameProjection,true,u64::from(p.actions));
     divider(root)?;
-    text(root,&lf!("Projected totals · {}","Расчётные итоги · {}",display_span(u64::from(p.horizon)*1000)),TextStyle::Heading,Some(ICE))?;
+    text(root,&lf!("Projected totals · {}","Расчётные итоги · {}",locale::horizon_label(PREFERENCES.get().language,p.horizon)),TextStyle::Heading,Some(ICE))?;
+    text(root,&lf!("Applied: {}s · {} starting snowballs · {}","Применено: {} с · {} начальных снежков · {}",p.interval,p.starting_balls,tr(super::collect_policy_label(p.collect_policy))),TextStyle::Muted,None)?;
     grid(root,&[("Throws",&grouped(u128::from(p.throws)),ICE),
         ("Expected hits",&endgame_number(p.expected_hits_x100 as f64/100.0),GREEN),
         ("Expected gross coins",&endgame_number(p.expected_coins_x100 as f64/100.0),GOLD),
         ("Collects",&grouped(u128::from(p.collects)),ICE)])?;
     text(root,&lf!("Gathered: {} · Ending snowballs: {}","Собрано: {} · Снежков в конце: {}",p.gathered,p.ending_balls),TextStyle::Body,None)?;
-    text(root,&lf!("Per hour: {} throws · {} hits · {} coins","За час: {} бросков · {} попад. · {} монет",endgame_number(p.throws_per_hour()),endgame_number(p.hits_per_hour()),endgame_number(p.coins_per_hour())),TextStyle::Muted,None)?;
+    if p.horizon!=3600{text(root,&lf!("Per hour: {} throws · {} hits · {} coins","За час: {} бросков · {} попад. · {} монет",endgame_number(p.throws_per_hour()),endgame_number(p.hits_per_hour()),endgame_number(p.coins_per_hour())),TextStyle::Muted,None)?;}
     text(root,"Both cooldowns initially ready; network delay excluded.",TextStyle::Muted,None)?;
     text(root,"Expected rewards, not guaranteed results.",TextStyle::Muted,None)?;
     if ECONOMY_DETAILS.get(){text(root,&lf!("Modeled actions: {} · No purchases","Действий модели: {} · Без покупок",p.actions),TextStyle::Muted,None)?;}
@@ -132,24 +125,22 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
 }
 pub(crate) fn endgame_press(tag:Hook)->Result<(),String>{
     if !economy_section_active(EconomySection::Endgame){return Ok(());}
-    let mut s=ENDGAME_SETTINGS.get();
-    match tag{
-        Hook::EndgameIntervalDown=>s.adjust_interval(-1),
-        Hook::EndgameIntervalUp=>s.adjust_interval(1),
-        Hook::EndgameHorizonDown=>s.adjust_horizon(-1),
-        Hook::EndgameHorizonUp=>s.adjust_horizon(1),
-        Hook::EndgameBallsDown=>s.adjust_balls(-1),
-        Hook::EndgameBallsUp=>s.adjust_balls(1),
-        Hook::EndgameEmpty=>s.adjust_balls(i32::MIN),
-        Hook::EndgameFull=>s.adjust_balls(i32::MAX),
-        Hook::EndgameCopyInventory=>{
-            if let Some(balls)=TRACKER.with_borrow(|t|endgame_inventory(&t.view())){s.copy_inventory(balls);}
+    let edit=match tag{
+        Hook::EndgameIntervalDown=>Edit::Step(Field::Interval,-1),
+        Hook::EndgameIntervalUp=>Edit::Step(Field::Interval,1),
+        Hook::EndgameHorizonDown=>Edit::Step(Field::Horizon,-1),
+        Hook::EndgameHorizonUp=>Edit::Step(Field::Horizon,1),
+        Hook::EndgameBallsDown=>Edit::Step(Field::Balls,-1),
+        Hook::EndgameBallsUp=>Edit::Step(Field::Balls,1),
+        Hook::EndgameEmpty=>Edit::Step(Field::Balls,i32::MIN),
+        Hook::EndgameFull=>Edit::Step(Field::Balls,i32::MAX),
+        Hook::EndgameCopyInventory=>match TRACKER.with_borrow(|t|endgame_inventory(&t.view())){
+            Some(balls)=>Edit::Set(Field::Balls,balls),None=>return Ok(()),
         },
-        Hook::EndgameCollectAny=>s.set_collect_policy(progression::CollectPolicy::AnySpace),
-        Hook::EndgameCollectFull=>s.set_collect_policy(progression::CollectPolicy::FullYield),
-        Hook::EndgameReset=>s=endgame::Settings::DEFAULT,
+        Hook::EndgameCollectAny=>Edit::Policy(progression::CollectPolicy::AnySpace),
+        Hook::EndgameCollectFull=>Edit::Policy(progression::CollectPolicy::FullYield),
+        Hook::EndgameReset=>Edit::Reset,
         _=>return Ok(()),
-    }
-    ENDGAME_SETTINGS.set(s);update(Hook::Economy)
+    };
+    scenario_edit(edit)
 }
-

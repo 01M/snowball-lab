@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1-dev.21 — R3: unified scenario editor (development)
+
+- Planner and Endgame use one typed selected draft over existing applied model settings. Native inputs, fallback steppers, goal/policy, inventory presets and Reset edit the same values. Apply commits them together; explicit calculations retain their applied-input and budget guards. Refresh, methodology and Planner panes retain selected values for the same account/epoch and section.
+- Retain native control handles and update only changed labels, selections, controls and status during edits. Replace just a programmatically changed slider (fresh event generation) to avoid the host retaining a drag when the new tuple equals its initial tuple. No model evaluation or full guest body rebuild on an edit. Projected results continue to use applied inputs; Endgame reference summary is compact and its hourly duplicate is omitted for a 1h horizon.
+- Place Apply as the last direct primary child of the page, enabling native desktop footer promotion, with a non-scroll-body fallback. Clean Apply is a no-op. Calculate remains explicit. Scope scenario controls and dismissal tags with non-reused generations; react to the SDK account-switch callback and preserve existing guards.
+- Native tests for composed edits, reset, invalid inventory and scope retention; CI/host acceptance pending. No new grants, SDK migration, storage or model algorithm changes.
+
 ## 2.2.1-dev.20 — redesign R2: navigation and content hierarchy (development)
 
 - Persistent secondary navigation contains destinations only. Economy shows all seven existing sections in one wrapping row, with the original active selection. Leaderboard keeps Scores/Trends/My rank history as destinations, with labeled metric and period filters in the scrolling body; personal history has no period filter.

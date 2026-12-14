@@ -1,97 +1,269 @@
-//! Page-owned, local scenario drafts. Control input never runs a model.
+//! Page-owned typed scenario draft. Only Apply changes model inputs.
 use crate::{
-    Hook, EconomySection, ECONOMY_SECTION, ENDGAME_SETTINGS, PLANNER_SETTINGS,
-    PAGE, ICE, PREFERENCES, locale, notify, russian, tr, ui_state, update,
+    Hook, EconomySection, ECONOMY_SECTION, ENDGAME_SETTINGS, PLANNER_SETTINGS, PLANNER_OBJECTIVE,
+    PAGE, ICE, GOLD, PREFERENCES, locale, next_ui_generation, notify, russian, scoped_tag, tr, ui_state, update,
+    endgame, planner, optimizer::Objective, progression::CollectPolicy,
+    scenario::{Values,Field,Edit},
 };
-use crate::sunbird::plugin::ui::{Component, Node, Select, SelectEntry, Slider, SliderMark, Text, TextStyle, UiError};
-use crate::ui::components::{node, text};
-use super::{economy_section_active, planner_button};
+use crate::sunbird::plugin::ui::{Align, Component, Node, Select, SelectEntry, Slider, SliderMark, Space, Text, TextStyle, UiError};
+use crate::ui::components::{node, text, row, button, stack};
+use super::{economy_section_active, collect_policy_label};
+use super::planner_ui::planner_goal_description;
 
-enum DraftOptions {
-    Slider { min:u32,max:u32 },
+enum Options{
+    Slider{min:u32,max:u32},
     Horizon(&'static [u32]),
 }
-struct DraftControl {
-    tag: Hook,
-    options: DraftOptions,
-    title: &'static str,
-    applied: u32,
-    selected: u32,
-    label: Node,
-}
-fn label(tag:Hook,title:&str,options:&DraftOptions,selected:u32,applied:u32)->Component{
-    let format_value=|n|match options{
-        DraftOptions::Horizon(_)=>locale::horizon_label(PREFERENCES.get().language,n),
-        DraftOptions::Slider{max,..} if tag==Hook::EndgameBallsSlider=>format!("{n} / {max}"),
-        DraftOptions::Slider{..}=>lf!("{n}s","{n} с"),
-    };
-    // A select already displays its selected entry. Show applied value only
-    // while dirty. Sliders still need a numeric value next to their title.
-    let value=match options{
-        DraftOptions::Horizon(_) if selected==applied=>tr(title).to_owned(),
-        DraftOptions::Horizon(_)=>lf!("{} · Applied: {}","{} · Применено: {}",tr(title),format_value(applied)),
-        _ if selected==applied=>format!("{} · {}",tr(title),format_value(applied)),
-        _=>lf!("{} · Selected: {} · Applied: {}","{} · Выбрано: {} · Применено: {}",tr(title),format_value(selected),format_value(applied)),
-    };
-    Component::Text(Text{value,style:TextStyle::Label,color:if selected==applied{None}else{Some(ICE)}})
-}
-#[derive(Default)]
-pub(crate) struct ScenarioDraft {
-    controls: Vec<DraftControl>,
-}
-impl ScenarioDraft {
-    /// Build the native control before inserting anything. A refused control
-    /// leaves the original stepper available with unchanged semantics.
-    pub(super) fn slider(&mut self,parent:&Node,tag:Hook,title:&'static str,min:u32,max:u32,value:u32)->Result<bool,String>{
-        let marks=[min,max].into_iter().map(|n|SliderMark{value:n as f32,label:Some(n.to_string())}).collect();
-        let slider=match Node::create_slider(tag.into(),&Slider{min:min as f32,max:max as f32,step:1.0,value:value as f32,marks}){
-            Ok(n)=>n,
-            Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>return Ok(false),
-            Err(e)=>return Err(e.name().to_owned()),
-        };
-        self.add_control(parent,tag,title,DraftOptions::Slider{min,max},value,slider)
-    }
-    pub(super) fn horizon(&mut self,parent:&Node,tag:Hook,options:&'static [u32],value:u32)->Result<bool,String>{
-        let entries=options.iter().map(|&seconds|SelectEntry{
+impl Options{
+    fn select(&self,value:u32)->Select{
+        let Self::Horizon(options)=self else{unreachable!()};
+        Select{entries:options.iter().map(|&seconds|SelectEntry{
             value:seconds.to_string(),label:locale::horizon_label(PREFERENCES.get().language,seconds),
-        }).collect();
-        let select=match Node::create_select(tag.into(),&Select{entries,selected:Some(value.to_string())}){
-            Ok(n)=>n,
-            Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>return Ok(false),
+        }).collect(),selected:Some(value.to_string())}
+    }
+    fn slider(&self,value:u32)->Slider{
+        let Self::Slider{min,max}=*self else{unreachable!()};
+        Slider{min:min as f32,max:max as f32,step:1.0,value:value as f32,
+            marks:[min,max].into_iter().map(|n|SliderMark{value:n as f32,label:Some(n.to_string())}).collect()}
+    }
+    fn parse(&self,raw:&str)->Option<u32>{
+        match self{Self::Slider{min,max}=>ui_state::slider_integer(raw,*min,*max),
+            Self::Horizon(options)=>ui_state::horizon_option(raw,options)}
+    }
+    fn limits(&self)->(u32,u32){
+        match self{Self::Slider{min,max}=>(*min,*max),
+            Self::Horizon(options)=>(*options.first().expect("horizon presets"),*options.last().expect("horizon presets"))}
+    }
+}
+enum Renderer{Slider{holder:Node,node:Node,generation:u32},Select(Node),Stepper{down:Node,up:Node}}
+struct Control{
+    tag:Hook,field:Field,title:&'static str,options:Options,label:Node,renderer:Renderer,
+}
+struct ChoiceControl{tag:Hook,label:&'static str,node:Node}
+fn button_state(label:&str,active:bool,disabled:bool)->Component{
+    let mut b=button(label,active&&!disabled);
+    if let Component::Button(b)=&mut b{b.disabled=disabled;}b
+}
+fn caption(field:Field,title:&str,options:&Options,native:bool,selected:u32,applied:u32)->Component{
+    let format_value=|n|match options{
+        Options::Horizon(_)=>locale::horizon_label(PREFERENCES.get().language,n),
+        Options::Slider{max,..} if field==Field::Balls=>format!("{n} / {max}"),
+        Options::Slider{..}=>lf!("{n}s","{n} с"),
+    };
+    let select=native&&matches!(options,Options::Horizon(_));
+    let value=if select{
+        if selected==applied{tr(title).to_owned()}else{
+            lf!("{} · Applied: {}","{} · Применено: {}",tr(title),format_value(applied))
+        }
+    }else if selected==applied{format!("{} · {}",tr(title),format_value(selected))}
+    else{lf!("{} · Selected: {} · Applied: {}","{} · Выбрано: {} · Применено: {}",tr(title),format_value(selected),format_value(applied))};
+    Component::Text(Text{value,style:if select{TextStyle::Label}else{TextStyle::Body},
+        color:if select&&selected==applied{None}else{Some(ICE)}})
+}
+fn selected_choice(v:Values,tag:Hook)->bool{
+    match (v,tag){
+        (Values::Planner(_,Objective::Hits),Hook::PlannerHits)|
+        (Values::Planner(_,Objective::Coins),Hook::PlannerCoins)|
+        (Values::Planner(_,Objective::FastestMax),Hook::PlannerMax)=>true,
+        (Values::Planner(..),Hook::PlannerCollectAny)|(Values::Endgame(_),Hook::EndgameCollectAny)=>v.policy()==CollectPolicy::AnySpace,
+        (Values::Planner(..),Hook::PlannerCollectFull)|(Values::Endgame(_),Hook::EndgameCollectFull)=>v.policy()==CollectPolicy::FullYield,
+        _=>false,
+    }
+}
+fn goal_label(o:Objective)->&'static str{match o{
+    Objective::Hits=>"Maximum hits",Objective::Coins=>"Maximum coins",Objective::FastestMax=>"Fastest MAX",
+}}
+fn policy_description(p:CollectPolicy)->&'static str{match p{
+    CollectPolicy::AnySpace=>"Collect whenever any space is available (legacy).",
+    CollectPolicy::FullYield=>"Collect when the full available shovel yield fits.",
+}}
+fn muted(value:&str)->Component{Component::Text(Text{value:tr(value).to_owned(),style:TextStyle::Muted,color:None})}
+
+#[derive(Default)]
+pub(crate) struct ScenarioDraft{
+    baseline:Option<Values>,selected:Option<Values>,generation:u32,editor_valid:bool,
+    controls:Vec<Control>,choices:Vec<ChoiceControl>,
+    goal_description:Option<Node>,policy_description:Option<Node>,status:Option<Node>,
+}
+impl ScenarioDraft{
+    pub(crate) fn new(applied:Values,selected:Values,generation:u32)->Self{
+        Self{baseline:Some(applied),selected:Some(selected),generation,editor_valid:true,..Self::default()}
+    }
+    pub(crate) fn selected(&self)->Option<Values>{self.selected}
+    pub(crate) fn accepts_event(&self,tag:Hook,generation:u32)->bool{
+        for c in &self.controls{
+            if c.tag==tag{
+                if let Renderer::Slider{generation:current,..}=&c.renderer{return *current==generation;}
+            }
+        }
+        self.generation==generation
+    }
+    pub(crate) fn dirty(&self)->bool{self.selected!=self.baseline}
+    fn action_node(&self,tag:Hook,c:Component)->Result<Node,String>{
+        Node::create(scoped_tag(self.generation,tag)?,&c).map_err(|e|e.name().to_owned())
+    }
+    pub(super) fn action_button(&self,parent:&Node,tag:Hook,label:&str,active:bool,disabled:bool)->Result<(),String>{
+        parent.insert(&self.action_node(tag,button_state(label,active,disabled))?,None);Ok(())
+    }
+    pub(crate) fn primary(&self)->Result<Option<Node>,String>{
+        if self.selected.is_none(){return Ok(None);}
+        // On Desktop the last direct primary child of open_page is promoted
+        // into the native footer. Other hosts still get a button outside our
+        // bounded content scroll. Clean Apply is intentionally a safe no-op.
+        self.action_node(Hook::ScenarioApply,button("Apply scenario values",true)).map(Some)
+    }
+    fn numeric(&mut self,parent:&Node,field:Field,tag:Hook,title:&'static str,options:Options,down:Hook,up:Hook)->Result<(),String>{
+        let selected=self.selected.and_then(|v|v.value(field)).ok_or_else(||"Missing scenario field".to_owned())?;
+        let applied=self.baseline.and_then(|v|v.value(field)).ok_or_else(||"Missing applied field".to_owned())?;
+        let id=scoped_tag(self.generation,tag)?;
+        let native=match &options{
+            Options::Slider{..}=>Node::create_slider(id,&options.slider(selected)),
+            Options::Horizon(_)=>Node::create_select(id,&options.select(selected)),
+        };
+        let (label,renderer)=match native{
+            Ok(n)=>{
+                let label=node(Hook::Static,caption(field,title,&options,true,selected,applied))?;
+                parent.insert(&label,None);
+                let renderer=if matches!(&options,Options::Slider{..}){
+                    let holder=node(Hook::Static,Component::Column(stack(Space::None,Align::Stretch,false)))?;
+                    holder.insert(&n,None);parent.insert(&holder,None);
+                    Renderer::Slider{holder,node:n,generation:self.generation}
+                }else{parent.insert(&n,None);Renderer::Select(n)};
+                (label,renderer)
+            },
+            Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>{
+                let controls=row()?;let (min,max)=options.limits();
+                let label=node(Hook::Static,caption(field,title,&options,false,selected,applied))?;
+                let down=self.action_node(down,button_state("−",false,selected==min))?;
+                let up=self.action_node(up,button_state("+",false,selected==max))?;
+                controls.insert(&down,None);controls.insert(&label,None);controls.insert(&up,None);
+                parent.insert(&controls,None);(label,Renderer::Stepper{down,up})
+            },
             Err(e)=>return Err(e.name().to_owned()),
         };
-        self.add_control(parent,tag,"Planning horizon",DraftOptions::Horizon(options),value,select)
+        self.controls.push(Control{tag,field,title,options,label,renderer});Ok(())
     }
-    fn add_control(&mut self,parent:&Node,tag:Hook,title:&'static str,options:DraftOptions,value:u32,control:Node)->Result<bool,String>{
-        let label=node(Hook::Static,label(tag,title,&options,value,value))?;
-        parent.insert(&label,None);
-        parent.insert(&control,None);
-        self.controls.push(DraftControl{tag,options,title,applied:value,selected:value,label});
-        Ok(true)
+    fn choices(&mut self,root:&Node,choices:&[(Hook,&'static str)])->Result<(),String>{
+        let value=self.selected.ok_or_else(||"Missing scenario values".to_owned())?;
+        let controls=row()?;
+        for &(tag,label) in choices{
+            let n=self.action_node(tag,button(label,selected_choice(value,tag)))?;
+            controls.insert(&n,None);self.choices.push(ChoiceControl{tag,label,node:n});
+        }
+        root.insert(&controls,None);Ok(())
     }
-    pub(super) fn finish(&self,root:&Node)->Result<(),String>{
-        if self.controls.is_empty(){return Ok(());}
-        planner_button(root,Hook::ScenarioApply,"Apply scenario values",false,false)?;
-        text(root,"Apply scenario values to update the scenario. Other actions discard unapplied edits.",TextStyle::Muted,None)
+    fn policy(&mut self,root:&Node,planner:bool)->Result<(),String>{
+        let v=self.selected.ok_or_else(||"Missing scenario values".to_owned())?;
+        text(root,"Collect policy",TextStyle::Label,None)?;
+        let choices=if planner{[(Hook::PlannerCollectAny,"Any space"),(Hook::PlannerCollectFull,"Full yield")]}
+            else{[(Hook::EndgameCollectAny,"Any space"),(Hook::EndgameCollectFull,"Full yield")]};
+        self.choices(root,&choices)?;
+        let description=node(Hook::Static,muted(policy_description(v.policy())))?;
+        root.insert(&description,None);self.policy_description=Some(description);Ok(())
     }
-    pub(crate) fn dirty(&self)->bool{self.controls.iter().any(|s|s.selected!=s.applied)}
-    fn selected(&self,tag:Hook)->Option<u32>{
-        self.controls.iter().find(|s|s.tag==tag).map(|s|s.selected)
+    pub(super) fn planner_form(&mut self,root:&Node,show_goal:bool)->Result<(),String>{
+        let Some(Values::Planner(_,objective))=self.selected else{return Err("Missing planner draft".to_owned());};
+        if show_goal{
+            self.choices(root,&[(Hook::PlannerHits,"Maximum hits"),(Hook::PlannerCoins,"Maximum coins"),(Hook::PlannerMax,"Fastest MAX")])?;
+            let n=node(Hook::Static,muted(planner_goal_description(objective)))?;
+            root.insert(&n,None);self.goal_description=Some(n);
+        }
+        self.numeric(root,Field::Interval,Hook::PlannerIntervalSlider,"Throw interval",
+            Options::Slider{min:crate::economy::OBSERVED_THROW_COOLDOWN,max:crate::economy::MAX_INTERVAL},Hook::PlannerIntervalDown,Hook::PlannerIntervalUp)?;
+        self.numeric(root,Field::Horizon,Hook::PlannerHorizonSelect,"Planning horizon",Options::Horizon(&planner::Settings::HORIZONS),Hook::PlannerHorizonDown,Hook::PlannerHorizonUp)?;
+        self.policy(root,true)?;
+        self.action_button(root,Hook::PlannerReset,"Reset planner",false,false)?;
+        self.finish(root)
     }
-    fn input(&mut self,tag:Hook,raw:&str)->Result<(),String>{
-        let Some(s)=self.controls.iter_mut().find(|s|s.tag==tag) else{return Ok(());};
-        let value=match &s.options{
-            DraftOptions::Slider{min,max}=>ui_state::slider_integer(raw,*min,*max),
-            DraftOptions::Horizon(options)=>ui_state::horizon_option(raw,options),
+    pub(super) fn endgame_form(&mut self,root:&Node,capacity:u32,copy_available:bool)->Result<(),String>{
+        self.numeric(root,Field::Interval,Hook::EndgameIntervalSlider,"Throw interval",
+            Options::Slider{min:crate::economy::OBSERVED_THROW_COOLDOWN,max:crate::economy::MAX_INTERVAL},Hook::EndgameIntervalDown,Hook::EndgameIntervalUp)?;
+        self.numeric(root,Field::Horizon,Hook::EndgameHorizonSelect,"Planning horizon",Options::Horizon(&endgame::Settings::HORIZONS),Hook::EndgameHorizonDown,Hook::EndgameHorizonUp)?;
+        self.numeric(root,Field::Balls,Hook::EndgameBallsSlider,"Starting snowballs",Options::Slider{min:0,max:capacity},Hook::EndgameBallsDown,Hook::EndgameBallsUp)?;
+        let presets=row()?;
+        self.action_button(&presets,Hook::EndgameEmpty,"Empty inventory",false,false)?;
+        self.action_button(&presets,Hook::EndgameFull,"Full inventory",false,false)?;
+        self.action_button(&presets,Hook::EndgameCopyInventory,"Copy MAX inventory",false,!copy_available)?;
+        root.insert(&presets,None);
+        self.policy(root,false)?;
+        self.action_button(root,Hook::EndgameReset,"Reset endgame",false,false)?;
+        self.finish(root)
+    }
+    fn status_component(&self)->Component{
+        let value=match (self.dirty(),self.baseline){
+            (true,Some(Values::Planner(_,goal)))=>lf!("Unapplied changes · results use applied values ({}, {}).",
+                "Есть неприменённые изменения · результаты используют применённые значения ({}, {}).",
+                tr(goal_label(goal)),tr(collect_policy_label(self.baseline.expect("applied").policy()))),
+            (true,Some(Values::Endgame(s)))=>lf!("Unapplied changes · results use applied values ({}).",
+                "Есть неприменённые изменения · результаты используют применённые значения ({}).",tr(collect_policy_label(s.collect_policy()))),
+            _=>tr("Scenario values applied.").to_owned(),
         };
-        let Some(value)=value else{return Ok(());};
-        if value==s.selected{return Ok(());}
-        // Only the adjacent text node changes. Do not write applied settings,
-        // rebuild the body, or calculate here.
-        s.label.update(&label(tag,s.title,&s.options,value,s.applied)).map_err(|e|e.name().to_owned())?;
-        s.selected=value;
+        Component::Text(Text{value,style:TextStyle::Body,color:if self.dirty(){Some(GOLD)}else{None}})
+    }
+    fn finish(&mut self,root:&Node)->Result<(),String>{
+        let status=node(Hook::Static,self.status_component())?;
+        root.insert(&status,None);self.status=Some(status);
+        text(root,"Apply commits all fields. Leaving this view discards unapplied changes.",TextStyle::Muted,None)
+    }
+    fn edit(&mut self,edit:Edit,source:Option<Hook>)->Result<(),String>{
+        let (Some(previous),Some(applied))=(self.selected,self.baseline)else{return Ok(());};
+        if !self.editor_valid{return Err("Scenario editor needs Refresh".to_owned());}
+        let mut next=previous;next.edit(edit);
+        if next==previous{return Ok(());}
+        // Values are authoritative even if a host update fails. Refresh can
+        // redraw the same selected values. Never run a model here.
+        self.selected=Some(next);
+        self.editor_valid=false;
+        for c in &mut self.controls{
+            let (Some(value),Some(old),Some(base))=(next.value(c.field),previous.value(c.field),applied.value(c.field))else{continue;};
+            if value==old{continue;}
+            let native=matches!(&c.renderer,Renderer::Slider{..}|Renderer::Select(_));
+            c.label.update(&caption(c.field,c.title,&c.options,native,value,base)).map_err(|e|e.name().to_owned())?;
+            match &mut c.renderer{
+                // The inspected desktop slider retains a drag while its last
+                // programmatic range/value tuple is unchanged. Resetting to
+                // that tuple through update_slider can leave the old thumb.
+                // Replace only this control, with a fresh event generation.
+                Renderer::Slider{holder,node,generation} if source!=Some(c.tag)=>{
+                    let fresh=next_ui_generation()?;
+                    let replacement=Node::create_slider(scoped_tag(fresh,c.tag)?,&c.options.slider(value))
+                        .map_err(|e|e.name().to_owned())?;
+                    holder.insert(&replacement,Some(node));holder.remove(node);
+                    *node=replacement;*generation=fresh;
+                },
+                Renderer::Select(n) if source!=Some(c.tag)=>n.update_select(&c.options.select(value)).map_err(|e|e.name().to_owned())?,
+                Renderer::Stepper{down,up}=>{
+                    let (min,max)=c.options.limits();
+                    down.update(&button_state("−",false,value==min)).map_err(|e|e.name().to_owned())?;
+                    up.update(&button_state("+",false,value==max)).map_err(|e|e.name().to_owned())?;
+                },
+                _=>{},
+            }
+        }
+        for c in &self.choices{
+            let active=selected_choice(next,c.tag);
+            if active!=selected_choice(previous,c.tag){
+                c.node.update(&button(c.label,active)).map_err(|e|e.name().to_owned())?;
+            }
+        }
+        if let (Some(n),Values::Planner(_,goal),Values::Planner(_,old))=(&self.goal_description,next,previous){
+            if goal!=old{n.update(&muted(planner_goal_description(goal))).map_err(|e|e.name().to_owned())?;}
+        }
+        if next.policy()!=previous.policy(){
+            if let Some(n)=&self.policy_description{n.update(&muted(policy_description(next.policy()))).map_err(|e|e.name().to_owned())?;}
+        }
+        if let Some(n)=&self.status{n.update(&self.status_component()).map_err(|e|e.name().to_owned())?;}
+        self.editor_valid=true;
         Ok(())
     }
+    fn input(&mut self,tag:Hook,raw:&str)->Result<(),String>{
+        let edit=self.controls.iter().find(|c|c.tag==tag&&matches!(&c.renderer,Renderer::Slider{..}|Renderer::Select(_)))
+            .and_then(|c|c.options.parse(raw).map(|v|Edit::Set(c.field,v)));
+        match edit{Some(edit)=>self.edit(edit,Some(tag)),None=>Ok(())}
+    }
+}
+pub(super) fn scenario_edit(edit:Edit)->Result<(),String>{
+    PAGE.with_borrow_mut(|p|match p.as_mut(){Some(p)=>p.scenario.edit(edit,None),None=>Ok(())})
 }
 pub(crate) fn scenario_input(tag:Hook,raw:&str)->Result<(),String>{
     let section=match tag{
@@ -105,38 +277,24 @@ pub(crate) fn scenario_input(tag:Hook,raw:&str)->Result<(),String>{
 pub(crate) fn scenario_apply()->Result<(),String>{
     let section=ECONOMY_SECTION.with_borrow(|s|*s);
     if !matches!(section,EconomySection::Planner|EconomySection::Endgame)||!economy_section_active(section){return Ok(());}
+    if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.scenario.editor_valid)){
+        notify("Refresh the scenario editor before applying.");return Ok(());
+    }
     let values=PAGE.with_borrow(|p|{
         let p=p.as_ref()?;
-        p.scenario.dirty().then(||(
-            p.scenario.selected(Hook::PlannerIntervalSlider),
-            p.scenario.selected(Hook::PlannerHorizonSelect),
-            p.scenario.selected(Hook::EndgameIntervalSlider),
-            p.scenario.selected(Hook::EndgameHorizonSelect),
-            p.scenario.selected(Hook::EndgameBallsSlider),
-        ))
+        if p.scenario.dirty(){p.scenario.selected()}else{None}
     });
-    let Some((planner_interval,planner_horizon,endgame_interval,endgame_horizon,balls))=values else{return Ok(());};
-    match section{
-        EconomySection::Planner=>{
-            let mut s=PLANNER_SETTINGS.get();
-            if let Some(value)=planner_interval{s.adjust_interval(value as i32-s.interval() as i32);}
-            if let Some(value)=planner_horizon{s.select_horizon(value);}
-            PLANNER_SETTINGS.set(s);
-        },
-        EconomySection::Endgame=>{
-            let mut s=ENDGAME_SETTINGS.get();
-            if let Some(value)=endgame_interval{s.adjust_interval(value as i32-s.interval() as i32);}
-            if let Some(value)=balls{s.copy_inventory(value);}
-            if let Some(value)=endgame_horizon{s.select_horizon(value);}
-            ENDGAME_SETTINGS.set(s);
-        },
+    match (section,values){
+        (EconomySection::Planner,Some(Values::Planner(s,o)))=>{PLANNER_SETTINGS.set(s);PLANNER_OBJECTIVE.set(o);},
+        (EconomySection::Endgame,Some(Values::Endgame(s)))=>ENDGAME_SETTINGS.set(s),
         _=>return Ok(()),
     }
     update(Hook::Economy)
 }
-/// An explicit calculation must not silently use older applied values.
+/// Explicit calculations use the applied inputs only.
 pub(super) fn require_applied()->bool{
-    let dirty=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.scenario.dirty()));
-    if dirty{notify("Apply scenario values before calculating.");}
-    !dirty
+    let (valid,dirty)=PAGE.with_borrow(|p|p.as_ref().map_or((false,false),|p|(p.scenario.editor_valid,p.scenario.dirty())));
+    if !valid{notify("Refresh the scenario editor before applying.");}
+    else if dirty{notify("Apply scenario values before calculating.");}
+    valid&&!dirty
 }

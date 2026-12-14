@@ -229,3 +229,7 @@ One coherent block at a time: inspect -> research -> implement -> tests -> self-
 
 - dev.18: H04 overlap corrected in sampled host layouts H05–H16; CI #98 passed 252 tests, both benchmarks and WASM.
 - dev.19: targeted presentation polish; CI #99 passed 252 tests and H17 sampled English smoke passed. Feature development complete for this release; exact final binary, notices and publication gates remain open. See RELEASE_VALIDATION.md.
+
+### R3 dev.21 — scenario interaction
+
+Typed selected scenario values, same-account/epoch/section retention, local component updates, scoped events and native footer candidate implemented; all model settings commit together on Apply. Existing explicit calculation and budget gates remain. CI and combined R2/R3 host acceptance pending. All 13 researched capabilities are tracked in the temporary working audit; R4–R7 and later adoption stages retain their scope and compatibility gates.

@@ -13,6 +13,7 @@ mod history;
 mod journal;
 mod storage_codec;
 mod ui_state;
+mod scenario;
 mod locale;
 mod chart_text;
 mod performance;
@@ -88,8 +89,11 @@ struct Page {
     account_epoch: u64,
     view: ui_state::ViewState,
     scenario: ScenarioDraft,
+    scenario_action: Option<Node>,
+    root_generation:u32,
 }
 thread_local! {
+    static UI_GENERATION: Cell<u32> = const { Cell::new(0) };
     static HEADER: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
     static QUICK_ENTRY: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
     static PREFERENCES: Cell<ui_state::Preferences> = const { Cell::new(ui_state::Preferences::DEFAULT) };
@@ -369,7 +373,6 @@ fn content_actions(root:&Node,screen:Hook)->Result<(),String>{
     Ok(())
 }
 fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
-    sync_account();
     let t=TRACKER.with_borrow(|t|t.view());
     let root=compact_column()?;
     let save_status=SAVE_STATUS.with_borrow(|s|*s);
@@ -433,11 +436,25 @@ fn remember_screen(screen:Hook){
     let mut n=LAST_SCREEN.get();n.commit(screen);LAST_SCREEN.set(n);
 }
 fn show() -> Result<(), String> {show_at(None)}
+// Keep fixed Hook IDs for long-lived routes and use a non-reused generation
+// for a page root and its scenario body. SDK tags are raw u32 values.
+fn next_ui_generation()->Result<u32,String>{
+    let next=UI_GENERATION.get().checked_add(1).filter(|n|*n<=0x00ff_ffff)
+        .ok_or_else(||"UI generation exhausted; reload plugin".to_owned())?;
+    UI_GENERATION.set(next);Ok(next)
+}
+fn scoped_tag(generation:u32,hook:Hook)->Result<u32,String>{
+    let id=u32::from(hook);
+    if generation==0||generation>0x00ff_ffff||id>255{return Err("Invalid scoped UI tag".to_owned());}
+    Ok((generation<<8)|id)
+}
 fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     PAGE.set(None);
     sync_account();
     let screen=LAST_SCREEN.get().resolve(explicit);
-    let root = node(Hook::Root, Component::Column(stack(Space::Sm, Align::Stretch, false)))?;
+    let root_generation=next_ui_generation()?;
+    let root=Node::create(scoped_tag(root_generation,Hook::Root)?,&Component::Column(stack(Space::Sm,Align::Stretch,false)))
+        .map_err(|e|e.name().to_owned())?;
     let tabs = node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
     let mut nav = Vec::new();
     for (tag, label) in TABS {
@@ -452,21 +469,34 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     // The host exposes no viewport query: a very short window may still scroll
     // the outer modal. Use a fixed, conservative body height.
     let body_host=node(Hook::Static,Component::Scroll(Scroll{max_height:Some(520),columns:1}))?;
-    let (body,secondary,scenario)=build_screen(screen)?;
+    let (body,secondary,scenario,scenario_action)=build_screen(screen,None)?;
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
+    if let Some(action)=&scenario_action{root.insert(action,None);}
     let mounted = open_page(concat!("Snowball Lab · ",env!("CARGO_PKG_VERSION")), &root).map_err(|e| e.name().to_owned())?;
-    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario }));
+    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario, scenario_action, root_generation }));
     remember_screen(screen);
     Ok(())
 }
-fn build_screen(screen:Hook)->Result<(Node,Option<Node>,ScenarioDraft),String>{
+fn build_screen(screen:Hook,previous:Option<(Option<u64>,u64,scenario::Values)>)->Result<(Node,Option<Node>,ScenarioDraft,Option<Node>),String>{
+    // Account synchronization must precede draft retention and applied values.
+    let account=sync_account();
+    let epoch=ACTION_EPOCH.get().account;
     let ticket=if screen==Hook::Economy{perf_begin()}else{None};
-    let mut scenario=ScenarioDraft::default();
+    let applied=if screen==Hook::Economy{match ECONOMY_SECTION.with_borrow(|s|*s){
+        EconomySection::Planner=>Some(scenario::Values::Planner(PLANNER_SETTINGS.get(),PLANNER_OBJECTIVE.get())),
+        EconomySection::Endgame=>Some(scenario::Values::Endgame(ENDGAME_SETTINGS.get())),
+        _=>None,
+    }}else{None};
+    let mut scenario=match applied{
+        Some(applied)=>ScenarioDraft::new(applied,scenario::retain(applied,previous,account,epoch),next_ui_generation()?),
+        None=>ScenarioDraft::default(),
+    };
     let result=content(screen,&mut scenario).and_then(|body|{
         content_actions(&body,screen)?;
-        Ok((body,secondary_navigation(screen)?,scenario))
+        let action=scenario.primary()?;
+        Ok((body,secondary_navigation(screen)?,scenario,action))
     });
     perf_end(ticket,performance::Metric::EconomyTree,result.is_ok(),0);
     result
@@ -474,26 +504,33 @@ fn build_screen(screen:Hook)->Result<(Node,Option<Node>,ScenarioDraft),String>{
 fn update(screen: Hook) -> Result<(), String> {
     PAGE.with_borrow_mut(|page| {
         let Some(p) = page.as_mut() else { return Ok(()); };
-        let next=match build_screen(screen){
+        let previous=if p.screen==Hook::Economy&&p.view.body_valid(){
+            p.scenario.selected().map(|v|(p.account,p.account_epoch,v))
+        }else{None};
+        let next=match build_screen(screen,previous){
             Ok(next)=>next,
             Err(e)=>{
                 // Subview preferences or account may already have changed.
                 // Detach the obsolete body and block its queued actions until recovery.
                 p.body_host.remove(&p.body);
+                if let Some(action)=p.scenario_action.take(){p._root.remove(&action);}
                 if let Some(nav)=p.secondary.take(){p._root.remove(&nav);}
                 p.view.body_failed();
                 p.scenario=ScenarioDraft::default();
                 return Err(e);
             }
         };
-        let (body,secondary,scenario)=next;
+        let (body,secondary,scenario,scenario_action)=next;
         p.body_host.remove(&p.body);
+        if let Some(action)=p.scenario_action.take(){p._root.remove(&action);}
         if let Some(nav)=p.secondary.take(){p._root.remove(&nav);}
         if let Some(nav)=&secondary{p._root.insert(nav,Some(&p.body_host));}
         p.secondary=secondary;
         p.body_host.insert(&body, None);
         p.body = body;
         p.scenario=scenario;
+        if let Some(action)=&scenario_action{p._root.insert(action,None);}
+        p.scenario_action=scenario_action;
         let previous=p.screen;
         p.screen = screen;
         p.account=ACCOUNT.with_borrow(|a|*a);
@@ -674,9 +711,8 @@ async fn quick_actions()->Result<(),String>{
 struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
-    tags: Hook,
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.20",
+    version: "2.2.1-dev.21",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",
@@ -704,10 +740,26 @@ impl Plugin for Preview {
         write(Level::Info, concat!("Snowball Lab ",env!("CARGO_PKG_VERSION"),": gateway subscriptions active (2 channels, 4 subscriptions); run self /stats"));
         Ok(())
     }
-    async fn gateway_event(tag: Hook,payload:&Payload){
-        if matches!(tag,Hook::MessageCreate|Hook::MessageUpdate){observe(tag,payload);}
+    async fn gateway_event(raw:u32,payload:&Payload){
+        if let Ok(tag @ (Hook::MessageCreate|Hook::MessageUpdate))=Hook::try_from(raw){observe(tag,payload);}
     }
-    async fn ui_event(tag: Hook, event: Event, _place: Place) {
+    async fn account_switched(_user:u64){
+        let account=sync_account();
+        let changed=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.account!=account||p.account_epoch!=ACTION_EPOCH.get().account));
+        if changed{if let Err(e)=update(Hook::Overview){
+            UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
+            write(Level::Warn,&format!("Snowball Lab {VERSION}: account redraw: {e}"));
+        }}
+    }
+    async fn ui_event(raw:u32, event: Event, _place: Place) {
+        let generation=raw>>8;
+        let Ok(tag)=Hook::try_from(raw&255) else{return;};
+        if generation!=0{
+            let current=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|if tag==Hook::Root{
+                p.root_generation==generation
+            }else{p.scenario.accepts_event(tag,generation)}));
+            if !current{return;}
+        }else if tag==Hook::Root{return;}
         // Ignore queued actions from a detached/failed body. Top-level navigation
         // and Refresh remain available for recovery.
         let body_action=matches!(&event,Event::Press|Event::Input(_)|Event::Toggled(_))

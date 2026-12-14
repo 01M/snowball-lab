@@ -47,16 +47,6 @@ pub(crate) fn button(label: &str, active: bool) -> Component {
         active, disabled: false,
     })
 }
-/// Compact, single-level choice row. Native segmented controls on the
-/// reference host overlap siblings and wrap short labels.
-pub(crate) fn choice_buttons(parent:&Node,choices:&[(Hook,&str)],selected:Hook)->Result<(),String>{
-    let controls=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
-    for &(tag,label) in choices{
-        controls.insert(&node(tag,button(label,tag==selected))?,None);
-    }
-    parent.insert(&controls,None);
-    Ok(())
-}
 pub(crate) fn grid(parent: &Node, values: &[(&str, &str, u32)]) -> Result<(), String> {
     grid_metrics(parent,2,values)
 }

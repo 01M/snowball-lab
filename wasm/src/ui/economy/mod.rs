@@ -11,7 +11,7 @@ use crate::{
     Hook, EconomySection, ACCOUNT, ACTION_EPOCH, ECONOMY_DETAILS, ECONOMY_SECTION,
     HISTORY, HISTORY_STATUS, MODEL_CACHE, PAGE, SHOP, SHOP_EVIDENCE, TIMING,
     ICE, GOLD, GREEN, catalog, progression, ui_state,
-    decimal_ui, display_effect, display_span, effect_change, grouped, russian, tr,
+    decimal_ui, display_effect, effect_change, grouped, russian, tr,
 };
 use crate::board::utc;
 use crate::core::{NAMES, TrackerView};
@@ -19,7 +19,7 @@ use crate::economy::{GAP, HORIZON, MAX_INTERVAL, OBSERVED_THROW_COOLDOWN, ModelC
 use crate::sunbird::plugin::ui::{Align, Component, Node, Space, TextStyle};
 use super::components::{
     AIM_ICON, MITTEN_ICON, POCKET_ICON, SHOVEL_ICON, button, cell, compact_column,
-    choice_buttons, divider, grid_metrics, grid_node, icon, node, row, segments, stack, success_badge, text,
+    divider, grid_metrics, grid_node, icon, node, row, segments, stack, success_badge, text,
 };
 
 fn remaining_view(root:&Node,t:&TrackerView)->Result<(),String>{
@@ -144,6 +144,7 @@ fn economy_delta_cell(parent:&Node,value:i64,best:Option<i64>)->Result<(),String
     if best==Some(value){label.push_str(" ★");}
     cell(parent,&label,TextStyle::Body,Some(if value>0{GREEN}else if value<0{GOLD}else{ICE}))
 }
+// Shared by the non-scenario diagnostics controls.
 pub(crate) fn planner_button(parent:&Node,tag:Hook,label:&str,active:bool,disabled:bool)->Result<(),String>{
     let mut component=button(label,active&&!disabled);
     if let Component::Button(b)=&mut component{b.disabled=disabled;}
@@ -157,66 +158,6 @@ fn collect_policy_label(policy:progression::CollectPolicy)->&'static str{
 }
 fn collect_policy_summary(root:&Node,policy:progression::CollectPolicy)->Result<(),String>{
     text(root,&lf!("Collect policy: {}","Правило сбора: {}",tr(collect_policy_label(policy))),TextStyle::Muted,None)
-}
-// Keep the existing action tags and selection semantics. The native
-// segmented renderer is intentionally not used until its layout is fixed.
-const PLANNER_GOALS:[(Hook,&str);3]=[
-    (Hook::PlannerHits,"Maximum hits"),(Hook::PlannerCoins,"Maximum coins"),(Hook::PlannerMax,"Fastest MAX"),
-];
-const PLANNER_POLICIES:[(Hook,&str);2]=[
-    (Hook::PlannerCollectAny,"Any space"),(Hook::PlannerCollectFull,"Full yield"),
-];
-const ENDGAME_POLICIES:[(Hook,&str);2]=[
-    (Hook::EndgameCollectAny,"Any space"),(Hook::EndgameCollectFull,"Full yield"),
-];
-fn scenario_choice_buttons(root:&Node,group:Hook,selected:Hook)->Result<(),String>{
-    let choices:&[(Hook,&str)]=match group{
-        Hook::PlannerGoalSegment=>&PLANNER_GOALS,
-        Hook::PlannerPolicySegment=>&PLANNER_POLICIES,
-        Hook::EndgamePolicySegment=>&ENDGAME_POLICIES,
-        _=>return Err("Invalid scenario choice group".to_owned()),
-    };
-    choice_buttons(root,choices,selected)
-}
-fn collect_policy_controls(root:&Node,policy:progression::CollectPolicy,tag:Hook)->Result<(),String>{
-    use progression::CollectPolicy;
-    let choices=match tag{
-        Hook::PlannerPolicySegment=>&PLANNER_POLICIES,
-        Hook::EndgamePolicySegment=>&ENDGAME_POLICIES,
-        _=>return Err("Invalid collect policy control".to_owned()),
-    };
-    let selected=choices[if policy==CollectPolicy::AnySpace{0}else{1}].0;
-    text(root,"Collect policy",TextStyle::Label,None)?;
-    scenario_choice_buttons(root,tag,selected)?;
-    text(root,match policy{
-        CollectPolicy::AnySpace=>"Collect whenever any space is available (legacy).",
-        CollectPolicy::FullYield=>"Collect when the full available shovel yield fits.",
-    },TextStyle::Muted,None)?;
-    Ok(())
-}
-/// Use direct sibling rows, not columns containing wrapping rows inside
-/// another wrapping row. The latter overlapped subsequent controls in
-/// Phoenix during dev.17 host acceptance (H04).
-fn scenario_stepper(parent:&Node,label:&str,value:&str,down:Hook,up:Hook,min:bool,max:bool)->Result<(),String>{
-    let controls=row()?;
-    text(&controls,label,TextStyle::Label,None)?;
-    planner_button(&controls,down,"−",false,min)?;
-    text(&controls,value,TextStyle::Body,Some(ICE))?;
-    planner_button(&controls,up,"+",false,max)?;
-    parent.insert(&controls,None);
-    Ok(())
-}
-fn scenario_controls(root:&Node,draft:&mut ScenarioDraft,interval:u32,horizon:u32,interval_slider:Hook,interval_down:Hook,interval_up:Hook,
-    horizon_select:Hook,horizon_down:Hook,horizon_up:Hook,horizons:&'static [u32])->Result<(),String>{
-    if !draft.slider(root,interval_slider,"Throw interval",OBSERVED_THROW_COOLDOWN,MAX_INTERVAL,interval)?{
-        scenario_stepper(root,"Throw interval",&lf!("{}s","{} с",interval),
-            interval_down,interval_up,interval<=OBSERVED_THROW_COOLDOWN,interval>=MAX_INTERVAL)?;
-    }
-    if !draft.horizon(root,horizon_select,horizons,horizon)?{
-        scenario_stepper(root,"Planning horizon",&display_span(u64::from(horizon)*1000),
-            horizon_down,horizon_up,horizons.first()==Some(&horizon),horizons.last()==Some(&horizon))?;
-    }
-    Ok(())
 }
 fn planner_active()->bool{economy_section_active(EconomySection::Planner)}
 fn economy_section_active(section:EconomySection)->bool{
