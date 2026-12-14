@@ -27,11 +27,12 @@ pub(crate) fn session_time_controls(root:&Node)->Result<(),String>{
     for (tag,label,active) in [(Hook::SessionUtc,"UTC",!local),(Hook::SessionLocal,"Local time",local)]{
         controls.insert(&node(tag,button(label,active))?,None);
     }
-    if account_state(|owned|read_field(&owned.session_section,|section|*section==SessionSection::Review)){
-        crate::live_control(&controls,Hook::Session)?;
-    }
     root.insert(&controls,None);
     if local{text(root,"Local timestamps include their UTC offset; unavailable offsets use UTC.",TextStyle::Muted,None)?;}
+    if account_state(|owned|read_field(&owned.session_section,|section|*section==SessionSection::Review)){
+        crate::live_control(root,Hook::Session)?;
+        divider(root)?;
+    }
     Ok(())
 }
 fn flow(value:i128)->String{locale::signed_wide(preferences().language,value)}

@@ -1,12 +1,12 @@
 # ❄️ Snowball Lab 2.2.1 — A clearer analytics experience
 
-Development draft; not yet published. dev.35 passed full CI; see [NEXT.md](NEXT.md) for the exact artifact and outstanding host acceptance. The published release remains [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0).
+Development draft; not yet published. dev.35 passed full CI but failed Overview visual acceptance. dev.36 addresses that layout; see [NEXT.md](NEXT.md) for current CI and outstanding host acceptance. The published release remains [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0).
 
 - Redesigned desktop navigation, account overview, leaderboard tables, session history and economy screens. Native progress, sliders, dropdowns, switches and explicit scenario Apply.
 - Overview and Shop show known upgrade effects and levels without requiring a current shop quote solely to display progress. An eligible reference shovel effect is labelled as such; observed offers still require matching evidence.
 - Planner shows a compact preview of the retained calculation above the editor, including original inputs and outdated state. Calculate remains explicit. Endgame keeps its applied projection separate from draft settings.
 - Saved analytics shows recorded financial totals above balance history, with independent chart period and axis choices; observation order is the default, elapsed time remains available. Cumulative totals are not lifetime history.
-- Optional live updates on Overview and the latest Session Segments page, enabled through a native switch for the open panel. No polling, game commands or background heavy calculations.
+- Optional live updates on Overview and the latest Session Segments page, enabled through a native switch for the open panel (below Overview statistics, or after Session Review timezone controls). No polling, game commands or background heavy calculations.
 - English/Russian presentation, native plugin settings and shortcut editor (session opt-in), local/UTC session timestamps and guest performance diagnostics.
 - Account-owned state, typed observation/storage results, generation-scoped callbacks and shared pure gameplay scheduling across the two existing model contracts.
 

@@ -2,6 +2,12 @@
 
 Development entries record evidence at their named versions; current status is in [NEXT.md](wasm/NEXT.md). Published release notes are on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
 
+## 2.2.1-dev.36 — live-switch layout correction (development)
+
+- The dev.35 maintainer screenshot shows a wrapped native switch overlapping the BALANCE label. Remove the horizontal receipt/switch wrapper. Overview keeps status and metrics uninterrupted, with the switch a separate vertical child below the current segment; waiting/historical states retain the switch.
+- Session Review uses the same direct-column switch layout after timezone controls instead of a wrapping row. Preserve actual native control, toggle behavior, paused history and callback guards.
+- Source correction only; exact CI and Phoenix visual verification pending. Stable remains unchanged.
+
 ## 2.2.1-dev.35 — architecture simplification (development)
 
 - Account-local data and view choices have one resettable owner; public boards and installation preferences are separate. Typed observation/storage outcomes replace string-based control flow. Shared storage-write decisions retain existing uncertainty safeguards.

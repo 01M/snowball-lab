@@ -451,24 +451,27 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
             divider(&root)?;
         }
         let has_account=account_state(|owned|owned.data.user.is_some());
-        overview_status_row(&root,screen,|status|{
-            if has_account{text(status,"Waiting for a fresh self /stats",TextStyle::Heading,Some(ICE))}
-            else{text(status,"Waiting for account",TextStyle::Heading,Some(GOLD))}
-        })?;
+        if has_account{text(&root,"Waiting for a fresh self /stats",TextStyle::Heading,Some(ICE))?;}
+        else{text(&root,"Waiting for account",TextStyle::Heading,Some(GOLD))?;}
         if has_account{
             text(&root,if LIVE_REFRESH.get().enabled()&&live_scope(screen){"Run /stats with no target. Live updates show accepted observations."}else{"Run /stats with no target, then press Refresh."},TextStyle::Body,None)?;
         }
         if let Some(reason)=t.stale{text(&root,reason,TextStyle::Body,Some(GOLD))?;}
         if screen==Hook::Session{archive_view(&root,archive.as_ref(),save_status)?;}
+        if screen==Hook::Overview{divider(&root)?;live_control(&root,screen)?;}
         return Ok(root);
     };
-    overview_status_row(&root,screen,|status|{
-        if t.stale.is_some(){text(status,"STALE · Last accepted snapshot; run /stats again",TextStyle::Heading,Some(GOLD))}
-        else{overview_receipt(status)}
-    })?;
+    if t.stale.is_some(){text(&root,"STALE · Last accepted snapshot; run /stats again",TextStyle::Heading,Some(GOLD))?;}
+    else{overview_receipt(&root)?;}
     if let Some(reason)=t.stale{text(&root,reason,TextStyle::Body,None)?;}
     match screen {
-        Hook::Overview=>overview_view(&root,&t,s)?,
+        Hook::Overview=>{
+            overview_view(&root,&t,s)?;
+            // Mana Switch is a settings row, not a compact inline element.
+            // Keep it a direct column child below the uninterrupted dashboard.
+            divider(&root)?;
+            live_control(&root,screen)?;
+        },
         Hook::Session=>session_review(&root,&t,s,archive.as_ref(),save_status)?,
         _=>{}
     }
@@ -611,7 +614,8 @@ fn live_scope(screen:Hook)->bool{
     screen==Hook::Overview||(screen==Hook::Session
         &&account_state(|owned|read_field(&owned.session_section,|s|*s==SessionSection::Review))&&account_state(|owned|owned.archive_page.get())==0)
 }
-// Inline the native switch alongside existing status/time controls.
+// Render a native switch as a direct child of the vertical content column.
+// A wrapping horizontal parent caused overlap in dev.35 on Phoenix.
 // Do not turn an unavailable switch back into a large action button.
 fn live_control(parent:&Node,screen:Hook)->Result<(),String>{
     let enabled=LIVE_REFRESH.get().enabled();
@@ -624,14 +628,6 @@ fn live_control(parent:&Node,screen:Hook)->Result<(),String>{
         },
         Err(e)=>Err(e.name().to_owned()),
     }
-}
-fn overview_status_row(root:&Node,screen:Hook,render:impl FnOnce(&Node)->Result<(),String>)->Result<(),String>{
-    if screen!=Hook::Overview{return render(root);}
-    let status=node(Hook::Static,Component::Row(stack(Space::Sm,Align::Center,true)))?;
-    render(&status)?;
-    live_control(&status,screen)?;
-    root.insert(&status,None);
-    Ok(())
 }
 fn live_screen()->Option<Hook>{
     let account=account_state(|owned|owned.data.user);
@@ -868,7 +864,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.35",
+    version: "2.2.1-dev.36",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.2",
