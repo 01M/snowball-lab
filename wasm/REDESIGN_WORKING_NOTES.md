@@ -4,6 +4,13 @@
 
 Это временный рабочий документ, не release gate и не новый архитектурный контракт. Источник визуальных замечаний — 12 скриншотов владельца проекта, в порядке отправки. Скриншоты содержат личную статистику и не коммитятся. После редизайна перенести актуальные выводы и результаты приёмки в существующие ROADMAP / SUNBIRD_INTEGRATION / RELEASE_VALIDATION, затем удалить этот файл. Не считать пункт закрытым по одному CI.
 
+## Historical handoff — superseded by NEXT.md
+
+**Current development entry point: [NEXT.md](NEXT.md), operating instructions: [AGENTS.md](../AGENTS.md).** Final dev.35 [CI #180](https://github.com/01M/snowball-lab/actions/runs/49243418155) passed; exact artifact and remaining acceptance are in NEXT.md. All material below (including the old handoff) is retained as historical evidence, not an active task queue.
+
+<details>
+<summary>Previous handoff (historical)</summary>
+
 ## START HERE — передача следующей сессии (актуально на 2026-12-14)
 
 **2.2.1-dev.35 — реализовано архитектурное упрощение; [CI #180](https://github.com/01M/snowball-lab/actions/runs/49243418155) для [246cf409](https://github.com/01M/snowball-lab/commit/246cf409ae60ed0aebca4a6e95fe35045d36d946), native tests и оба бенчмарка прошли, финальная WASM-сборка проверяется.**
@@ -13,6 +20,9 @@
 Предыдущий статус: dev.34 CI #175 green. dev.33 CI #173 green на актуальном SDK. dev.32 CI #172 green. T06 live подтверждён на dev.31; inline Switch dev.32 ещё не принят в host. Новые T08/T09/T11/T13 отложены; одна финальная функциональная пачка перед релизной проверкой. R9 guest smoke dev.30 принят, расширенный стресс-тест отложен по решению владельца. [CI #169](https://github.com/01M/snowball-lab/actions/runs/49232058857), [артефакт dev.30](https://github.com/01M/snowball-lab/actions/runs/49232058857/artifacts/16725366893), code fc57f12. Не считать весь R8 закрытым: см. последний протокол. [CI #168](https://github.com/01M/snowball-lab/actions/runs/49224628588) на e4074b0: 281 native + 12 manifest, оба бенчмарка и WASM. [Артефакт](https://github.com/01M/snowball-lab/actions/runs/49224628588/artifacts/16722426571). Сначала Scores и Planner (см. последний протокол), далее только затронутые экраны. Не выдавать CI за приёмку в Phoenix. Stable v2.2.0 и experiment/automation не затрагивать.
 
 **Уточнение после повторного исследования ограничений:** см. раздел [8 — ревизия технических допущений](#8--ревизия-технических-допущений). Для R3 в первую очередь оценить штатный footer (даже у open-page), явный callback account_switched и отсутствие необходимости в полном rebuild при редактировании. Не превращать исследованные возможности в обязательные новые features. Не менять scope/grants ради обхода ограничения.
+
+
+</details>
 
 ### Как сократить цикл разработки
 

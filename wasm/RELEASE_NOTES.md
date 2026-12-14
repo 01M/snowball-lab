@@ -14,4 +14,4 @@ Development draft; not yet published. The published release remains [2.2.0](http
 
 The observer, account-scoped storage identity and economy model contracts are preserved. Update in place after closing Phoenix normally and backing up plugin storage. No automatic game actions, new grants, or history import. SVG limitations and the text fallback remain documented; slider endpoint clipping is host-owned. Stable installation URL changes only after authorized publication and distribution.
 
-See [working audit](REDESIGN_WORKING_NOTES.md), [integration audit](SUNBIRD_INTEGRATION.md) and [user guide](../USER_GUIDE.md) for details.
+See [current candidate handoff](NEXT.md), [historical working audit](REDESIGN_WORKING_NOTES.md), [integration audit](SUNBIRD_INTEGRATION.md) and [user guide](../USER_GUIDE.md) for details.
