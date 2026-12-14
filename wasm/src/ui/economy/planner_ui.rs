@@ -238,18 +238,18 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     let current=match planner_context(t){
         Ok(c)=>c,
         Err(e)=>{
-            crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.observe(None)));
+            crate::account_state(|owned|crate::mutate_field(&owned.data.planner,|w|w.observe(None)));
             text(root,"Planner reference estimate unavailable.",TextStyle::Body,Some(GOLD))?;
             text(root,&planner_reason(e),TextStyle::Muted,None)?;
             draft.planner_form(root,pane==PlannerPane::Strategy)?;
             return Ok(());
         }
     };
-    crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.observe(Some(&current))));
+    crate::account_state(|owned|crate::mutate_field(&owned.data.planner,|w|w.observe(Some(&current))));
     let index=crate::account_state(|owned|owned.planner_payback.get());
     // A compact preview of the exact retained result, never of the draft.
     // Leave detailed tables below the editable form.
-    crate::account_state(|owned|crate::read_field(&owned.planner,|w|->Result<(),String>{
+    crate::account_state(|owned|crate::read_field(&owned.data.planner,|w|->Result<(),String>{
         let (r,outdated)=match w.view(Some(&current)){
             planner::View::Empty=>return Ok(()),
             planner::View::Current(r)=>(r,false),
@@ -293,7 +293,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             draft.calculation_button(root,Hook::PlannerCalculate,"Calculate strategy",true,allowed)?;
         },
         PlannerPane::Forecast=>{
-            let (ready,frozen)=crate::account_state(|owned|crate::read_field(&owned.planner,|w|(planner::max_ready(w,&current),planner::frozen_max_ready(w,&current))));
+            let (ready,frozen)=crate::account_state(|owned|crate::read_field(&owned.data.planner,|w|(planner::max_ready(w,&current),planner::frozen_max_ready(w,&current))));
             if current.remaining().count()==0{
                 text(root,"Current account already MAX.",TextStyle::Body,Some(GREEN))?;
             }else if !ready{
@@ -343,7 +343,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             PlannerPane::Payback=>planner_payback_result(root,r,index),
         }
     };
-    crate::account_state(|owned|crate::read_field(&owned.planner,|w|{
+    crate::account_state(|owned|crate::read_field(&owned.data.planner,|w|{
         match w.view(Some(&current)){
             planner::View::Empty=>{
                 text(root,"Planner reference snapshot",TextStyle::Label,None)?;
@@ -405,9 +405,9 @@ pub(crate) fn planner_press(tag:Hook)->Result<(),String>{
             crate::account_state(|owned|owned.planner_payback.set(match tag{Hook::PlannerPayback0=>0,Hook::PlannerPayback1=>1,Hook::PlannerPayback2=>2,_=>3}));
         },
         Hook::PlannerFrozenMaxCalculate if crate::account_state(|owned|owned.planner_pane.get())==PlannerPane::Forecast=>{
-            let current=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|planner_context(&t.view()))).ok();
+            let current=crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|planner_context(&t.view()))).ok();
             let ticket=perf_begin();
-            let result=crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.calculate_frozen_max(current.as_ref())));
+            let result=crate::account_state(|owned|crate::mutate_field(&owned.data.planner,|w|w.calculate_frozen_max(current.as_ref())));
             perf_task(ticket,planner::Task::MaxForecast,&result,true);
             match result{
                 Ok(planner::RunStatus::Computed{actions})=>write(Level::Info,&format!("Snowball Lab: frozen MAX calculation actions={actions}")),
@@ -428,7 +428,7 @@ pub(crate) fn planner_press(tag:Hook)->Result<(),String>{
                 },
                 _=>return Ok(()),
             };
-            let c=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|planner_context(&t.view())));
+            let c=crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|planner_context(&t.view())));
             match c{
                 Ok(c)=>{
                     if task==planner::Task::MaxForecast&&c.remaining().count()==0{return update(Hook::Economy);}
@@ -436,7 +436,7 @@ pub(crate) fn planner_press(tag:Hook)->Result<(),String>{
                         if c.remaining().levels[i]==0{return update(Hook::Economy);}
                     }
                     let ticket=perf_begin();
-                    let result=crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|match task{
+                    let result=crate::account_state(|owned|crate::mutate_field(&owned.data.planner,|w|match task{
                         planner::Task::Strategy(o)=>w.calculate_strategy_interactive(c,o),
                         _=>w.calculate_interactive(c,task),
                     }));
@@ -449,7 +449,7 @@ pub(crate) fn planner_press(tag:Hook)->Result<(),String>{
                         Err(_)=>notify("Planner calculation unavailable."),
                     }
                 },
-                Err(_)=>{crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.observe(None)));notify("Planner calculation unavailable.");}
+                Err(_)=>{crate::account_state(|owned|crate::mutate_field(&owned.data.planner,|w|w.observe(None)));notify("Planner calculation unavailable.");}
             }
         },
         _=>return Ok(()),

@@ -8,7 +8,7 @@ pub(crate) use endgame_ui::endgame_press;
 use planner_ui::planner_view;
 use endgame_ui::endgame_view;
 use crate::{
-    Hook, EconomySection, ACCOUNT, ACTION_EPOCH, PAGE, ICE, GOLD, GREEN, PREFERENCES, catalog, locale, progression, ui_state,
+    Hook, EconomySection, ACTION_EPOCH, PAGE, ICE, GOLD, GREEN, PREFERENCES, catalog, locale, progression, ui_state,
     decimal_ui, display_effect, effect_change, grouped, russian, tr,
 };
 use crate::board::utc;
@@ -26,9 +26,9 @@ fn remaining_view(root:&Node,t:&TrackerView,show_balance:bool)->Result<(),String
         text(root,"Fresh stats required for remaining cost.",TextStyle::Muted,None)?;
         return Ok(());
     };
-    let q=crate::account_state(|owned|crate::read_field(&owned.shop,Clone::clone));
-    let result=crate::account_state(|owned|owned.shop_evidence.get()).check().and_then(|_|crate::account_state(|owned|crate::read_field(&owned.history,|h|{
-        let account=ACCOUNT.with_borrow(|a|*a);
+    let q=crate::account_state(|owned|crate::read_field(&owned.data.shop,Clone::clone));
+    let result=crate::account_state(|owned|owned.data.shop_evidence.get()).check().and_then(|_|crate::account_state(|owned|crate::read_field(&owned.data.history,|h|{
+        let account=crate::account_state(|owned|owned.data.user);
         let quotes=h.as_ref().filter(|h|Some(h.account)==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
         catalog::remaining(s,q.as_ref(),quotes)
     })));
@@ -80,14 +80,14 @@ fn remaining_view(root:&Node,t:&TrackerView,show_balance:bool)->Result<(),String
     if !r.shovel_checked{
         text(root,"Shovel yield assumed from level; no matching shop.",TextStyle::Muted,None)?;
     }
-    if !ui_state::storage_count_known(crate::account_state(|owned|crate::read_field(&owned.history_status,|s|*s))){
+    if !ui_state::storage_count_known(crate::account_state(|owned|crate::read_field(&owned.data.history_status,|s|*s))){
         text(root,"Saved catalog unavailable.",TextStyle::Muted,None)?;
     }
     Ok(())
 }
 fn catalog_view(root:&Node,t:&TrackerView)->Result<(),String>{
-    let quotes=crate::account_state(|owned|crate::read_field(&owned.history,|h|h.as_ref().map(|h|h.quotes.clone()).unwrap_or_default()));
-    let q=crate::account_state(|owned|crate::read_field(&owned.shop,Clone::clone));
+    let quotes=crate::account_state(|owned|crate::read_field(&owned.data.history,|h|h.as_ref().map(|h|h.quotes.clone()).unwrap_or_default()));
+    let q=crate::account_state(|owned|crate::read_field(&owned.data.shop,Clone::clone));
     let matching=q.as_ref().zip(t.state.as_ref().filter(|_|t.stale.is_none()));
     let rows=catalog::rows(&quotes,matching);
     remaining_view(root,t,true)?;
@@ -100,7 +100,7 @@ fn catalog_view(root:&Node,t:&TrackerView)->Result<(),String>{
     if differences>0{
         text(root,&lf!("{} observed rows differ from reference.","{} наблюдаемых строк отличаются от справочника.",differences),TextStyle::Body,Some(GOLD))?;
     }
-    let status=crate::account_state(|owned|crate::read_field(&owned.history_status,|s|*s));
+    let status=crate::account_state(|owned|crate::read_field(&owned.data.history_status,|s|*s));
     if !ui_state::storage_count_known(status){
         text(root,"Saved catalog unavailable.",TextStyle::Muted,None)?;
     }
@@ -161,7 +161,7 @@ fn collect_policy_summary(root:&Node,policy:progression::CollectPolicy)->Result<
 }
 fn planner_active()->bool{economy_section_active(EconomySection::Planner)}
 fn economy_section_active(section:EconomySection)->bool{
-    let account=ACCOUNT.with_borrow(|a|*a);
+    let account=crate::account_state(|owned|owned.data.user);
     crate::account_state(|owned|crate::read_field(&owned.economy_section,|s|*s==section))&&
         PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy&&p.view.body_valid()
             &&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account))
@@ -203,12 +203,12 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         return Ok(());
     }
     let Some(s)=t.state.as_ref().filter(|_|t.stale.is_none()) else{
-        text(root,if ACCOUNT.with_borrow(|a|a.is_some()){"Run /stats for yourself, then Refresh."}else{"Waiting for account"},TextStyle::Body,Some(GOLD))?;return Ok(());
+        text(root,if crate::account_state(|owned|owned.data.user.is_some()){"Run /stats for yourself, then Refresh."}else{"Waiting for account"},TextStyle::Body,Some(GOLD))?;return Ok(());
     };
     if section==EconomySection::Shop{
         text(root,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Heading,Some(GOLD))?;
     }
-    let q=crate::account_state(|owned|crate::read_field(&owned.shop,Clone::clone));
+    let q=crate::account_state(|owned|crate::read_field(&owned.data.shop,Clone::clone));
     let input=q.as_ref().and_then(|q|q.input(s));
     if input.is_none()&&section==EconomySection::Shop{
         super::overview::stats_upgrades(root,t,s)?;
@@ -317,7 +317,7 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         text(root,"16 screening / 64 held-out runs per scenario. Each observed offer at most once; no unknown levels. Independent hits; existing collection deadline unchanged.",TextStyle::Muted,None)?;
         text(root,"Screening ties prefer shorter plans. Purchases require coins and consume the assumed action gap; comparison assumes an immediate purchase without that gap.",TextStyle::Muted,None)?;
     }
-    let result=crate::account_state(|owned|crate::mutate_field(&owned.model_cache,|cache|ModelCache::evaluate(cache,&i,timing)));
+    let result=crate::account_state(|owned|crate::mutate_field(&owned.data.model_cache,|cache|ModelCache::evaluate(cache,&i,timing)));
     let count=(0..=i.offers.len()).map(|k|(0..k).fold(1usize,|a,j|a*(i.offers.len()-j))).sum::<usize>();
     text(root,&lf!("{count} candidate sequences · {} hour horizon","Вариантов: {count} · горизонт {} ч",HORIZON/3600),TextStyle::Label,None)?;
     for (j,m) in result.iter().enumerate(){

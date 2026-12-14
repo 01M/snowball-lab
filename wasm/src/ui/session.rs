@@ -1,6 +1,6 @@
 //! Session presentation, retained history and explicit journal export.
 use crate::{
-    Hook, HistoryKind, SessionSection, ACCOUNT, PAGE, JOURNAL_FILTERS, PREFERENCES, ICE, GREEN, GOLD, VIOLET, archive_count, chart_text, decimal_ui,
+    Hook, HistoryKind, SessionSection, PAGE, JOURNAL_FILTERS, PREFERENCES, ICE, GREEN, GOLD, VIOLET, archive_count, chart_text, decimal_ui,
     display_span, grouped, history_controls, journal, journal_count, locale,
     notify, russian, sync_account, tr, ui_state,
 };
@@ -39,23 +39,23 @@ fn balance_scope()->BalanceWindow{
     match crate::account_state(|owned|owned.balance_scope.get()){
         Hook::Balance15m=>BalanceWindow::Minutes15,
         Hook::Balance1h=>BalanceWindow::Hour1,
-        Hook::BalanceCurrent=>BalanceWindow::Current(crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.segment))),
+        Hook::BalanceCurrent=>BalanceWindow::Current(crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|t.segment))),
         _=>BalanceWindow::All,
     }
 }
 pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     let (size,is_text)=crate::account_state(|owned|owned.balance_chart.get());let window=balance_scope();let details=crate::account_state(|owned|owned.session_details.get());
     let axis=crate::account_state(|owned|owned.balance_axis.get());
-    let data=crate::account_state(|owned|crate::read_field(&owned.journal,|j|j.as_ref().map(|j|(j.cumulative(),j.summary(),
+    let data=crate::account_state(|owned|crate::read_field(&owned.data.journal,|j|j.as_ref().map(|j|(j.cumulative(),j.summary(),
         match (axis,window){
             (BalanceAxis::Time,BalanceWindow::All)=>j.balance_plot(size),
             (BalanceAxis::Time,_)=>j.balance_plot_window(size,window),
             _=>j.balance_plot_axis(size,window,axis),
         },j.balance_coverage(window)))));
     let Some((total,s,plot,coverage))=data else{
-        text(root,crate::account_state(|owned|crate::read_field(&owned.journal_status,|s|s.label())),TextStyle::Muted,None)?;text(root,"Journal unavailable; no historical totals inferred.",TextStyle::Muted,None)?;return Ok(());
+        text(root,crate::account_state(|owned|crate::read_field(&owned.data.journal_status,|s|s.label())),TextStyle::Muted,None)?;text(root,"Journal unavailable; no historical totals inferred.",TextStyle::Muted,None)?;return Ok(());
     };
-    let status=crate::account_state(|owned|crate::read_field(&owned.journal_status,|s|*s));
+    let status=crate::account_state(|owned|crate::read_field(&owned.data.journal_status,|s|*s));
     if s.observations==0{
         text(root,status.label(),TextStyle::Muted,None)?;
         text(root,if ui_state::storage_count_known(status){"No retained observations yet."}else{"Journal unavailable; no historical totals inferred."},TextStyle::Muted,None)?;
@@ -86,7 +86,7 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     }
     root.insert(&scopes,None);
     text(root,"Chart periods end at last receipt; totals unchanged.",TextStyle::Muted,None)?;
-    if matches!(window,BalanceWindow::Current(_))&&crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.stale.is_some())){
+    if matches!(window,BalanceWindow::Current(_))&&crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|t.stale.is_some())){
         text(root,"Current segment paused; saved observations only.",TextStyle::Muted,Some(GOLD))?;
     }
     if let Some(p)=plot{
@@ -160,13 +160,13 @@ pub(crate) fn export_journal(tag:Hook)->Result<(),String>{
     // Only an explicit press on the journal screen may copy this account's data.
     if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))
         ||crate::account_state(|owned|crate::read_field(&owned.session_section,|v|*v!=SessionSection::Journal)){return Ok(());}
-    let previous=ACCOUNT.with_borrow(|a|*a);
+    let previous=crate::account_state(|owned|owned.data.user);
     let account=sync_account();
     if account.is_none()||account!=previous{
         notify("Account changed; reopen the journal");
         return Ok(());
     }
-    let data=crate::account_state(|owned|crate::read_field(&owned.journal,|j|j.as_ref().filter(|j|Some(j.account)==account&&!j.entries.is_empty()).map(|j|{
+    let data=crate::account_state(|owned|crate::read_field(&owned.data.journal,|j|j.as_ref().filter(|j|Some(j.account)==account&&!j.entries.is_empty()).map(|j|{
         if tag==Hook::ExportJournalJson{j.export_json()}else{j.export_csv()}
     })));
     if let Some(data)=data{
@@ -178,7 +178,7 @@ pub(crate) fn export_journal(tag:Hook)->Result<(),String>{
 pub(crate) fn journal_view(root:&Node)->Result<(),String>{
     let kind=HistoryKind::Journal;
     let filter=crate::account_state(|owned|owned.journal_filter.get());
-    let (p,rows,total)=crate::account_state(|owned|crate::read_field(&owned.journal,|j|{
+    let (p,rows,total)=crate::account_state(|owned|crate::read_field(&owned.data.journal,|j|{
         let p=kind.slice(j.as_ref().map_or(0,journal_count));
         let rows=j.as_ref().map(|j|p.newest_matching(&j.entries,|r|filter.matches(r.event)).cloned().collect::<Vec<_>>()).unwrap_or_default();
         (p,rows,j.as_ref().map_or(0,|j|j.entries.len()))
@@ -200,7 +200,7 @@ pub(crate) fn journal_view(root:&Node)->Result<(),String>{
     if filter==journal::EventFilter::Throws{text(root,"Includes cooldown and empty-inventory responses.",TextStyle::Muted,None)?;}
     history_controls(root,kind,p)?;
     if rows.is_empty(){
-        let status=crate::account_state(|owned|crate::read_field(&owned.journal_status,|s|*s));
+        let status=crate::account_state(|owned|crate::read_field(&owned.data.journal_status,|s|*s));
         text(root,if total>0{"No observations match this filter."}else if ui_state::storage_count_known(status){"No saved observations yet."}else{"Journal history unavailable."},TextStyle::Muted,None)?;
     }
     else{
@@ -224,7 +224,7 @@ pub(crate) fn journal_view(root:&Node)->Result<(),String>{
     }
     text(root,"Newest first · receipt times · ┃ segment change within page.",TextStyle::Muted,None)?;
     text(root,"Unobserved events are not reconstructed; older recorded events may be evicted.",TextStyle::Muted,None)?;
-    let status=crate::account_state(|owned|crate::read_field(&owned.journal_status,|s|*s));
+    let status=crate::account_state(|owned|crate::read_field(&owned.data.journal_status,|s|*s));
     if ui_state::storage_display(status).1{text(root,status.label(),TextStyle::Muted,Some(GOLD))?;}
     Ok(())
 }
@@ -276,7 +276,7 @@ pub(crate) fn session_review(root:&Node,t:&TrackerView,s:&Stats,archive:Option<&
     (||->Result<(),String>{
     if details{text(root,t.reconciliation,TextStyle::Body,Some(ICE))?;}
     text(root,"Current observation segment",TextStyle::Heading,Some(ICE))?;
-    let span=crate::account_state(|owned|owned.observation_span.get());
+    let span=crate::account_state(|owned|owned.data.observation_span.get());
     if span.bounds().is_some(){
         let elapsed=span.elapsed().map_or(tr("Unavailable (clock moved backwards)").to_owned(),display_span);
         text(root,&lf!("Observation span: {elapsed}{} · includes idle time","Интервал наблюдений: {elapsed}{} · включая простой",tr(if t.stale.is_some(){" · paused"}else{""})),TextStyle::Body,Some(ICE))?;

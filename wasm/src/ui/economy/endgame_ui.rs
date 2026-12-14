@@ -1,6 +1,6 @@
 //! Endgame reference and retained-observation comparison presentation.
 use crate::{
-    Hook, EconomySection, ACCOUNT, PREFERENCES, ICE, GOLD, GREEN, catalog, endgame, locale, performance, planner,
+    Hook, EconomySection, PREFERENCES, ICE, GOLD, GREEN, catalog, endgame, locale, performance, planner,
     progression, ui_state, display_span, grouped, perf_begin,
     perf_end, planner_context, receipt_label, russian, tr, scenario::{Edit,Field},
 };
@@ -18,11 +18,11 @@ fn endgame_inventory(t:&TrackerView)->Option<u32>{
     (c.remaining().count()==0).then(||c.start().balls())
 }
 fn endgame_observation(interval:u32,policy:progression::CollectPolicy)->Result<endgame::Comparison,endgame::ObservationError>{
-    let account=ACCOUNT.with_borrow(|a|*a).ok_or(endgame::ObservationError::NoFreshStats)?;
-    let observed=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|crate::account_state(|owned|crate::read_field(&owned.shop,|q|crate::account_state(|owned|crate::read_field(&owned.history,|h|{
+    let account=crate::account_state(|owned|owned.data.user).ok_or(endgame::ObservationError::NoFreshStats)?;
+    let observed=crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|crate::account_state(|owned|crate::read_field(&owned.data.shop,|q|crate::account_state(|owned|crate::read_field(&owned.data.history,|h|{
         let quotes=h.as_ref().filter(|h|h.account==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
-        crate::account_state(|owned|crate::read_field(&owned.journal,|j|endgame::observe_with_evidence(account,t,j.as_ref(),q.as_ref(),quotes,
-            crate::account_state(|owned|owned.shop_evidence.get()),crate::account_state(|owned|owned.journal_coverage.get()))))
+        crate::account_state(|owned|crate::read_field(&owned.data.journal,|j|endgame::observe_with_evidence(account,t,j.as_ref(),q.as_ref(),quotes,
+            crate::account_state(|owned|owned.data.shop_evidence.get()),crate::account_state(|owned|owned.data.journal_coverage.get()))))
     }))))))?;
     endgame::compare_with_policy(observed,interval,policy)
 }
@@ -115,7 +115,7 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             text(root,"Reference projection does not require personal history.",TextStyle::Muted,None)?;
         },
     }
-    let (status,warning)=ui_state::storage_display(crate::account_state(|owned|crate::read_field(&owned.journal_status,|s|*s)));
+    let (status,warning)=ui_state::storage_display(crate::account_state(|owned|crate::read_field(&owned.data.journal_status,|s|*s)));
     if warning||crate::account_state(|owned|owned.economy_details.get()){
         text(root,&lf!("Journal storage: {}","Хранилище журнала: {}",tr(status)),TextStyle::Muted,if warning{Some(GOLD)}else{None})?;
     }
@@ -132,7 +132,7 @@ pub(crate) fn endgame_press(tag:Hook)->Result<(),String>{
         Hook::EndgameBallsUp=>Edit::Step(Field::Balls,1),
         Hook::EndgameEmpty=>Edit::Step(Field::Balls,i32::MIN),
         Hook::EndgameFull=>Edit::Step(Field::Balls,i32::MAX),
-        Hook::EndgameCopyInventory=>match crate::account_state(|owned|crate::read_field(&owned.tracker,|t|endgame_inventory(&t.view()))){
+        Hook::EndgameCopyInventory=>match crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|endgame_inventory(&t.view()))){
             Some(balls)=>Edit::Set(Field::Balls,balls),None=>return Ok(()),
         },
         Hook::EndgameCollectAny=>Edit::Policy(progression::CollectPolicy::AnySpace),

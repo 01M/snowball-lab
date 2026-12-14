@@ -463,7 +463,7 @@ mod tests{
     }
     #[test]fn diagnostic_storage_presentation_preserves_uncertainty(){
         for (status,label,warning) in [
-            (StorageStatus::NotLoaded,StorageStatus::Unloaded,false),
+            (StorageStatus::NotLoaded,"Not loaded",false),
             (StorageStatus::JournalLoaded,"Loaded",false),
             (StorageStatus::LegacyLoaded,"Legacy loaded",false),
             (StorageStatus::RankCorrectionQueued,"Queued · unconfirmed",false),

@@ -1,5 +1,6 @@
 //! Snowball Bot observer, local history and offline economy.
 mod core;
+mod account;
 mod archive;
 mod board;
 mod economy;
@@ -22,11 +23,11 @@ mod persistence;
 use locale::Language;
 use ui_state::StorageStatus;
 use crate::journal::Journal;
-use crate::history::{History,Rank};
-use crate::economy::{Shop,ModelCache,Timing};
+use crate::history::History;
+use crate::economy::Timing;
 use crate::board::{Board,Metric,Window,utc,PlotSize};
 use crate::archive::Archive;
-use crate::core::{Tracker,TrackerView};
+use crate::core::TrackerView;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use exports::sunbird::plugin::ui_handler::Event;
@@ -96,17 +97,7 @@ struct Page {
 // Own all account-local data and view choices together. Inner cells preserve
 // the existing short independent borrows; only account switching replaces the owner.
 struct AccountState {
-    update_ignored: Cell<u32>,
-    update_uncertain: Cell<u32>,
-    update_routed: Cell<u32>,
-    owner_verified: Cell<u32>,
-    owner_foreign: Cell<u32>,
-    owner_unverified: Cell<u32>,
-    restored_skipped: Cell<u32>,
-    perf_enabled: Cell<bool>,
-    perf: RefCell<performance::Report>,
-    freshness: Cell<ui_state::Freshness>,
-    observation_span: Cell<ui_state::ObservationSpan>,
+    data: account::AccountData,
     trend_chart: Cell<(PlotSize,bool)>,
     balance_chart: Cell<(PlotSize,bool)>,
     balance_scope: Cell<Hook>,
@@ -123,47 +114,21 @@ struct AccountState {
     archive_page: Cell<usize>,
     journal_filter: Cell<journal::EventFilter>,
     archive_throws: Cell<bool>,
-    tracker: RefCell<Tracker>,
-    archive: RefCell<Option<Archive>>,
-    journal: RefCell<Option<Journal>>,
-    journal_coverage: Cell<endgame::Coverage>,
-    journal_status: RefCell<StorageStatus>,
     session_section: RefCell<SessionSection>,
-    history: RefCell<Option<History>>,
-    history_status: RefCell<StorageStatus>,
     board_section: RefCell<BoardSection>,
-    personal: RefCell<[Option<Rank>;3]>,
-    extra_rank: RefCell<[Option<History>;2]>,
-    extra_rank_status: RefCell<[StorageStatus;2]>,
     board_metric: RefCell<Metric>,
     board_window: RefCell<Window>,
-    shop: RefCell<Option<Shop>>,
-    shop_evidence: Cell<catalog::ShopEvidence>,
     economy_section: RefCell<EconomySection>,
     timing: RefCell<Timing>,
-    model_cache: RefCell<Option<ModelCache>>,
-    planner: RefCell<planner::Workspace>,
     planner_settings: Cell<planner::Settings>,
     planner_objective: Cell<optimizer::Objective>,
     planner_pane: Cell<PlannerPane>,
     planner_payback: Cell<usize>,
     endgame_settings: Cell<endgame::Settings>,
-    shop_status: RefCell<&'static str>,
-    save_status: RefCell<StorageStatus>,
 }
 impl AccountState{
-    fn new()->Self{Self{
-        update_ignored: Cell::new(0),
-        update_uncertain: Cell::new(0),
-        update_routed: Cell::new(0),
-        owner_verified: Cell::new(0),
-        owner_foreign: Cell::new(0),
-        owner_unverified: Cell::new(0),
-        restored_skipped: Cell::new(0),
-        perf_enabled: Cell::new(false),
-        perf: RefCell::new(performance::Report::new()),
-        freshness: Cell::new(ui_state::Freshness::default()),
-        observation_span: Cell::new(ui_state::ObservationSpan::default()),
+    fn new(user:Option<u64>)->Self{Self{
+        data: account::AccountData::new(user),
         trend_chart: Cell::new((PlotSize::Wide,false)),
         balance_chart: Cell::new((PlotSize::Wide,true)),
         balance_scope: Cell::new(Hook::BalanceAll),
@@ -180,33 +145,17 @@ impl AccountState{
         archive_page: Cell::new(0),
         journal_filter: Cell::new(journal::EventFilter::All),
         archive_throws: Cell::new(false),
-        tracker: RefCell::new(Tracker::default()),
-        archive: RefCell::new(None),
-        journal: RefCell::new(None),
-        journal_coverage: Cell::new(endgame::Coverage::new()),
-        journal_status: RefCell::new(StorageStatus::NotLoaded),
         session_section: RefCell::new(SessionSection::Review),
-        history: RefCell::new(None),
-        history_status: RefCell::new(StorageStatus::NotLoaded),
         board_section: RefCell::new(BoardSection::Scores),
-        personal: RefCell::new([None,None,None]),
-        extra_rank: RefCell::new([None,None]),
-        extra_rank_status: RefCell::new([StorageStatus::NotLoaded;2]),
         board_metric: RefCell::new(Metric::Hits),
         board_window: RefCell::new(Window::H1),
-        shop: RefCell::new(None),
-        shop_evidence: Cell::new(catalog::ShopEvidence::new()),
         economy_section: RefCell::new(EconomySection::Shop),
         timing: RefCell::new(Timing::DEFAULT),
-        model_cache: RefCell::new(None),
-        planner: RefCell::new(planner::Workspace::new()),
         planner_settings: Cell::new(planner::Settings::DEFAULT),
         planner_objective: Cell::new(optimizer::Objective::Hits),
         planner_pane: Cell::new(PlannerPane::Strategy),
         planner_payback: Cell::new(0),
         endgame_settings: Cell::new(endgame::Settings::DEFAULT),
-        shop_status: RefCell::new("Waiting for shop"),
-        save_status: RefCell::new(StorageStatus::NotLoaded),
     }}
 }
 
@@ -229,7 +178,7 @@ fn public_boards<R>(f:impl FnOnce(&PublicBoards)->R)->R{PUBLIC_BOARDS.with(f)}
 fn read_field<T,R>(field:&RefCell<T>,f:impl FnOnce(&T)->R)->R{f(&field.borrow())}
 fn mutate_field<T,R>(field:&RefCell<T>,f:impl FnOnce(&mut T)->R)->R{f(&mut field.borrow_mut())}
 thread_local! {
-    static ACCOUNT_STATE: RefCell<AccountState> = RefCell::new(AccountState::new());
+    static ACCOUNT_STATE: RefCell<AccountState> = RefCell::new(AccountState::new(None));
     static PUBLIC_BOARDS: PublicBoards = PublicBoards::new();
     static UI_GENERATION: Cell<u32> = const { Cell::new(0) };
     static HEADER: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
@@ -251,7 +200,6 @@ thread_local! {
     static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
     static LIVE_REFRESH: Cell<ui_state::LiveRefresh> = const { Cell::new(ui_state::LiveRefresh::new()) };
     // Counts only in-scope bot updates or updates to a known personal response.
-    static ACCOUNT: RefCell<Option<u64>> = const { RefCell::new(None) };
     static ACTION_EPOCH: Cell<ui_state::ActionEpoch> = Cell::new(ui_state::ActionEpoch::default());
     static SUBS: RefCell<Vec<Subscription>> = const { RefCell::new(Vec::new()) };
 }
@@ -317,12 +265,12 @@ const JOURNAL_FILTERS:[(Hook,journal::EventFilter,&str);5]=[
 fn journal_count(j:&Journal)->usize{let f=crate::account_state(|owned|owned.journal_filter.get());j.entries.iter().filter(|r|f.matches(r.event)).count()}
 fn archive_count(a:&Archive)->usize{let only=crate::account_state(|owned|owned.archive_throws.get());a.records.iter().filter(|r|!only||r.has_throws()).count()}
 fn rank_count(metric:Metric)->usize{
-    if metric==Metric::Hits{crate::account_state(|owned|crate::read_field(&owned.history,|h|h.as_ref().map_or(0,|h|h.ranks.len())))}
-    else{crate::account_state(|owned|crate::read_field(&owned.extra_rank,|h|h[metric.index()-1].as_ref().map_or(0,|h|h.ranks.len())))}
+    if metric==Metric::Hits{crate::account_state(|owned|crate::read_field(&owned.data.history,|h|h.as_ref().map_or(0,|h|h.ranks.len())))}
+    else{crate::account_state(|owned|crate::read_field(&owned.data.extra_rank,|h|h[metric.index()-1].as_ref().map_or(0,|h|h.ranks.len())))}
 }
 fn move_history(tag:Hook)->Result<(),String>{
     // Do not apply a queued body action to a different account.
-    let previous=ACCOUNT.with_borrow(|a|*a);
+    let previous=crate::account_state(|owned|owned.data.user);
     let account=sync_account();
     let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|p.screen));
     if account!=previous{return if let Some(screen)=screen{update(screen)}else{Ok(())};}
@@ -335,9 +283,9 @@ fn move_history(tag:Hook)->Result<(),String>{
     };
     let Some(i)=kind.hooks().iter().position(|&h|h==tag)else{return Ok(());};
     let total=match kind{
-        HistoryKind::Journal=>crate::account_state(|owned|crate::read_field(&owned.journal,|j|j.as_ref().map_or(0,journal_count))),
+        HistoryKind::Journal=>crate::account_state(|owned|crate::read_field(&owned.data.journal,|j|j.as_ref().map_or(0,journal_count))),
         HistoryKind::Rank=>rank_count(crate::account_state(|owned|crate::read_field(&owned.board_metric,|m|*m))),
-        HistoryKind::Archive=>crate::account_state(|owned|crate::read_field(&owned.archive,|a|a.as_ref().map_or(0,archive_count))),
+        HistoryKind::Archive=>crate::account_state(|owned|crate::read_field(&owned.data.archive,|a|a.as_ref().map_or(0,archive_count))),
     };
     let current=kind.slice(total);
     let p=current.moved([ui_state::PageMove::Newest,ui_state::PageMove::Newer,ui_state::PageMove::Older,ui_state::PageMove::Oldest][i]);
@@ -352,26 +300,26 @@ fn receipt_label(time:u64,clock:u64)->String{
     }
 }
 fn planner_context(t:&TrackerView)->Result<planner::Context,planner::ContextError>{
-    let account=ACCOUNT.with_borrow(|a|*a).ok_or(planner::ContextError::NoAccount)?;
+    let account=crate::account_state(|owned|owned.data.user).ok_or(planner::ContextError::NoAccount)?;
     let scope=planner::Scope{account,epoch:ACTION_EPOCH.get().account};
-    crate::account_state(|owned|crate::read_field(&owned.shop,|q|crate::account_state(|owned|crate::read_field(&owned.history,|h|{
+    crate::account_state(|owned|crate::read_field(&owned.data.shop,|q|crate::account_state(|owned|crate::read_field(&owned.data.history,|h|{
         let quotes=h.as_ref().filter(|h|h.account==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
         let saved_available=h.as_ref().is_some_and(|h|h.account==account)&&
-            ui_state::storage_count_known(crate::account_state(|owned|crate::read_field(&owned.history_status,|s|*s)));
+            ui_state::storage_count_known(crate::account_state(|owned|crate::read_field(&owned.data.history_status,|s|*s)));
         planner::Context::from_evidence(scope,t,q.as_ref(),quotes,crate::account_state(|owned|owned.planner_settings.get()),
-            crate::account_state(|owned|owned.shop_evidence.get()),saved_available)
+            crate::account_state(|owned|owned.data.shop_evidence.get()),saved_available)
     }))))
 }
 // No implicit heavy Planner calculation on gateway events. Discard invalid
 // evidence even with the panel closed; retain valid same-account snapshots.
 fn perf_begin()->Option<(u64,u64)>{
-    crate::account_state(|owned|owned.perf_enabled.get()).then(||(now(),ACTION_EPOCH.get().account))
+    crate::account_state(|owned|owned.data.perf_enabled.get()).then(||(now(),ACTION_EPOCH.get().account))
 }
 fn perf_end(ticket:Option<(u64,u64)>,metric:performance::Metric,ok:bool,actions:u64){
     if let Some((start,epoch))=ticket{
-        if crate::account_state(|owned|owned.perf_enabled.get())&&epoch==ACTION_EPOCH.get().account{
+        if crate::account_state(|owned|owned.data.perf_enabled.get())&&epoch==ACTION_EPOCH.get().account{
             let end=now();
-            crate::account_state(|owned|crate::mutate_field(&owned.perf,|r|r.record(metric,start,end,ok,actions)));
+            crate::account_state(|owned|crate::mutate_field(&owned.data.perf,|r|r.record(metric,start,end,ok,actions)));
         }
     }
 }
@@ -384,10 +332,10 @@ fn perf_task(ticket:Option<(u64,u64)>,task:planner::Task,result:&Result<planner:
     perf_end(ticket,metric,result.is_ok(),actions);
 }
 fn planner_observe(){
-    if !crate::account_state(|owned|crate::read_field(&owned.planner,|w|w.has_snapshot())){return;}
+    if !crate::account_state(|owned|crate::read_field(&owned.data.planner,|w|w.has_snapshot())){return;}
     let ticket=perf_begin();
-    let c=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|planner_context(&t.view()))).ok();
-    crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.observe(c.as_ref())));
+    let c=crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|planner_context(&t.view()))).ok();
+    crate::account_state(|owned|crate::mutate_field(&owned.data.planner,|w|w.observe(c.as_ref())));
     // A revalidation that clears invalid evidence still completed its work.
     perf_end(ticket,performance::Metric::Revalidate,true,0);
 }
@@ -450,9 +398,9 @@ fn content_actions(root:&Node,screen:Hook)->Result<(),String>{
     Ok(())
 }
 fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
-    let t=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.view()));
+    let t=crate::account_state(|owned|crate::read_field(&owned.data.tracker,|t|t.view()));
     let root=compact_column()?;
-    let save_status=crate::account_state(|owned|crate::read_field(&owned.save_status,|s|*s));
+    let save_status=crate::account_state(|owned|crate::read_field(&owned.data.save_status,|s|*s));
     // The modal title carries the version; all screens start with their
     // own navigation/content, not a duplicate build label.
     if screen==Hook::Diagnostics{
@@ -473,7 +421,7 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
         }
         if section==SessionSection::Analytics{journal_summary_view(&root)?;return Ok(root);}
     }
-    let archive=if screen==Hook::Session||t.state.is_none(){crate::account_state(|owned|crate::read_field(&owned.archive,Clone::clone))}else{None};
+    let archive=if screen==Hook::Session||t.state.is_none(){crate::account_state(|owned|crate::read_field(&owned.data.archive,Clone::clone))}else{None};
     let Some(s)=t.state.as_ref() else{
         if let Some(r)=archive.as_ref().and_then(Archive::last){
             text(&root,"HISTORICAL · Not current · Fresh /stats required",TextStyle::Heading,Some(GOLD))?;
@@ -494,7 +442,7 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
             text(&root,"Historical segment is not resumed or added to the current session.",TextStyle::Muted,None)?;
             divider(&root)?;
         }
-        let has_account=ACCOUNT.with_borrow(|a|a.is_some());
+        let has_account=crate::account_state(|owned|owned.data.user.is_some());
         overview_status_row(&root,screen,|status|{
             if has_account{text(status,"Waiting for a fresh self /stats",TextStyle::Heading,Some(ICE))}
             else{text(status,"Waiting for account",TextStyle::Heading,Some(GOLD))}
@@ -565,7 +513,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     root.insert(&body_host,None);
     if let Some(action)=&scenario_action{root.insert(action,None);}
     let mounted = open_page(concat!("Snowball Lab · ",env!("CARGO_PKG_VERSION")), &root).map_err(|e| e.name().to_owned())?;
-    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:ACCOUNT.with_borrow(|a|*a), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario, scenario_action, root_generation }));
+    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:crate::account_state(|owned|owned.data.user), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario, scenario_action, root_generation }));
     remember_screen(screen);
     Ok(())
 }
@@ -625,7 +573,7 @@ fn update(screen: Hook) -> Result<(), String> {
         p.scenario_action=scenario_action;
         let previous=p.screen;
         p.screen = screen;
-        p.account=ACCOUNT.with_borrow(|a|*a);
+        p.account=crate::account_state(|owned|owned.data.user);
         p.account_epoch=ACTION_EPOCH.get().account;
         remember_screen(screen);
         p.view.body_ready();
@@ -670,7 +618,7 @@ fn overview_status_row(root:&Node,screen:Hook,render:impl FnOnce(&Node)->Result<
     Ok(())
 }
 fn live_screen()->Option<Hook>{
-    let account=ACCOUNT.with_borrow(|a|*a);
+    let account=crate::account_state(|owned|owned.data.user);
     let epoch=ACTION_EPOCH.get().account;
     PAGE.with_borrow(|slot|slot.as_ref().filter(|p|account.is_some()&&p.account==account
         &&p.account_epoch==epoch&&p.view.body_valid()&&live_scope(p.screen)).map(|p|p.screen))
@@ -930,7 +878,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.34",
+    version: "2.2.1-dev.35",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.2",

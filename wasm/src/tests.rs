@@ -1,4 +1,5 @@
 mod core;
+mod account;
 mod archive;
 mod board;
 mod economy;

@@ -18,13 +18,13 @@ fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
     let kind=HistoryKind::Rank;
     text(root,"My rank history",TextStyle::Heading,Some(ICE))?;
     let rows=if metric==Metric::Hits{
-        crate::account_state(|owned|crate::read_field(&owned.history,|h|h.as_ref().map(|h|h.ranks.clone()).unwrap_or_default()))
+        crate::account_state(|owned|crate::read_field(&owned.data.history,|h|h.as_ref().map(|h|h.ranks.clone()).unwrap_or_default()))
     }else{
-        crate::account_state(|owned|crate::read_field(&owned.extra_rank,|h|h[metric.index()-1].as_ref().map(|h|h.ranks.clone()).unwrap_or_default()))
+        crate::account_state(|owned|crate::read_field(&owned.data.extra_rank,|h|h[metric.index()-1].as_ref().map(|h|h.ranks.clone()).unwrap_or_default()))
     };
     let p=kind.slice(rows.len());
     if rows.is_empty(){
-        let status=if metric==Metric::Hits{crate::account_state(|owned|crate::read_field(&owned.history_status,|s|*s))}else{crate::account_state(|owned|crate::read_field(&owned.extra_rank_status,|s|s[metric.index()-1]))};
+        let status=if metric==Metric::Hits{crate::account_state(|owned|crate::read_field(&owned.data.history_status,|s|*s))}else{crate::account_state(|owned|crate::read_field(&owned.data.extra_rank_status,|s|s[metric.index()-1]))};
         text(root,status.label(),TextStyle::Muted,None)?;
         text(root,if ui_state::storage_count_known(status){"No saved personal rank in this category yet. Run /leaderboard for yourself."}else{"Saved personal rank history unavailable."},TextStyle::Muted,None)?;return Ok(());
     }
@@ -48,11 +48,11 @@ fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
     root.insert(&table,None);text(root,"Historical personal responses · newest first. Refresh may shift rows as new observations arrive.",TextStyle::Muted,None)?;Ok(())
 }
 fn personal_rank_view(root:&Node,metric:Metric,latest:Option<u64>)->Result<(),String>{
-    let live=crate::account_state(|owned|crate::read_field(&owned.personal,|p|p[metric.index()].clone()));
+    let live=crate::account_state(|owned|crate::read_field(&owned.data.personal,|p|p[metric.index()].clone()));
     let saved=if metric==Metric::Hits{
-        crate::account_state(|owned|crate::read_field(&owned.history,|h|h.as_ref().and_then(|h|h.ranks.last()).cloned()))
+        crate::account_state(|owned|crate::read_field(&owned.data.history,|h|h.as_ref().and_then(|h|h.ranks.last()).cloned()))
     }else{
-        crate::account_state(|owned|crate::read_field(&owned.extra_rank,|h|h[metric.index()-1].as_ref().and_then(|h|h.ranks.last()).cloned()))
+        crate::account_state(|owned|crate::read_field(&owned.data.extra_rank,|h|h[metric.index()-1].as_ref().and_then(|h|h.ranks.last()).cloned()))
     };
     if let Some((r,current))=display_rank(live.as_ref(),saved.as_ref(),latest){
         let rank=format!("#{}",r.rank);let score=grouped(u128::from(r.hits));
