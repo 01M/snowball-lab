@@ -72,7 +72,7 @@ const BOARD_SECTIONS:[(Hook,BoardSection,&str);3]=[
     (Hook::BoardHistory,BoardSection::History,"My rank history"),
 ];
 const SESSION_SECTIONS:[(Hook,SessionSection,&str);3]=[
-    (Hook::SessionReview,SessionSection::Review,"Current segment"),
+    (Hook::SessionReview,SessionSection::Review,"Segments"),
     (Hook::SessionAnalytics,SessionSection::Analytics,"Saved analytics"),
     (Hook::SessionJournal,SessionSection::Journal,"Event journal"),
 ];
@@ -304,62 +304,69 @@ fn planner_observe(){
     // A revalidation that clears invalid evidence still completed its work.
     perf_end(ticket,performance::Metric::Revalidate,true,0);
 }
-// Secondary controls are siblings of the scroll host. A short outer
-// modal may still scroll; host layout needs live verification.
+// Only destinations belong to the persistent secondary navigation.
+// Use a single wrapping row of direct siblings, not nested wrapping rows.
+// The host may wrap long localized labels on narrow windows.
 fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
     if !matches!(screen,Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics){return Ok(None);}
-    let root=compact_column()?;
-    let nav=row()?;
+    let nav=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
     match screen{
         Hook::Leaderboard=>{
-            let metric=BOARD_METRIC.with_borrow(|m|*m);
             let section=BOARD_SECTION.with_borrow(|s|*s);
-            let categories=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
-            for (tag,m) in METRIC_TABS{categories.insert(&node(tag,button(m.label(),m==metric))?,None);}
-            nav.insert(&categories,None);
-            let views=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
-            for (tag,s,label) in BOARD_SECTIONS{views.insert(&node(tag,button(label,s==section))?,None);}
-            nav.insert(&views,None);
-            root.insert(&nav,None);
-            if section!=BoardSection::History{
-                let periods=row()?;let window=BOARD_WINDOW.with_borrow(|w|*w);
-                for (tag,w) in WINDOW_TABS{periods.insert(&node(tag,button(w.label(),w==window))?,None);}
-                periods.insert(&node(Hook::BoardDetails,button(if BOARD_DETAILS.get(){"Hide methodology"}else{"Show methodology"},BOARD_DETAILS.get()))?,None);
-                root.insert(&periods,None);
-            }
+            for (tag,s,label) in BOARD_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
         },
         Hook::Session=>{
             let section=SESSION_SECTION.with_borrow(|s|*s);
             for (tag,s,label) in SESSION_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
-            if section!=SessionSection::Journal{nav.insert(&node(Hook::SessionDetails,button(if SESSION_DETAILS.get(){"Hide methodology"}else{"Show methodology"},SESSION_DETAILS.get()))?,None);}
-            root.insert(&nav,None);
         },
         Hook::Economy=>{
             let section=ECONOMY_SECTION.with_borrow(|s|*s);
-            // All existing section hooks remain visible and reachable.
-            // Separate core workflows from reference/legacy tools.
-            for &(tag,s,label) in &ECONOMY_SECTIONS[..3]{
-                nav.insert(&node(tag,button(label,s==section))?,None);
-            }
-            root.insert(&nav,None);
-            let tools=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
-            for &(tag,s,label) in &ECONOMY_SECTIONS[3..]{
-                tools.insert(&node(tag,button(label,s==section))?,None);
-            }
-            tools.insert(&node(Hook::EconomyDetails,button(if ECONOMY_DETAILS.get(){"Hide methodology"}else{"Show methodology"},ECONOMY_DETAILS.get()))?,None);
-            root.insert(&tools,None);
+            for (tag,s,label) in ECONOMY_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
         },
         Hook::Diagnostics=>{
             for (tag,label) in DIAGNOSTIC_SECTIONS{nav.insert(&node(tag,button(label,DIAGNOSTIC_SECTION.get()==tag))?,None);}
-            if DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticSettings{
-                nav.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
-                nav.insert(&node(Hook::DiagnosticDetails,button(if DIAGNOSTIC_DETAILS.get(){"Hide details"}else{"Show details"},DIAGNOSTIC_DETAILS.get()))?,None);
-            }
-            root.insert(&nav,None);
         },
         _=>{},
     }
-    Ok(Some(root))
+    Ok(Some(nav))
+}
+// Filters belong to the scrollable leaderboard content, not the modal chrome.
+// Category and window are independent choices; history has no window filter.
+fn leaderboard_filters(root:&Node)->Result<(),String>{
+    let controls=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
+    let metric=BOARD_METRIC.with_borrow(|m|*m);
+    text(&controls,"Metric",TextStyle::Label,None)?;
+    for (tag,m) in METRIC_TABS{controls.insert(&node(tag,button(m.label(),m==metric))?,None);}
+    if BOARD_SECTION.with_borrow(|s|*s!=BoardSection::History){
+        text(&controls,"Period",TextStyle::Label,None)?;
+        let window=BOARD_WINDOW.with_borrow(|w|*w);
+        for (tag,w) in WINDOW_TABS{controls.insert(&node(tag,button(w.label(),w==window))?,None);}
+    }
+    root.insert(&controls,None);
+    Ok(())
+}
+// Methodology and exports are actions, not destinations. Append them to
+// the content even on empty/unavailable views so they remain reachable.
+fn content_actions(root:&Node,screen:Hook)->Result<(),String>{
+    let details=match screen{
+        Hook::Leaderboard if BOARD_SECTION.with_borrow(|s|*s!=BoardSection::History)=>Some((Hook::BoardDetails,BOARD_DETAILS.get())),
+        Hook::Session if SESSION_SECTION.with_borrow(|s|*s!=SessionSection::Journal)=>Some((Hook::SessionDetails,SESSION_DETAILS.get())),
+        Hook::Economy=>Some((Hook::EconomyDetails,ECONOMY_DETAILS.get())),
+        _=>None,
+    };
+    if let Some((tag,expanded))=details{
+        let actions=row()?;
+        actions.insert(&node(tag,button(if expanded{"Hide methodology"}else{"Show methodology"},false))?,None);
+        divider(root)?;
+        root.insert(&actions,None);
+    }else if screen==Hook::Diagnostics&&DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticSettings{
+        let actions=row()?;
+        actions.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
+        actions.insert(&node(Hook::DiagnosticDetails,button(if DIAGNOSTIC_DETAILS.get(){"Hide details"}else{"Show details"},false))?,None);
+        divider(root)?;
+        root.insert(&actions,None);
+    }
+    Ok(())
 }
 fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
     sync_account();
@@ -372,7 +379,7 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
         diagnostics_view(&root,&t)?;
         return Ok(root);
     }
-    if screen==Hook::Leaderboard{board_view(&root)?;return Ok(root);}
+    if screen==Hook::Leaderboard{leaderboard_filters(&root)?;board_view(&root)?;return Ok(root);}
     if screen==Hook::Economy{
         economy_view(&root,&t,scenario)?;
         return Ok(root);
@@ -431,7 +438,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     sync_account();
     let screen=LAST_SCREEN.get().resolve(explicit);
     let root = node(Hook::Root, Component::Column(stack(Space::Sm, Align::Stretch, false)))?;
-    let tabs = node(Hook::Static,Component::Row(stack(Space::Sm,Align::Center,true)))?;
+    let tabs = node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
     let mut nav = Vec::new();
     for (tag, label) in TABS {
         let n = node(tag, button(label, tag == screen))?;
@@ -457,7 +464,10 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
 fn build_screen(screen:Hook)->Result<(Node,Option<Node>,ScenarioDraft),String>{
     let ticket=if screen==Hook::Economy{perf_begin()}else{None};
     let mut scenario=ScenarioDraft::default();
-    let result=content(screen,&mut scenario).and_then(|body|Ok((body,secondary_navigation(screen)?,scenario)));
+    let result=content(screen,&mut scenario).and_then(|body|{
+        content_actions(&body,screen)?;
+        Ok((body,secondary_navigation(screen)?,scenario))
+    });
     perf_end(ticket,performance::Metric::EconomyTree,result.is_ok(),0);
     result
 }
@@ -666,7 +676,7 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.19",
+    version: "2.2.1-dev.20",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",

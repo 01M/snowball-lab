@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1-dev.20 — redesign R2: navigation and content hierarchy (development)
+
+- Persistent secondary navigation contains destinations only. Economy shows all seven existing sections in one wrapping row, with the original active selection. Leaderboard keeps Scores/Trends/My rank history as destinations, with labeled metric and period filters in the scrolling body; personal history has no period filter.
+- Session uses the more accurate Segments label; Diagnostics retains its four destinations. Methodology and diagnostic copy/details actions move to the end of applicable content, including empty states; they are no longer styled as active tabs. Top-level tabs use smaller gaps; Refresh and all existing action tags remain.
+- No new navigation state, SDK bump, calculation, storage, grant or scenario-draft behavior changes. Retain the 520px scroll limit until narrow/short-window host validation.
+- dev.19 CI #158 passed 266 native tests and 12 manifest tests, both benches and WASM. Seven EN screenshots confirm partial R1 acceptance; Shop badge color, Planner goal row, Performance enabled state and functional/RU checks pending. dev.20 CI/host acceptance pending. See [working audit](wasm/REDESIGN_WORKING_NOTES.md).
+
 ## 2.2.1-dev.19 — redesign R1: visual foundation and control defects (development)
 
 - Replace overlapping native segmented strategy and policy controls with compact native buttons. Keep existing action semantics; unified scenario drafts are a separate R3 change.
