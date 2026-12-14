@@ -50,7 +50,6 @@ fn endgame_comparison(root:&Node,c:endgame::Comparison)->Result<(),String>{
     text(root,&lf!("Last receipt: {}","Последнее наблюдение: {}",receipt_label(o.last_ms,now())),TextStyle::Muted,None)?;
     text(root,"Receipt span includes pauses; not active play time.",TextStyle::Muted,None)?;
     text(root,"Retained receipts only; complete coverage is not verified.",TextStyle::Muted,None)?;
-    if ECONOMY_DETAILS.get(){text(root,"Retained receipts only; missing activity is not reconstructed.",TextStyle::Muted,None)?;}
     let table=grid_node(3)?;
     for label in ["PER HOUR","OBSERVED","MODEL"]{cell(&table,label,TextStyle::Label,None)?;}
     for (label,a,b,r) in [
@@ -105,7 +104,7 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     if ECONOMY_DETAILS.get(){text(root,&lf!("Modeled actions: {} · No purchases","Действий модели: {} · Без покупок",p.actions),TextStyle::Muted,None)?;}
     divider(root)?;
     text(root,"Scenario settings",TextStyle::Heading,Some(ICE))?;
-    draft.endgame_form(root,effects[0],endgame_inventory(t).is_some())?;
+    draft.endgame_form(root,effects[0],endgame_inventory(t))?;
     divider(root)?;
     let ticket=perf_begin();
     let observed=endgame_observation(s.interval(),s.collect_policy());
@@ -119,8 +118,9 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         },
     }
     let (status,warning)=ui_state::storage_display(JOURNAL_STATUS.with_borrow(|s|*s));
-    text(root,&lf!("Journal storage: {}","Хранилище журнала: {}",tr(status)),TextStyle::Muted,if warning{Some(GOLD)}else{None})?;
-    text(root,"Refresh updates the local snapshot; no automatic game actions.",TextStyle::Muted,None)?;
+    if warning||ECONOMY_DETAILS.get(){
+        text(root,&lf!("Journal storage: {}","Хранилище журнала: {}",tr(status)),TextStyle::Muted,if warning{Some(GOLD)}else{None})?;
+    }
     Ok(())
 }
 pub(crate) fn endgame_press(tag:Hook)->Result<(),String>{

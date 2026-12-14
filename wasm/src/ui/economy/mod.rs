@@ -211,14 +211,27 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         text(root,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Heading,Some(GOLD))?;
     }
     let q=SHOP.with_borrow(Clone::clone);
+    let input=q.as_ref().and_then(|q|q.input(s));
+    if input.is_none()&&section==EconomySection::Shop{
+        super::overview::stats_upgrades(root,t,s)?;
+        divider(root)?;
+        if q.is_some(){
+            text(root,"Shop no longer matches stats. Refresh both.",TextStyle::Body,Some(GOLD))?;
+        }
+        if s.upgrades.iter().all(|(level,cap)|level==cap){
+            text(root,"All upgrades maxed.",TextStyle::Heading,Some(GREEN))?;
+        }else{
+            if q.is_none(){text(root,"Run /upgrade, then Refresh.",TextStyle::Body,Some(GOLD))?;}
+            remaining_view(root,t,false)?;
+        }
+        return Ok(());
+    }
     let Some(q)=q else{
         text(root,"Run /upgrade, then Refresh.",TextStyle::Body,Some(GOLD))?;
-        if section==EconomySection::Shop{divider(root)?;remaining_view(root,t,false)?;}
         return Ok(());
     };
-    let Some(i)=q.input(s) else{
+    let Some(i)=input else{
         text(root,"Shop no longer matches stats. Refresh both.",TextStyle::Body,Some(GOLD))?;
-        if section==EconomySection::Shop{divider(root)?;remaining_view(root,t,false)?;}
         return Ok(());
     };
     if section==EconomySection::Shop{

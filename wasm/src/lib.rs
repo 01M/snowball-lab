@@ -108,7 +108,7 @@ thread_local! {
     static BALANCE_CHART: Cell<(PlotSize,bool)> = const { Cell::new((PlotSize::Wide,true)) };
     // Index, not a stored segment ID: resolve Current at render time.
     static BALANCE_SCOPE: Cell<Hook> = const { Cell::new(Hook::BalanceAll) };
-    static BALANCE_AXIS: Cell<journal::BalanceAxis> = const { Cell::new(journal::BalanceAxis::Time) };
+    static BALANCE_AXIS: Cell<journal::BalanceAxis> = const { Cell::new(journal::BalanceAxis::Observations) };
     static DIAGNOSTIC_DETAILS: Cell<bool> = const { Cell::new(false) };
     static BOARD_DETAILS: Cell<bool> = const { Cell::new(false) };
     static SESSION_DETAILS: Cell<bool> = const { Cell::new(false) };
@@ -849,7 +849,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.33",
+    version: "2.2.1-dev.34",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.2",

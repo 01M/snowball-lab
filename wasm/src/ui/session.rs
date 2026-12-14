@@ -65,17 +65,29 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
         return Ok(());
     }
     if ui_state::storage_display(status).1{text(root,status,TextStyle::Muted,Some(GOLD))?;}
+    let all_retained=ui_state::all_events_retained(total.observations,s.observations);
+    // Cumulative scope is independent of the chart filter. Show financial
+    // totals once, before the graph, and keep the remaining KPIs below it.
+    text(root,&lf!("Recorded journal · {} observations","Журнал · {} наблюдений",grouped(u128::from(total.observations))),TextStyle::Heading,Some(ICE))?;
+    let summary=row()?;
+    for (label,value,color) in [
+        ("EARNED",flow(total.earned() as i128),GREEN),
+        ("SPENT",flow(-i128::from(total.spent)),GOLD),
+        ("NET OBSERVED FLOW",flow(total.net()),ICE),
+        ("PURCHASES",grouped(u128::from(total.purchases)),VIOLET),
+    ]{
+        text(&summary,&format!("{}: {}",tr(label),value),TextStyle::Body,Some(color))?;
+    }
+    root.insert(&summary,None);
     text(root,"Balance history",TextStyle::Heading,Some(ICE))?;
     let scopes=row()?;
     for (tag,label) in BALANCE_SCOPES{scopes.insert(&node(tag,button(label,BALANCE_SCOPE.get()==tag))?,None);}
-    root.insert(&scopes,None);
-    let axes=row()?;
-    text(&axes,"X axis",TextStyle::Label,None)?;
+    text(&scopes,"X axis",TextStyle::Label,None)?;
     for (tag,label,value) in [(Hook::BalanceTimeAxis,"Time",BalanceAxis::Time),
         (Hook::BalanceObservationAxis,"Observations",BalanceAxis::Observations)]{
-        axes.insert(&node(tag,button(label,axis==value))?,None);
+        scopes.insert(&node(tag,button(label,axis==value))?,None);
     }
-    root.insert(&axes,None);
+    root.insert(&scopes,None);
     text(root,"Chart periods end at last receipt; totals unchanged.",TextStyle::Muted,None)?;
     if matches!(window,BalanceWindow::Current(_))&&TRACKER.with_borrow(|t|t.stale.is_some()){
         text(root,"Current segment paused; saved observations only.",TextStyle::Muted,Some(GOLD))?;
@@ -105,17 +117,11 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
         },TextStyle::Muted,None)?;
     }
     divider(root)?;
-    let all_retained=ui_state::all_events_retained(total.observations,s.observations);
     text(root,if all_retained{"Journal analytics"}else{"Cumulative journal analytics"},TextStyle::Heading,Some(ICE))?;
-    // earned is at most 13 × u64::MAX, within i128.
-    let earned=flow(total.earned() as i128);let spent=flow(-i128::from(total.spent));let net=flow(total.net());
-    let purchases=grouped(u128::from(total.purchases));
-    grid_metrics(root,4,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
     let throws=u128::from(total.hits)+u128::from(total.misses);
     let accuracy=if throws==0{"—".to_owned()}else{decimal_ui(format!("{:.1}%",100.0*total.hits as f64/throws as f64))};
     let throw_count=grouped(throws);let hits=grouped(u128::from(total.hits));let collected=grouped(u128::from(total.collected));
     grid_metrics(root,4,&[("THROWS",&throw_count,ICE),("HITS",&hits,GREEN),("ACCURACY",&accuracy,VIOLET),("COLLECTED",&collected,GREEN)])?;
-    text(root,&lf!("{} recorded observations","Записано наблюдений: {}",grouped(u128::from(total.observations))),TextStyle::Muted,None)?;
     text(root,"Accepted journal events only · not lifetime history.",TextStyle::Muted,None)?;
     if details{text(root,"Cumulative from accepted events in the new journal generation. Older journals are not imported. Missing observations and gaps cannot be reconstructed. This is not lifetime account history.",TextStyle::Muted,None)?;}
     if !all_retained{

@@ -236,18 +236,47 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     }
     root.insert(&nav,None);
     let objective=PLANNER_OBJECTIVE.get();
-    draft.planner_form(root,pane==PlannerPane::Strategy)?;
     let current=match planner_context(t){
         Ok(c)=>c,
         Err(e)=>{
             PLANNER.with_borrow_mut(|w|w.observe(None));
             text(root,"Planner reference estimate unavailable.",TextStyle::Body,Some(GOLD))?;
             text(root,&planner_reason(e),TextStyle::Muted,None)?;
+            draft.planner_form(root,pane==PlannerPane::Strategy)?;
             return Ok(());
         }
     };
     PLANNER.with_borrow_mut(|w|w.observe(Some(&current)));
     let index=PLANNER_PAYBACK.get();
+    // A compact preview of the exact retained result, never of the draft.
+    // Leave detailed tables below the editable form.
+    PLANNER.with_borrow(|w|->Result<(),String>{
+        let (r,outdated)=match w.view(Some(&current)){
+            planner::View::Empty=>return Ok(()),
+            planner::View::Current(r)=>(r,false),
+            planner::View::Outdated(r)=>(r,true),
+        };
+        let summary=match pane{
+            PlannerPane::Strategy=>r.strategy(objective).map(|r|{
+                let a=r.held_out;
+                let mean=|sum:u64|locale::grouped_fixed(PREFERENCES.get().language,&format!("{:.1}",sum as f64/f64::from(a.samples.max(1))));
+                lf!("Mean hits: {} · ending coins: {} · MAX: {}/{}","Средние попадания: {} · итоговые монеты: {} · MAX: {}/{}",mean(a.hits),mean(a.coins),a.completed,a.samples)
+            }),
+            PlannerPane::Forecast=>r.max_forecast().map(|f|
+                lf!("MAX reached: {}/{} · P50: {}","Достигли MAX: {}/{} · P50: {}",f.timing.reached,f.timing.samples,locale::forecast_quantile(PREFERENCES.get().language,f.timing.median))),
+            PlannerPane::Payback=>r.payback(index).map(|f|
+                lf!("{} Lv {} · sustained recovery P50: {}","{} ур. {} · устойчивый возврат P50: {}",tr(NAMES[f.upgrade.index]),f.upgrade.level,locale::forecast_quantile(PREFERENCES.get().language,f.sustained_recovery.median))),
+        };
+        if let Some(summary)=summary{
+            let c=r.context();let s=c.settings();
+            text(root,if outdated{"Planner snapshot · outdated"}else{"Planner snapshot · matches at last redraw"},TextStyle::Label,Some(if outdated{GOLD}else{ICE}))?;
+            text(root,&lf!("{}s · {} · {} · {} coins · {} snowballs","{} с · {} · {} · {} монет · {} снежков",s.interval(),locale::horizon_label(PREFERENCES.get().language,s.horizon()),tr(collect_policy_label(s.collect_policy())),grouped(u128::from(c.start().coins())),c.start().balls()),TextStyle::Muted,None)?;
+            text(root,&summary,TextStyle::Body,Some(if outdated{GOLD}else{ICE}))?;
+            divider(root)?;
+        }
+        Ok(())
+    })?;
+    draft.planner_form(root,pane==PlannerPane::Strategy)?;
     let task=match pane{
         PlannerPane::Strategy=>planner::Task::Strategy(objective),
         PlannerPane::Forecast=>planner::Task::MaxForecast,

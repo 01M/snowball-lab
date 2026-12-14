@@ -196,17 +196,19 @@ impl ScenarioDraft{
         self.policy(root,true)?;
         self.finish(root,Hook::PlannerReset,"Reset planner")
     }
-    pub(super) fn endgame_form(&mut self,root:&Node,capacity:u32,copy_available:bool)->Result<(),String>{
+    pub(super) fn endgame_form(&mut self,root:&Node,capacity:u32,current_inventory:Option<u32>)->Result<(),String>{
         self.numeric(root,Field::Interval,Hook::EndgameIntervalSlider,"Throw interval",
             Options::Slider{min:crate::economy::OBSERVED_THROW_COOLDOWN,max:crate::economy::MAX_INTERVAL},Hook::EndgameIntervalDown,Hook::EndgameIntervalUp)?;
         self.numeric(root,Field::Horizon,Hook::EndgameHorizonSelect,"Planning horizon",Options::Horizon(&endgame::Settings::HORIZONS),Hook::EndgameHorizonDown,Hook::EndgameHorizonUp)?;
+        self.policy(root,false)?;
         self.numeric(root,Field::Balls,Hook::EndgameBallsSlider,"Starting snowballs",Options::Slider{min:0,max:capacity},Hook::EndgameBallsDown,Hook::EndgameBallsUp)?;
         let presets=row()?;
         self.action_button(&presets,Hook::EndgameEmpty,"Empty inventory",false,false)?;
         self.action_button(&presets,Hook::EndgameFull,"Full inventory",false,false)?;
-        self.action_button(&presets,Hook::EndgameCopyInventory,"Copy MAX inventory",false,!copy_available)?;
+        if let Some(n)=current_inventory.filter(|&n|n>0&&n<capacity){
+            self.action_button(&presets,Hook::EndgameCopyInventory,&lf!("Use current ({n})","Текущий ({n})"),false,false)?;
+        }
         root.insert(&presets,None);
-        self.policy(root,false)?;
         self.finish(root,Hook::EndgameReset,"Reset endgame")
     }
     fn status_component(&self)->Component{

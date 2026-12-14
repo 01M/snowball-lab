@@ -1,6 +1,6 @@
 //! Account snapshot, upgrades and current-segment overview.
 use crate::{
-    FRESHNESS, SHOP, ICE, GOLD, GREEN, VIOLET, ui_state,
+    ACCOUNT, FRESHNESS, HISTORY, SHOP, SHOP_EVIDENCE, ICE, GOLD, GREEN, VIOLET, catalog, ui_state,
     decimal_ui, display_effect, display_span, grouped, receipt_label, russian, tr,
 };
 use crate::core::{NAMES, Stats, TrackerView};
@@ -44,24 +44,29 @@ pub(super) fn freshness_details(root:&Node)->Result<(),String>{
 }
 pub(crate) fn overview_receipt(root:&Node)->Result<(),String>{
     let (label,color)=match ui_state::receipt_age(FRESHNESS.get().accepted,now()){
-        ui_state::ReceiptAge::Elapsed(age)=>(lf!("Accepted snapshot · {} ago","Данные получены · {} назад",display_span(age)),GREEN),
+        ui_state::ReceiptAge::Elapsed(age)=>(lf!("Accepted snapshot · age at redraw: {}","Данные получены · возраст при обновлении: {}",display_span(age)),GREEN),
         ui_state::ReceiptAge::Unknown=>(tr("Accepted snapshot · receipt time unavailable").to_owned(),GOLD),
         ui_state::ReceiptAge::ClockReversed=>(tr("Accepted snapshot · clock moved backwards").to_owned(),GOLD),
     };
     text(root,&label,TextStyle::Label,Some(color))
 }
-pub(crate) fn overview_view(root:&Node,t:&TrackerView,s:&Stats)->Result<(),String>{
-    // Primary snapshot values first, then upgrades; session context
-    // stays secondary. Stale and historical warnings remain visible.
-    overview_metrics(root,s)?;
-    divider(root)?;text(root,"Upgrades",TextStyle::Heading,Some(ICE))?;
+pub(crate) fn stats_upgrades(root:&Node,t:&TrackerView,s:&Stats)->Result<(),String>{
+    text(root,"Upgrades",TextStyle::Heading,Some(ICE))?;
     let ups=grid_node(2)?;
-    let shovel=if t.stale.is_none(){
-        SHOP.with_borrow(|q|q.as_ref().and_then(|q|q.input(s)).map(|i|i.current[1]))
-    }else{None};
+    let shovel=if t.stale.is_some(){None}else{
+        SHOP.with_borrow(|q|match q.as_ref(){
+            Some(q)=>q.input(s).map(|i|display_effect(1,i.current[1])),
+            None=>HISTORY.with_borrow(|h|{
+                let account=ACCOUNT.with_borrow(|a|*a);
+                let quotes=h.as_ref().filter(|h|Some(h.account)==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
+                catalog::reference_shovel(s,quotes,SHOP_EVIDENCE.get())
+                    .map(|n|lf!("{} · reference","{} · справочник",display_effect(1,n)))
+            }),
+        })
+    };
     let effects=[
         display_effect(0,s.capacity),
-        shovel.map_or_else(||tr("Current effect unknown · /upgrade").to_owned(),|n|display_effect(1,n)),
+        shovel.unwrap_or_else(||tr("Current effect unknown · /upgrade").to_owned()),
         display_effect(2,s.chance),
         display_effect(3,s.cooldown),
     ];
@@ -70,7 +75,11 @@ pub(crate) fn overview_view(root:&Node,t:&TrackerView,s:&Stats)->Result<(),Strin
         text(&card,&effects[i],TextStyle::Body,None)?;
         ups.insert(&card,None);
     }
-    root.insert(&ups,None);divider(root)?;
+    root.insert(&ups,None);Ok(())
+}
+pub(crate) fn overview_view(root:&Node,t:&TrackerView,s:&Stats)->Result<(),String>{
+    overview_metrics(root,s)?;
+    divider(root)?;stats_upgrades(root,t,s)?;divider(root)?;
     let summary=if t.stale.is_some(){tr("Review paused until a fresh /stats.").to_owned()}
         else if let Some(p)=ui_state::accuracy(t.review.hits,t.review.misses){
             decimal_ui(lf!("Accuracy: {p:.1}% · {} throws","Точность: {p:.1}% · бросков {}",grouped(u128::from(t.review.throws()))))

@@ -197,6 +197,18 @@ pub fn remaining(s: &Stats, shop: Option<&Shop>, saved: &[Quote]) -> Result<Rema
     Ok(result)
 }
 
+/// Display-only shovel estimate; never creates a verified shop quote.
+/// A conflict at the current level or its next transition overrides the reference.
+pub fn reference_shovel(s:&Stats,saved:&[Quote],evidence:ShopEvidence)->Option<u32>{
+    evidence.check().ok()?;
+    remaining(s,None,saved).ok()?;
+    let level=s.upgrades[1].0;
+    let value=reference_effect(1,level)?;
+    if saved.iter().any(|q|q.index==1&&((q.level==level&&q.to!=value)
+        ||(q.level==level+1&&q.from!=value))){return None;}
+    Some(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +225,24 @@ mod tests {
     }
     fn quote(index: usize, level: u32, from: u32, to: u32, cost: u32, message: u64) -> Quote {
         Quote { index, level, from, to, cost, message, time: message + 100 }
+    }
+
+    #[test]
+    fn display_shovel_reference_requires_compatible_evidence(){
+        let (mut q,mut s)=fixture();
+        let mut evidence=ShopEvidence::new();
+        assert_eq!(reference_shovel(&s,&[],evidence),Some(6));
+        let changed=quote(1,5,5,7,315,1);
+        assert_eq!(reference_shovel(&s,&[changed],evidence),None);
+        let price_only=quote(1,5,5,6,999,1);
+        assert_eq!(reference_shovel(&s,&[price_only],evidence),Some(6));
+        s.capacity+=1;
+        assert_eq!(reference_shovel(&s,&[],evidence),None);
+        s.capacity-=1;
+        q.coins+=1;evidence.observe(Some(&s),&q);
+        assert_eq!(reference_shovel(&s,&[],evidence),None);
+        q.coins-=1;evidence.observe(Some(&s),&q);
+        assert_eq!(reference_shovel(&s,&[],evidence),Some(6));
     }
 
     #[test]
