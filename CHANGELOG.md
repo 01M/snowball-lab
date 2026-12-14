@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.1-dev.18 — native status badges (development)
+
+- Use native theme-colored badges for completed Road to MAX, affordable offers and maxed upgrade cards in Economy. Preserve exact effects, prices and missing-coin amounts; keep warnings, long explanations and catalog sources as text.
+- Unsupported builds use the equivalent text label; no new callbacks, settings, model or storage changes. Badge fill is a background, so existing foreground colors are not passed as custom fills.
+- dev.17 [CI #156](https://github.com/01M/snowball-lab/actions/runs/49194204211) passed 264 native tests, 12 manifest tests, both benchmarks and WASM build. Live select, segmented, radio and checkbox acceptance remains pending. dev.18 completes the planned native control implementation; verify the combined candidate before redesign. Slider endpoint clipping remains open.
+
 ## 2.2.1-dev.17 — native radios and checkboxes (development)
 
 - Diagnostics Settings uses native radio choices for interface language and a checkbox for the desired Composer entry. Actual registration status and Retry remain separate. Diagnostics Performance uses a native checkbox for opt-in measurements; Reset and probes stay explicit buttons.

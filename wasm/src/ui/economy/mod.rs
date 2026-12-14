@@ -19,7 +19,7 @@ use crate::economy::{GAP, HORIZON, MAX_INTERVAL, OBSERVED_THROW_COOLDOWN, ModelC
 use crate::sunbird::plugin::ui::{Align, Component, Node, Select, SelectEntry, Space, TextStyle, UiError};
 use super::components::{
     AIM_ICON, MITTEN_ICON, POCKET_ICON, SHOVEL_ICON, button, cell, compact_column,
-    divider, grid_metrics, grid_node, icon, node, row, segments, stack, text,
+    divider, grid_metrics, grid_node, icon, node, row, segments, stack, status_badge, text,
 };
 
 fn remaining_view(root:&Node,t:&TrackerView)->Result<(),String>{
@@ -55,7 +55,7 @@ fn remaining_view(root:&Node,t:&TrackerView)->Result<(),String>{
     text(root,&lf!("{} / 30 levels completed","{} / 30 уровней куплено",30-count),TextStyle::Label,Some(ICE))?;
     segments(root,"Road to MAX",30-count,30,10)?;
     if count==0{
-        text(root,"All upgrades maxed.",TextStyle::Body,Some(GREEN))?;
+        status_badge(root,"All upgrades maxed.",TextStyle::Body,GREEN)?;
         return Ok(());
     }
     let table=grid_node(3)?;
@@ -306,10 +306,17 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             text(&c,&match j{0=>lf!("Capacity: {effect}","Вместимость: {effect}"),3=>lf!("Collect cooldown: {effect}","Задержка сбора: {effect}"),_=>effect},TextStyle::Body,Some(ICE))?;
             let price=row()?;
             text(&price,&lf!("Price: {} coins","Цена: {} монет",o.cost),TextStyle::Body,Some(GOLD))?;
-            if s.coins>=o.cost{text(&price,"Affordable",TextStyle::Label,Some(GREEN))?;}
+            if s.coins>=o.cost{status_badge(&price,"Affordable",TextStyle::Label,GREEN)?;}
             else{text(&price,&lf!("Need {} more coins","Не хватает {} монет",o.cost-s.coins),TextStyle::Label,Some(GOLD))?;}
             c.insert(&price,None);
-        }else{text(&c,&lf!("Max level · {}","Макс. уровень · {}",display_effect(j,q.current[j])),TextStyle::Body,Some(GREEN))?;}
+        }else{
+            // The matching shop has no next-level offer for this maxed upgrade.
+            // Keep the exact effect alongside a short, language-independent MAX badge.
+            let status=row()?;
+            status_badge(&status,"MAX",TextStyle::Label,GREEN)?;
+            text(&status,&display_effect(j,q.current[j]),TextStyle::Body,Some(GREEN))?;
+            c.insert(&status,None);
+        }
         cards.insert(&c,None);
     }
     root.insert(&cards,None);

@@ -666,7 +666,7 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.17",
+    version: "2.2.1-dev.18",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",

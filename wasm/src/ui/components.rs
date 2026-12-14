@@ -3,7 +3,7 @@ use crate::{Hook, ICE, GOLD, tr, russian, ui_state, chart_text};
 use crate::board::{Snapshot, PlotSize, inventory_fill, trend_coords, tile_path};
 use crate::sunbird::plugin::{
     types::Icon,
-    ui::{Align, Button, ButtonStyle, Component, Node, Progress, Scroll, Space, Stack, Text, TextStyle, UiError},
+    ui::{Align, Badge, Button, ButtonStyle, Component, Node, Progress, Scroll, Space, Stack, Text, TextStyle, UiError},
 };
 
 pub(crate) fn node(tag: Hook, component: Component) -> Result<Node, String> {
@@ -25,6 +25,16 @@ pub(crate) fn row() -> Result<Node, String> {
 pub(crate) fn text(parent: &Node, value: &str, style: TextStyle, color: Option<u32>) -> Result<(), String> {
     parent.insert(&node(Hook::Static, Component::Text(Text { value: tr(value).to_owned(), style, color }))?, None);
     Ok(())
+}
+/// Short, read-only status. Native badge color is a background, not
+/// the text foreground used by the legacy label. Let Discord choose its
+/// themed fill; the wording remains the status signal on every host.
+pub(crate) fn status_badge(parent:&Node,label:&str,fallback_style:TextStyle,fallback_color:u32)->Result<(),String>{
+    match Node::create_badge(Hook::Static.into(),&Badge{text:tr(label).to_owned(),color:None}){
+        Ok(badge)=>{parent.insert(&badge,None);Ok(())},
+        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>text(parent,label,fallback_style,Some(fallback_color)),
+        Err(e)=>Err(e.name().to_owned()),
+    }
 }
 pub(crate) fn divider(parent: &Node) -> Result<(), String> {
     parent.insert(&node(Hook::Static, Component::Divider)?, None);
