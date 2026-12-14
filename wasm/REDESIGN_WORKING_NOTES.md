@@ -6,7 +6,7 @@
 
 ## START HERE — передача следующей сессии (актуально на 2026-12-14)
 
-**R8.3 реализован в dev.29.** Последняя проверенная сборка — dev.28, [CI #167](https://github.com/01M/snowball-lab/actions/runs/49223239649), 279 native + 12 manifest, оба бенчмарка и WASM. Проверить CI dev.29; затем адресная приёмка R8.4 на одной сборке. Не выдавать CI за приёмку в Phoenix. Stable v2.2.0 и experiment/automation не затрагивать.
+**R8.4: кандидат dev.29 готов к адресной приёмке.** [CI #168](https://github.com/01M/snowball-lab/actions/runs/49224628588) на e4074b0: 281 native + 12 manifest, оба бенчмарка и WASM. [Артефакт](https://github.com/01M/snowball-lab/actions/runs/49224628588/artifacts/16722426571). Сначала Scores и Planner (см. последний протокол), далее только затронутые экраны. Не выдавать CI за приёмку в Phoenix. Stable v2.2.0 и experiment/automation не затрагивать.
 
 **Уточнение после повторного исследования ограничений:** см. раздел [8 — ревизия технических допущений](#8--ревизия-технических-допущений). Для R3 в первую очередь оценить штатный footer (даже у open-page), явный callback account_switched и отсутствие необходимости в полном rebuild при редактировании. Не превращать исследованные возможности в обязательные новые features. Не менять scope/grants ради обхода ограничения.
 
@@ -212,7 +212,7 @@
 | R5 [~] | Leaderboard (dev.27 R8.1 CI #166 passed; targeted host pending) | Scores/Trends/History, видимая coverage, grouping, layout и finite palette candidate T12. |
 | R6 [~] | Session (dev.26 EN/UTC visual evidence; local time and interaction pending) | segments + saved analytics + journal, archive table/filters/paging, distinction gross/net. |
 | R7 [~] | Diagnostics/Settings (dev.26 EN visual evidence; native settings and switch callbacks pending; T07) | summary/status/storage, language/checkbox/shortcut, performance results/availability, details. |
-| R8 [~] | Host acceptance и полировка (dev.29 R8.3 implemented; CI/targeted behavioral and visual acceptance pending) | весь набор экранов, EN/RU, narrow/short, keyboard/dropdown, stale/missing/MAX/partial; записать остаточные upstream ограничения. |
+| R8 [~] | Host acceptance и полировка (dev.29 CI #168 passed; R8.4 targeted host checks pending) | весь набор экранов, EN/RU, narrow/short, keyboard/dropdown, stale/missing/MAX/partial; записать остаточные upstream ограничения. |
 | R9 [ ] | Performance comparison | одинаковые Phoenix, host version, machine, history fixture, viewport, channel; baseline dev.18 (и dev.12 при отдельном сравнении нативной миграции), candidate; no inflated claims. |
 
 Host track (параллельная зависимость, не обещание фоновой работы): воспроизвести C01/C02/C04/C05 на минимальном примере и собрать точную версию Phoenix + host logs, затем при необходимости предложить issue/patch upstream. Не писать в чужой репозиторий без согласования. До host fix принимать визуально приемлемые plugin fallbacks. Не заявлять, что slider padding точно исправит дефект, пока нет реальной проверки.
@@ -519,3 +519,19 @@ All five visual batches reviewed, R8 not complete. This docs-only commit records
 - Session all three flow groups use existing signed-wide formatter, zero has no sign, no narrowing (cumulative earned bounded by 13 × u64::MAX). Compact receipt-span caption and clearer segment marker. Chart actual bounds always visible with selected timezone. New Time / Observations axis toggle: default Time preserves exact prior geometry and monotonic suffix/scope; ordinal mode spaces retained observations by index, including equal receipt timestamps, preserves separated runs and exact balance range. Not active time; pauses compressed, no synthetic interpolation between segments. No persistence/export/totals changes. Two regression tests verify same scope, coordinate behavior, same-time and clock rollback. Old balance SVG remains dynamic; Text remains default, no registry-resilience claim.
 - Diagnostics secondary Copy/Details at top rather than below scroll, never primary action. Aligned summary, clarify nine rows/eight records, full journal rolling retention, no storage-state reinterpretation. Remove duplicate Composer heading and group shortcut registration/status; no callback changes. Performance hides empty controls and disabled probe section heading but retains reason/caveats. EN/RU new labels.
 - R8.4 targeted validation on newest green candidate: (1) Scores table aligned, Compact/Wide and rank history; (2) Planner/Endgame clean→dirty→Apply, Refresh/pane retention, reverted values, actual calculation and projection, footer/Enter/Cancel; (3) Overview/Shop, Session axes same scope and local timestamps, signed zero, paging; (4) Diagnostics actions, settings, native settings manager, redacted copy, toggles; RU/narrow/short and restart preservation. Avoid another full 23-screenshot request; prioritize P1 regression and behavior. Other Economy routes still need smoke. R9 only after correctness. Slider clipping remains upstream/host-dependent, not fixed here.
+
+
+### R8.4 — dev.29 candidate verification and focused acceptance
+
+CI #168 for e4074b0b1fd596087d9919dd6bf7e65c3c3846db completed successfully. 281 native tests, 12 manifest tests, both benchmark steps, optimized WASM and component verification, artifact upload. No compiler warnings in inspected job log (151433959341). Manifest identifies dev.29, desktop. WASM 460,756 bytes; SHA256 CAE452773434EB92747FE053FB1D4AEC96B02B1E27916B6B5D1C527E57C9174C (CI checksum of WASM). Artifact 16722426571, ZIP 188,945 bytes; ZIP digest sha256:f1a652529ad9161af24d1357e3c6716d62cc3afa8e8be3305191a6d55065c5be, distinct from WASM checksum. No evidence that this binary has been installed yet.
+
+Same-run synthetic five-trend render-data benchmark (n=50 per mode): Compact legacy median 1.1117 ms, bounded 0.1984 ms (5.60x); p95 1.1461 vs 0.2314 ms (4.95x). Wide legacy median 1.7089 ms, bounded 0.3316 ms (5.15x); p95 1.7221 vs 0.3615 ms (4.76x). These are native data-generation timings, not Phoenix frame latency; R9 host comparison remains open.
+
+Rechecked scenario edit / footer generation / Apply / account and Refresh guards, Scores consistent outer cell wrappers, observation-axis bounds and separate runs. CI and source review do not establish native footer redraw, slider behavior or real table geometry. No confirmed new defect requiring another speculative code change; retain this exact candidate for validation.
+
+First focused host check (one installation, three screenshots maximum):
+- Scores Hits/1h: header and data alignment, single-line ranks, bars and delta columns.
+- Planner clean and dirty: change interval, horizon, objective and policy; capture dirty form, Refresh and Forecast pane roundtrip, confirm edits retained, Apply and explicit Calculate. Confirm Apply disappears when clean, reversion to applied values removes it, and calculation does not occur during edits. Report actual behavior in words; one result screenshot if useful. Keep Enter/Cancel verification separate, never use Enter to trigger a heavy calculation.
+- Next focused group after findings: Endgame result-first + presets and Apply; balance Time vs Observations on same scope (same bounds, count, balances, gaps); remaining shared polish, native settings, RU/short layout and restart as needed. Do not require screenshots of unchanged screens. Stable release and automation branch unchanged.
+
+Status: code complete for three planned polish passes, build verified; host acceptance pending. This is a docs-only evidence update, not a new binary.
