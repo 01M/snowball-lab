@@ -22,6 +22,7 @@ use crate::history::History;
 use crate::journal::Journal;
 use crate::sunbird::plugin::{host::current_user, log::{Level, write}, storage};
 use std::rc::Rc;
+use crate::ui_state::StorageStatus;
 
 // get(None) and an empty key list are ambiguous in the host contract.
 // A positive result is sufficient to block an uncertain first write;
@@ -44,17 +45,17 @@ pub(super) fn sync_account()->Option<u64>{
         TREND_CHART.set((PlotSize::Wide,false));BALANCE_CHART.set((PlotSize::Wide,true));BALANCE_SCOPE.set(Hook::BalanceAll);BALANCE_AXIS.set(journal::BalanceAxis::Observations);BOARD_DETAILS.set(false);DIAGNOSTIC_DETAILS.set(false);SESSION_DETAILS.set(false);SESSION_LOCAL_TIME.set(false);ECONOMY_DETAILS.set(false);DIAGNOSTIC_SECTION.set(Hook::DiagnosticStatus);
         let mut navigation=LAST_SCREEN.get();navigation.reset();LAST_SCREEN.set(navigation);
         JOURNAL_PAGE.set(0);RANK_PAGE.set(0);ARCHIVE_PAGE.set(0);JOURNAL_FILTER.set(journal::EventFilter::All);ARCHIVE_THROWS.set(false);
-        TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_COVERAGE.set(endgame::Coverage::new());JOURNAL_STATUS.set("Waiting for account");SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set("Waiting for account");BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set(["Waiting for account";2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);SHOP_EVIDENCE.set(catalog::ShopEvidence::new());ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());PLANNER_SETTINGS.set(planner::Settings::DEFAULT);PLANNER_OBJECTIVE.set(optimizer::Objective::Hits);PLANNER_PANE.set(PlannerPane::Strategy);PLANNER_PAYBACK.set(0);ENDGAME_SETTINGS.set(endgame::Settings::DEFAULT);SHOP_STATUS.set("Waiting for shop");*old=user;
-        let Some(me)=user else{SAVE_STATUS.set("Waiting for account");return;};
+        TRACKER.set(Tracker::default());ARCHIVE.set(None);JOURNAL.set(None);JOURNAL_COVERAGE.set(endgame::Coverage::new());JOURNAL_STATUS.set(StorageStatus::NotLoaded);SESSION_SECTION.set(SessionSection::Review);HISTORY.set(None);HISTORY_STATUS.set(StorageStatus::NotLoaded);BOARD_SECTION.set(BoardSection::Scores);PERSONAL.set([None,None,None]);EXTRA_RANK.set([None,None]);EXTRA_RANK_STATUS.set([StorageStatus::NotLoaded;2]);BOARD_METRIC.set(Metric::Hits);BOARD_WINDOW.set(Window::H1);SHOP.set(None);SHOP_EVIDENCE.set(catalog::ShopEvidence::new());ECONOMY_SECTION.set(EconomySection::Shop);TIMING.set(Timing::DEFAULT);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());PLANNER_SETTINGS.set(planner::Settings::DEFAULT);PLANNER_OBJECTIVE.set(optimizer::Objective::Hits);PLANNER_PANE.set(PlannerPane::Strategy);PLANNER_PAYBACK.set(0);ENDGAME_SETTINGS.set(endgame::Settings::DEFAULT);SHOP_STATUS.set("Waiting for shop");*old=user;
+        let Some(me)=user else{SAVE_STATUS.set(StorageStatus::NotLoaded);return;};
         load_history(me);
         load_extra_ranks(me);
         load_journal(me);
         match storage::get(&archive_key(me)){
             Some(raw)=>match Archive::decode(&raw,me){
-                Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set("Historical archive loaded");}
-                None=>{SAVE_STATUS.set("Invalid or unsupported archive; writes blocked");write(Level::Warn,concat!("Snowball ",env!("CARGO_PKG_VERSION"),": archive validation failed; original preserved"));}
+                Some(a)=>{ARCHIVE.set(Some(a));SAVE_STATUS.set(StorageStatus::ArchiveLoaded);}
+                None=>{SAVE_STATUS.set(StorageStatus::ArchiveInvalid);write(Level::Warn,concat!("Snowball ",env!("CARGO_PKG_VERSION"),": archive validation failed; original preserved"));}
             },
-            None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set("Archive not returned (absent or read error)");}
+            None=>{ARCHIVE.set(Some(Archive::new(me)));SAVE_STATUS.set(StorageStatus::ArchiveMissing);}
         }
         let archive=ARCHIVE.with_borrow(|a|a.as_ref().and_then(Archive::last).map(|r|r.message));
         let journal=JOURNAL.with_borrow(|j|j.as_ref().and_then(|j|j.entries.last()).map(|e|e.message));
@@ -68,10 +69,10 @@ fn load_journal(me:u64){
     // Read current v3/v4 in place; never load deleted older keys.
     match storage::get(&journal_key(me)){
         Some(raw)=>match Journal::decode(&raw,me){
-            Some(j)=>{JOURNAL.set(Some(j));JOURNAL_STATUS.set("Saved journal loaded");}
-            None=>{JOURNAL.set(None);JOURNAL_STATUS.set("Invalid journal; writes blocked");}
+            Some(j)=>{JOURNAL.set(Some(j));JOURNAL_STATUS.set(StorageStatus::JournalLoaded);}
+            None=>{JOURNAL.set(None);JOURNAL_STATUS.set(StorageStatus::JournalInvalid);}
         },
-        None=>{JOURNAL.set(Some(Journal::new(me)));JOURNAL_STATUS.set("Journal v3 not returned (absent or read error)");}
+        None=>{JOURNAL.set(Some(Journal::new(me)));JOURNAL_STATUS.set(StorageStatus::JournalMissing);}
     }
 }
 pub(super) fn persist_journal(me:u64,event:journal::Event,outcome:crate::core::Outcome,message:u64,time:u64){
@@ -87,16 +88,16 @@ pub(super) fn persist_journal(me:u64,event:journal::Event,outcome:crate::core::O
         let initial_missing=JOURNAL_STATUS.with_borrow(|s|ui_state::needs_initial_storage_check(s));
         let key=journal_key(me);
         if initial_missing&&storage_key_present(&key){
-            *slot=None;JOURNAL_STATUS.set("Storage changed; reload required");return false;
+            *slot=None;JOURNAL_STATUS.set(StorageStatus::ReloadRequired);return false;
         }
         if j.account!=me||!j.push(entry){
-            if !initial_missing{JOURNAL_STATUS.set("Journal rejected entry (order, validity or counter overflow)");}
+            if !initial_missing{JOURNAL_STATUS.set(StorageStatus::JournalRejected);}
             return false;
         }
         match storage::set(&key,&j.encode()){
-            Ok(())=>JOURNAL_STATUS.set("Journal write queued by host"),
-            Err(_) if initial_missing=>{*slot=None;JOURNAL_STATUS.set("Initial write uncertain; reload required");return false;},
-            Err(_)=>JOURNAL_STATUS.set("Journal storage error; disk not confirmed"),
+            Ok(())=>JOURNAL_STATUS.set(StorageStatus::JournalQueued),
+            Err(_) if initial_missing=>{*slot=None;JOURNAL_STATUS.set(StorageStatus::InitialUncertain);return false;},
+            Err(_)=>JOURNAL_STATUS.set(StorageStatus::JournalError),
         }
         true // retained in memory, NOT confirmed on disk
     });
@@ -111,10 +112,10 @@ fn history_key(me:u64)->String{format!("snowball-observations-v1-{me}")}
 fn load_history(me:u64){
     match storage::get(&history_key(me)){
         Some(raw)=>match History::decode(&raw,me){
-            Some(h)=>{HISTORY.set(Some(h));HISTORY_STATUS.set("Saved observations loaded");}
-            None=>{HISTORY.set(None);HISTORY_STATUS.set("Invalid observations archive; writes blocked");}
+            Some(h)=>{HISTORY.set(Some(h));HISTORY_STATUS.set(StorageStatus::HistoryLoaded);}
+            None=>{HISTORY.set(None);HISTORY_STATUS.set(StorageStatus::HistoryInvalid);}
         },
-        None=>{HISTORY.set(Some(History::new(me)));HISTORY_STATUS.set("Catalog/rank archive not returned (absent or read error)");}
+        None=>{HISTORY.set(Some(History::new(me)));HISTORY_STATUS.set(StorageStatus::HistoryMissing);}
     }
 }
 pub(super) fn update_history(me:u64,f:impl FnOnce(&mut History)->bool){
@@ -123,13 +124,13 @@ pub(super) fn update_history(me:u64,f:impl FnOnce(&mut History)->bool){
         let initial_missing=HISTORY_STATUS.with_borrow(|s|ui_state::needs_initial_storage_check(s));
         let key=history_key(me);
         if initial_missing&&storage_key_present(&key){
-            *slot=None;HISTORY_STATUS.set("Storage changed; reload required");return;
+            *slot=None;HISTORY_STATUS.set(StorageStatus::ReloadRequired);return;
         }
         if h.account!=me||!f(h){return;}
         match storage::set(&key,&h.encode()){
-            Ok(())=>HISTORY_STATUS.set("Observations write queued by host"),
-            Err(_) if initial_missing=>{*slot=None;HISTORY_STATUS.set("Initial write uncertain; reload required");},
-            Err(_)=>HISTORY_STATUS.set("Observations storage error; disk not confirmed"),
+            Ok(())=>HISTORY_STATUS.set(StorageStatus::HistoryQueued),
+            Err(_) if initial_missing=>{*slot=None;HISTORY_STATUS.set(StorageStatus::InitialUncertain);},
+            Err(_)=>HISTORY_STATUS.set(StorageStatus::HistoryError),
         }
     });
 }
@@ -141,16 +142,16 @@ pub(super) fn persist(me:u64,message:u64,time:u64){
         let initial_missing=SAVE_STATUS.with_borrow(|s|ui_state::needs_initial_storage_check(s));
         let key=archive_key(me);
         if initial_missing&&storage_key_present(&key){
-            *slot=None;SAVE_STATUS.set("Storage changed; reload required");return;
+            *slot=None;SAVE_STATUS.set(StorageStatus::ReloadRequired);return;
         }
         if a.account!=me||!a.push(r){
-            if !initial_missing{SAVE_STATUS.set("Archive rejected non-increasing record");}
+            if !initial_missing{SAVE_STATUS.set(StorageStatus::ArchiveRejected);}
             return;
         }
         match storage::set(&key,&a.encode()){
-            Ok(())=>SAVE_STATUS.set("Write queued by host"),
-            Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set("Initial write uncertain; reload required");},
-            Err(e)=>{SAVE_STATUS.set("Host storage error; disk not confirmed");write(Level::Warn,&format!("Snowball {VERSION}: storage error: {e:?}"));}
+            Ok(())=>SAVE_STATUS.set(StorageStatus::ArchiveQueued),
+            Err(_) if initial_missing=>{*slot=None;SAVE_STATUS.set(StorageStatus::InitialUncertain);},
+            Err(e)=>{SAVE_STATUS.set(StorageStatus::ArchiveError);write(Level::Warn,&format!("Snowball {VERSION}: storage error: {e:?}"));}
         }
     });
 }
@@ -161,10 +162,10 @@ fn load_extra_ranks(me:u64){
         let i=metric.index()-1;
         let (h,status)=match storage::get(&extra_rank_key(me,metric)){
             Some(raw)=>match History::decode(&raw,me).filter(|h|h.quotes.is_empty()){
-                Some(h)=>(Some(h),"Saved rank history loaded"),
-                None=>(None,"Invalid rank archive; writes blocked"),
+                Some(h)=>(Some(h),StorageStatus::RankLoaded),
+                None=>(None,StorageStatus::RankInvalid),
             },
-            None=>(Some(History::new(me)),"Rank archive not returned (absent or read error)"),
+            None=>(Some(History::new(me)),StorageStatus::RankMissing),
         };
         EXTRA_RANK.with_borrow_mut(|s|s[i]=h);
         EXTRA_RANK_STATUS.with_borrow_mut(|s|s[i]=status);
@@ -178,13 +179,13 @@ pub(super) fn record_rank(me:u64,metric:Metric,p:&Personal,message:u64,time:u64)
         let initial_missing=EXTRA_RANK_STATUS.with_borrow(|s|ui_state::needs_initial_storage_check(s[i]));
         let key=extra_rank_key(me,metric);
         if initial_missing&&storage_key_present(&key){
-            slot[i]=None;EXTRA_RANK_STATUS.with_borrow_mut(|s|s[i]="Storage changed; reload required");return;
+            slot[i]=None;EXTRA_RANK_STATUS.with_borrow_mut(|s|s[i]=StorageStatus::ReloadRequired);return;
         }
         if h.account!=me||!h.observe_rank(p,message,time){return;}
         let status=match storage::set(&key,&h.encode()){
-            Ok(())=>"Rank write queued by host",
-            Err(_) if initial_missing=>{slot[i]=None;"Initial write uncertain; reload required"},
-            Err(_)=>"Rank storage error; disk not confirmed",
+            Ok(())=>StorageStatus::RankQueued,
+            Err(_) if initial_missing=>{slot[i]=None;StorageStatus::InitialUncertain},
+            Err(_)=>StorageStatus::RankError,
         };
         EXTRA_RANK_STATUS.with_borrow_mut(|s|s[i]=status);
     });
@@ -197,13 +198,13 @@ pub(super) fn invalidate_rank(me:u64,metric:Metric,message:u64){
         let initial_missing=EXTRA_RANK_STATUS.with_borrow(|s|ui_state::needs_initial_storage_check(s[i]));
         let key=extra_rank_key(me,metric);
         if initial_missing&&storage_key_present(&key){
-            slot[i]=None;EXTRA_RANK_STATUS.with_borrow_mut(|s|s[i]="Storage changed; reload required");return;
+            slot[i]=None;EXTRA_RANK_STATUS.with_borrow_mut(|s|s[i]=StorageStatus::ReloadRequired);return;
         }
         if h.account!=me||!h.invalidate_rank(message){return;}
         let status=match storage::set(&key,&h.encode()){
-            Ok(())=>"Rank correction queued by host",
-            Err(_) if initial_missing=>{slot[i]=None;"Initial write uncertain; reload required"},
-            Err(_)=>"Rank storage error; disk not confirmed",
+            Ok(())=>StorageStatus::RankCorrectionQueued,
+            Err(_) if initial_missing=>{slot[i]=None;StorageStatus::InitialUncertain},
+            Err(_)=>StorageStatus::RankError,
         };
         EXTRA_RANK_STATUS.with_borrow_mut(|s|s[i]=status);
     });
@@ -217,10 +218,10 @@ pub(super) fn load_board(){
         };
         let (board,status)=match raw{
             Some(raw)=>match Board::decode(&raw){
-                Some(b)=>(Some(b),if legacy{"Legacy hits loaded; original retained"}else{"Historical leaderboard loaded"}),
-                None=>(None,"Invalid board archive; writes blocked"),
+                Some(b)=>(Some(b),if legacy{StorageStatus::LegacyLoaded}else{StorageStatus::BoardLoaded}),
+                None=>(None,StorageStatus::BoardInvalid),
             },
-            None=>(Some(Board::default()),"Board archive not returned (absent or read error)"),
+            None=>(Some(Board::default()),StorageStatus::BoardMissing),
         };
         BOARD.with_borrow_mut(|b|b[metric.index()]=board.map(Rc::new));
         BOARD_STATUS.with_borrow_mut(|s|s[metric.index()]=status);

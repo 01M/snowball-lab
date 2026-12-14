@@ -46,7 +46,7 @@ pub(crate) fn copy_diagnostics()->Result<(),String>{
     Ok(())
 }
 pub(crate) const DIAGNOSTIC_SECTIONS:[(Hook,&str);4]=[(Hook::DiagnosticStatus,"Status"),(Hook::DiagnosticStorage,"Storage"),(Hook::DiagnosticPerformance,"Performance"),(Hook::DiagnosticSettings,"Settings")];
-fn diagnostic_storage_statuses()->[&'static str;8]{
+fn diagnostic_storage_statuses()->[ui_state::StorageStatus;8]{
     let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
     [SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
         boards[0],boards[1],boards[2],ranks[0],ranks[1]]
@@ -58,7 +58,7 @@ fn diagnostics_status_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let state=if !account{"Waiting for account"}else if t.stale.is_some(){"STALE · Last accepted snapshot; run /stats again"}else if t.state.is_none(){"Waiting for a fresh self /stats"}else{"Accepted snapshot available"};
     text(root,state,TextStyle::Body,Some(if account&&t.state.is_some()&&t.stale.is_none(){GREEN}else{GOLD}))?;
     let errors=UI_ERRORS.get();
-    let attention=diagnostic_storage_statuses().into_iter().filter(|s|ui_state::storage_display(s).1).count();
+    let attention=diagnostic_storage_statuses().into_iter().filter(|s|ui_state::storage_display(*s).1).count();
     grid_metrics(root,2,&[
         ("UI ERRORS SINCE LOAD",&grouped(u128::from(errors)),if errors>0{GOLD}else{GREEN}),
         ("STORAGE RECORDS TO INSPECT",&format!("{attention} / 8"),if attention>0{GOLD}else{GREEN}),
@@ -132,7 +132,7 @@ fn diagnostics_storage_view(root:&Node)->Result<(),String>{
     text(root,"Segment archive · prior eviction count unknown.",TextStyle::Muted,None)?;
     for (label,status) in labels.into_iter().zip(row_statuses){
         if DIAGNOSTIC_DETAILS.get()&&ui_state::storage_display(status).1{
-            text(root,&format!("{}: {}",tr(label),tr(status)),TextStyle::Muted,Some(GOLD))?;
+            text(root,&format!("{}: {}",tr(label),tr(status.label())),TextStyle::Muted,Some(GOLD))?;
         }
     }
     text(root,"A missing storage result can mean absent data or a read error; queued writes are not disk confirmation.",TextStyle::Muted,None)?;

@@ -287,46 +287,93 @@ impl<T:Copy> NavigationMemory<T>{
     pub fn commit(&mut self,screen:T){self.last=screen;}
     pub fn reset(&mut self){self.last=self.default;}
 }
-/// Fixed output labels, never pass raw host/storage errors into an export.
-pub fn storage_label(status:&str)->&'static str{
-    match status{
-        "Waiting for account"|"Not loaded"=>"not_loaded",
-        "Historical archive loaded"|"Saved journal loaded"|"Saved observations loaded"|"Saved rank history loaded"|"Historical leaderboard loaded"=>"loaded",
-        "Legacy hits loaded; original retained"=>"legacy_loaded",
-        "Archive not returned (absent or read error)"|"Journal v3 not returned (absent or read error)"|"Catalog/rank archive not returned (absent or read error)"|"Rank archive not returned (absent or read error)"|"Board archive not returned (absent or read error)"=>"absent_or_read_error",
-        "Invalid or unsupported archive; writes blocked"|"Invalid journal; writes blocked"|"Invalid observations archive; writes blocked"|"Invalid rank archive; writes blocked"|"Invalid board archive; writes blocked"=>"invalid_writes_blocked",
-        "Write queued by host"|"Journal write queued by host"|"Observations write queued by host"|"Rank write queued by host"|"Rank correction queued by host"=>"write_queued_not_confirmed",
-        "Storage changed; reload required"|"Initial write uncertain; reload required"=>"reload_required",
-        "Host storage error; disk not confirmed"|"Journal storage error; disk not confirmed"|"Observations storage error; disk not confirmed"|"Rank storage error; disk not confirmed"|"Board storage error; disk not confirmed"=>"storage_error",
-        "Archive rejected non-increasing record"|"Journal rejected entry (order, validity or counter overflow)"=>"record_rejected",
-        _=>"unknown",
-    }
+/// Typed in-memory storage state. The original detail labels and diagnostic
+/// wire codes are derived from it, never parsed to decide whether to write.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum StorageStatus {
+    NotLoaded, Unloaded, ArchiveLoaded, JournalLoaded, HistoryLoaded, RankLoaded, BoardLoaded, LegacyLoaded, ArchiveMissing, JournalMissing, HistoryMissing, RankMissing, BoardMissing, ArchiveInvalid, JournalInvalid, HistoryInvalid, RankInvalid, BoardInvalid, ArchiveQueued, JournalQueued, HistoryQueued, RankQueued, RankCorrectionQueued, ReloadRequired, InitialUncertain, ArchiveError, JournalError, HistoryError, RankError, BoardError, ArchiveRejected, JournalRejected,
+    #[cfg(test)] Unknown,
 }
-/// UI-only storage presentation. Loaded and queued are not durability claims.
-pub fn storage_display(status:&str)->(&'static str,bool){
-    match storage_label(status){
-        "not_loaded"=>("Not loaded",false),
-        "loaded"=>("Loaded",false),
-        "legacy_loaded"=>("Legacy loaded",false),
-        "write_queued_not_confirmed"=>("Queued · unconfirmed",false),
-        "absent_or_read_error"=>("Absent / read error",true),
-        "invalid_writes_blocked"=>("Invalid · writes blocked",true),
-        "storage_error"=>("Storage error",true),
-        "reload_required"=>("Reload required",true),
-        "record_rejected"=>("Record rejected",true),
-        _=>("Unknown status",true),
-    }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum StorageKind {NotLoaded, Loaded, LegacyLoaded, Missing, Invalid, Queued, Reload, Error, Rejected, #[cfg(test)] Unknown}
+impl StorageStatus {
+    pub fn label(self)->&'static str{match self{
+        Self::NotLoaded=>"Waiting for account",
+        Self::Unloaded=>"Not loaded",
+        Self::ArchiveLoaded=>"Historical archive loaded",
+        Self::JournalLoaded=>"Saved journal loaded",
+        Self::HistoryLoaded=>"Saved observations loaded",
+        Self::RankLoaded=>"Saved rank history loaded",
+        Self::BoardLoaded=>"Historical leaderboard loaded",
+        Self::LegacyLoaded=>"Legacy hits loaded; original retained",
+        Self::ArchiveMissing=>"Archive not returned (absent or read error)",
+        Self::JournalMissing=>"Journal v3 not returned (absent or read error)",
+        Self::HistoryMissing=>"Catalog/rank archive not returned (absent or read error)",
+        Self::RankMissing=>"Rank archive not returned (absent or read error)",
+        Self::BoardMissing=>"Board archive not returned (absent or read error)",
+        Self::ArchiveInvalid=>"Invalid or unsupported archive; writes blocked",
+        Self::JournalInvalid=>"Invalid journal; writes blocked",
+        Self::HistoryInvalid=>"Invalid observations archive; writes blocked",
+        Self::RankInvalid=>"Invalid rank archive; writes blocked",
+        Self::BoardInvalid=>"Invalid board archive; writes blocked",
+        Self::ArchiveQueued=>"Write queued by host",
+        Self::JournalQueued=>"Journal write queued by host",
+        Self::HistoryQueued=>"Observations write queued by host",
+        Self::RankQueued=>"Rank write queued by host",
+        Self::RankCorrectionQueued=>"Rank correction queued by host",
+        Self::ReloadRequired=>"Storage changed; reload required",
+        Self::InitialUncertain=>"Initial write uncertain; reload required",
+        Self::ArchiveError=>"Host storage error; disk not confirmed",
+        Self::JournalError=>"Journal storage error; disk not confirmed",
+        Self::HistoryError=>"Observations storage error; disk not confirmed",
+        Self::RankError=>"Rank storage error; disk not confirmed",
+        Self::BoardError=>"Board storage error; disk not confirmed",
+        Self::ArchiveRejected=>"Archive rejected non-increasing record",
+        Self::JournalRejected=>"Journal rejected entry (order, validity or counter overflow)",
+        #[cfg(test)] Self::Unknown=>"Unknown status",
+    }}
+    fn kind(self)->StorageKind{match self{
+        Self::NotLoaded|Self::Unloaded=>StorageKind::NotLoaded,
+        Self::ArchiveLoaded|Self::JournalLoaded|Self::HistoryLoaded|Self::RankLoaded|Self::BoardLoaded=>StorageKind::Loaded,
+        Self::LegacyLoaded=>StorageKind::LegacyLoaded,
+        Self::ArchiveMissing|Self::JournalMissing|Self::HistoryMissing|Self::RankMissing|Self::BoardMissing=>StorageKind::Missing,
+        Self::ArchiveInvalid|Self::JournalInvalid|Self::HistoryInvalid|Self::RankInvalid|Self::BoardInvalid=>StorageKind::Invalid,
+        Self::ArchiveQueued|Self::JournalQueued|Self::HistoryQueued|Self::RankQueued|Self::RankCorrectionQueued=>StorageKind::Queued,
+        Self::ReloadRequired|Self::InitialUncertain=>StorageKind::Reload,
+        Self::ArchiveError|Self::JournalError|Self::HistoryError|Self::RankError|Self::BoardError=>StorageKind::Error,
+        Self::ArchiveRejected|Self::JournalRejected=>StorageKind::Rejected,
+        #[cfg(test)] Self::Unknown=>StorageKind::Unknown,
+    }}
 }
-/// Recheck the destination before a first write from an absent/ambiguous
-/// read, or from the legacy public Hits fallback. Preserve this status
-/// on rejected mutations until a write is actually attempted.
-pub fn needs_initial_storage_check(status:&str)->bool{
-    matches!(storage_label(status),"absent_or_read_error"|"legacy_loaded")
+pub fn storage_label(status:StorageStatus)->&'static str{match status.kind(){
+    StorageKind::NotLoaded=>"not_loaded",
+    StorageKind::Loaded=>"loaded",
+    StorageKind::LegacyLoaded=>"legacy_loaded",
+    StorageKind::Missing=>"absent_or_read_error",
+    StorageKind::Invalid=>"invalid_writes_blocked",
+    StorageKind::Queued=>"write_queued_not_confirmed",
+    StorageKind::Reload=>"reload_required",
+    StorageKind::Error=>"storage_error",
+    StorageKind::Rejected=>"record_rejected",
+    #[cfg(test)] StorageKind::Unknown=>"unknown",
+}}
+pub fn storage_display(status:StorageStatus)->(&'static str,bool){match status.kind(){
+    StorageKind::NotLoaded=>("Not loaded",false),
+    StorageKind::Loaded=>("Loaded",false),
+    StorageKind::LegacyLoaded=>("Legacy loaded",false),
+    StorageKind::Queued=>("Queued · unconfirmed",false),
+    StorageKind::Missing=>("Absent / read error",true),
+    StorageKind::Invalid=>("Invalid · writes blocked",true),
+    StorageKind::Error=>("Storage error",true),
+    StorageKind::Reload=>("Reload required",true),
+    StorageKind::Rejected=>("Record rejected",true),
+    #[cfg(test)] StorageKind::Unknown=>("Unknown status",true),
+}}
+pub fn needs_initial_storage_check(status:StorageStatus)->bool{
+    matches!(status.kind(),StorageKind::Missing|StorageKind::LegacyLoaded)
 }
-/// A missing/invalid read may create an empty in-memory placeholder. It is
-/// not evidence that the underlying record contained zero entries.
-pub fn storage_count_known(status:&str)->bool{
-    matches!(storage_label(status),"loaded"|"legacy_loaded"|"write_queued_not_confirmed"|"storage_error"|"record_rejected")
+pub fn storage_count_known(status:StorageStatus)->bool{
+    matches!(status.kind(),StorageKind::Loaded|StorageKind::LegacyLoaded|StorageKind::Queued|StorageKind::Error|StorageKind::Rejected)
 }
 /// Known release and prerelease host build identifiers only.
 /// Never echo arbitrary host text, paths or additional suffixes.
@@ -355,7 +402,7 @@ pub struct DiagnosticReport{
     pub ui_errors:u32,pub composer_registered:bool,pub shortcut_registered:bool,pub shortcut_callbacks:u32,
 }
 impl DiagnosticReport{
-    pub fn render(&self,version:&'static str,host:&str,statuses:[&str;8])->String{
+    pub fn render(&self,version:&'static str,host:&str,statuses:[StorageStatus;8])->String{
         use std::fmt::Write as _;
         let mut out=format!("Snowball Lab diagnostics v1\nplugin: {version}\nhost: {}\nruntime: WASM; gateway: incoming only\n",host_version_label(host));
         let _=writeln!(out,"account_available: {}; live_state: {}; stale: {}; rejection_present: {}",self.account_available,self.live_state,self.stale,self.rejection_present);
@@ -397,34 +444,34 @@ mod tests{
         assert!(!all_events_retained(129,128));assert!(!all_events_retained(1,2));
     }
     #[test]fn diagnostic_counts_distinguish_missing_reads_and_in_memory_data(){
-        for status in ["Waiting for account","Not loaded","Archive not returned (absent or read error)","Invalid journal; writes blocked","unrecognized"]{
-            assert!(!storage_count_known(status),"{status}");
+        for status in [StorageStatus::NotLoaded,StorageStatus::Unloaded,StorageStatus::ArchiveMissing,StorageStatus::JournalInvalid,StorageStatus::Unknown]{
+            assert!(!storage_count_known(status),"{status:?}");
         }
-        for status in ["Historical archive loaded","Legacy hits loaded; original retained","Journal write queued by host","Rank storage error; disk not confirmed","Archive rejected non-increasing record"]{
-            assert!(storage_count_known(status),"{status}");
+        for status in [StorageStatus::ArchiveLoaded,StorageStatus::LegacyLoaded,StorageStatus::JournalQueued,StorageStatus::RankError,StorageStatus::ArchiveRejected]{
+            assert!(storage_count_known(status),"{status:?}");
         }
     }
     #[test]fn initial_storage_check_distinguishes_ambiguous_and_loaded_states(){
-        for status in ["Archive not returned (absent or read error)","Journal v3 not returned (absent or read error)",
-            "Catalog/rank archive not returned (absent or read error)","Rank archive not returned (absent or read error)",
-            "Board archive not returned (absent or read error)","Legacy hits loaded; original retained"]{
+        for status in [StorageStatus::ArchiveMissing,StorageStatus::JournalMissing,
+            StorageStatus::HistoryMissing,StorageStatus::RankMissing,
+            StorageStatus::BoardMissing,StorageStatus::LegacyLoaded]{
             assert!(needs_initial_storage_check(status));
         }
-        for status in ["Historical archive loaded","Saved journal loaded","Write queued by host","Storage changed; reload required","Initial write uncertain; reload required","Invalid journal; writes blocked"]{
+        for status in [StorageStatus::ArchiveLoaded,StorageStatus::JournalLoaded,StorageStatus::ArchiveQueued,StorageStatus::ReloadRequired,StorageStatus::InitialUncertain,StorageStatus::JournalInvalid]{
             assert!(!needs_initial_storage_check(status));
         }
     }
     #[test]fn diagnostic_storage_presentation_preserves_uncertainty(){
         for (status,label,warning) in [
-            ("Waiting for account","Not loaded",false),
-            ("Saved journal loaded","Loaded",false),
-            ("Legacy hits loaded; original retained","Legacy loaded",false),
-            ("Rank correction queued by host","Queued · unconfirmed",false),
-            ("Journal v3 not returned (absent or read error)","Absent / read error",true),
-            ("Invalid board archive; writes blocked","Invalid · writes blocked",true),
-            ("Host storage error; disk not confirmed","Storage error",true),
-            ("Archive rejected non-increasing record","Record rejected",true),
-            ("unexpected host status","Unknown status",true),
+            (StorageStatus::NotLoaded,StorageStatus::Unloaded,false),
+            (StorageStatus::JournalLoaded,"Loaded",false),
+            (StorageStatus::LegacyLoaded,"Legacy loaded",false),
+            (StorageStatus::RankCorrectionQueued,"Queued · unconfirmed",false),
+            (StorageStatus::JournalMissing,"Absent / read error",true),
+            (StorageStatus::BoardInvalid,"Invalid · writes blocked",true),
+            (StorageStatus::ArchiveError,"Storage error",true),
+            (StorageStatus::ArchiveRejected,"Record rejected",true),
+            (StorageStatus::Unknown,"Unknown status",true),
         ]{assert_eq!(storage_display(status),(label,warning));}
     }
     #[test]fn signed_deltas_and_positive_max_at_display_precision(){
@@ -553,13 +600,15 @@ mod tests{
         assert_eq!(n.resolve(None),0);
     }
     #[test]fn diagnostic_storage_status_is_allowlisted(){
-        assert_eq!(storage_label("Write queued by host"),"write_queued_not_confirmed");
-        assert_eq!(storage_label("Invalid journal; writes blocked"),"invalid_writes_blocked");
-        for status in ["Storage changed; reload required","Initial write uncertain; reload required"]{
+        assert_eq!(StorageStatus::ArchiveQueued.label(),"Write queued by host");
+        assert_eq!(StorageStatus::Unknown.label(),"Unknown status");
+        assert_eq!(storage_label(StorageStatus::ArchiveQueued),"write_queued_not_confirmed");
+        assert_eq!(storage_label(StorageStatus::JournalInvalid),"invalid_writes_blocked");
+        for status in [StorageStatus::ReloadRequired,StorageStatus::InitialUncertain]{
             assert_eq!(storage_label(status),"reload_required");assert!(!storage_count_known(status));assert_eq!(storage_display(status),("Reload required",true));
         }
-        assert_eq!(storage_label("Journal v3 not returned (absent or read error)"),"absent_or_read_error");
-        assert_eq!(storage_label("secret_token C:/private/123456789012345678"),"unknown");
+        assert_eq!(storage_label(StorageStatus::JournalMissing),"absent_or_read_error");
+        assert_eq!(storage_label(StorageStatus::Unknown),"unknown");
     }
     #[test]fn diagnostic_host_version_is_strict(){
         assert_eq!(host_version_label("2026.12.01.1955-39ea140"),"2026.12.01.1955-39ea140");
@@ -573,7 +622,7 @@ mod tests{
     }
     #[test]fn diagnostic_export_has_fixed_fields_and_no_raw_status(){
         let d=DiagnosticReport{parser:[15,0,2,18,1],journal_count:20,journal_total:140,..DiagnosticReport::default()};
-        let raw=d.render("test-build","private/path",["secret_token 123456789012345678";8]);
+        let raw=d.render("test-build","private/path",[StorageStatus::Unknown;8]);
         assert!(raw.contains("accepted=15; duplicates=0; rejected=2; window=18; cooldowns=1"));
         assert!(raw.contains("journal: 20 retained; 140 cumulative"));
         assert_eq!(raw.matches(": unknown").count(),8);

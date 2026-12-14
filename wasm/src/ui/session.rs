@@ -56,15 +56,15 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
             _=>j.balance_plot_axis(size,window,axis),
         },j.balance_coverage(window))));
     let Some((total,s,plot,coverage))=data else{
-        text(root,JOURNAL_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;text(root,"Journal unavailable; no historical totals inferred.",TextStyle::Muted,None)?;return Ok(());
+        text(root,JOURNAL_STATUS.with_borrow(|s|s.label()),TextStyle::Muted,None)?;text(root,"Journal unavailable; no historical totals inferred.",TextStyle::Muted,None)?;return Ok(());
     };
     let status=JOURNAL_STATUS.with_borrow(|s|*s);
     if s.observations==0{
-        text(root,status,TextStyle::Muted,None)?;
+        text(root,status.label(),TextStyle::Muted,None)?;
         text(root,if ui_state::storage_count_known(status){"No retained observations yet."}else{"Journal unavailable; no historical totals inferred."},TextStyle::Muted,None)?;
         return Ok(());
     }
-    if ui_state::storage_display(status).1{text(root,status,TextStyle::Muted,Some(GOLD))?;}
+    if ui_state::storage_display(status).1{text(root,status.label(),TextStyle::Muted,Some(GOLD))?;}
     let all_retained=ui_state::all_events_retained(total.observations,s.observations);
     // Cumulative scope is independent of the chart filter. Show financial
     // totals once, before the graph, and keep the remaining KPIs below it.
@@ -228,20 +228,20 @@ pub(crate) fn journal_view(root:&Node)->Result<(),String>{
     text(root,"Newest first · receipt times · ┃ segment change within page.",TextStyle::Muted,None)?;
     text(root,"Unobserved events are not reconstructed; older recorded events may be evicted.",TextStyle::Muted,None)?;
     let status=JOURNAL_STATUS.with_borrow(|s|*s);
-    if ui_state::storage_display(status).1{text(root,status,TextStyle::Muted,Some(GOLD))?;}
+    if ui_state::storage_display(status).1{text(root,status.label(),TextStyle::Muted,Some(GOLD))?;}
     Ok(())
 }
-pub(crate) fn archive_view(root:&Node,archive:Option<&Archive>,save_status:&str)->Result<(),String>{
+pub(crate) fn archive_view(root:&Node,archive:Option<&Archive>,save_status:ui_state::StorageStatus)->Result<(),String>{
     divider(root)?;
     text(root,"Saved segments",TextStyle::Heading,Some(ICE))?;
     let kind=HistoryKind::Archive;
     let only=ARCHIVE_THROWS.get();
     let p=kind.slice(archive.map_or(0,archive_count));
     let Some(a)=archive else{
-        text(root,save_status,TextStyle::Body,Some(GOLD))?;
+        text(root,save_status.label(),TextStyle::Body,Some(GOLD))?;
         return text(root,"Saved observation segments unavailable.",TextStyle::Muted,None);
     };
-    if ui_state::storage_display(save_status).1{text(root,save_status,TextStyle::Body,Some(GOLD))?;}
+    if ui_state::storage_display(save_status).1{text(root,save_status.label(),TextStyle::Body,Some(GOLD))?;}
     if a.records.is_empty(){
         return text(root,if ui_state::storage_count_known(save_status){"No saved observation segments yet."}else{"Saved observation segments unavailable."},TextStyle::Muted,None);
     }
@@ -274,7 +274,7 @@ pub(crate) fn archive_view(root:&Node,archive:Option<&Archive>,save_status:&str)
     if SESSION_DETAILS.get(){text(root,"Archive rows record gross throw earnings only, not net flow or full purchase history.",TextStyle::Muted,None)?;}
     Ok(())
 }
-pub(crate) fn session_review(root:&Node,t:&TrackerView,s:&Stats,archive:Option<&Archive>,save_status:&str)->Result<(),String>{
+pub(crate) fn session_review(root:&Node,t:&TrackerView,s:&Stats,archive:Option<&Archive>,save_status:ui_state::StorageStatus)->Result<(),String>{
     let details=SESSION_DETAILS.get();
     (||->Result<(),String>{
     if details{text(root,t.reconciliation,TextStyle::Body,Some(ICE))?;}

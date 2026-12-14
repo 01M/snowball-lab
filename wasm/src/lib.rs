@@ -20,6 +20,7 @@ mod performance;
 mod observer;
 mod persistence;
 use locale::Language;
+use ui_state::StorageStatus;
 use crate::journal::Journal;
 use crate::history::{History,Rank};
 use crate::economy::{Shop,ModelCache,Timing};
@@ -142,22 +143,22 @@ thread_local! {
     static ACCOUNT: RefCell<Option<u64>> = const { RefCell::new(None) };
     static ACTION_EPOCH: Cell<ui_state::ActionEpoch> = Cell::new(ui_state::ActionEpoch::default());
     static ARCHIVE: RefCell<Option<Archive>> = const { RefCell::new(None) };
-    static SAVE_STATUS: RefCell<&'static str> = const { RefCell::new("Waiting for account") };
+    static SAVE_STATUS: RefCell<StorageStatus> = const { RefCell::new(StorageStatus::NotLoaded) };
     static BOARD: RefCell<[Option<Rc<Board>>;3]> = const { RefCell::new([None,None,None]) };
     static BOARD_METRIC: RefCell<Metric> = const { RefCell::new(Metric::Hits) };
     static BOARD_WINDOW: RefCell<Window> = const { RefCell::new(Window::H1) };
-    static BOARD_STATUS: RefCell<[&'static str;3]> = const { RefCell::new(["Not loaded";3]) };
+    static BOARD_STATUS: RefCell<[StorageStatus;3]> = const { RefCell::new([StorageStatus::Unloaded;3]) };
     static BOARD_REJECTED: RefCell<u32> = const { RefCell::new(0) };
     static JOURNAL: RefCell<Option<Journal>> = const { RefCell::new(None) };
     static JOURNAL_COVERAGE: Cell<endgame::Coverage> = const { Cell::new(endgame::Coverage::new()) };
-    static JOURNAL_STATUS: RefCell<&'static str> = const { RefCell::new("Waiting for account") };
+    static JOURNAL_STATUS: RefCell<StorageStatus> = const { RefCell::new(StorageStatus::NotLoaded) };
     static SESSION_SECTION: RefCell<SessionSection> = const { RefCell::new(SessionSection::Review) };
     static HISTORY: RefCell<Option<History>> = const { RefCell::new(None) };
-    static HISTORY_STATUS: RefCell<&'static str> = const { RefCell::new("Waiting for account") };
+    static HISTORY_STATUS: RefCell<StorageStatus> = const { RefCell::new(StorageStatus::NotLoaded) };
     static BOARD_SECTION: RefCell<BoardSection> = const { RefCell::new(BoardSection::Scores) };
     static PERSONAL: RefCell<[Option<Rank>;3]> = const { RefCell::new([None,None,None]) };
     static EXTRA_RANK: RefCell<[Option<History>;2]> = const { RefCell::new([None,None]) };
-    static EXTRA_RANK_STATUS: RefCell<[&'static str;2]> = const { RefCell::new(["Waiting for account";2]) };
+    static EXTRA_RANK_STATUS: RefCell<[StorageStatus;2]> = const { RefCell::new([StorageStatus::NotLoaded;2]) };
     static SHOP: RefCell<Option<Shop>> = const { RefCell::new(None) };
     static SHOP_EVIDENCE: Cell<catalog::ShopEvidence> = const { Cell::new(catalog::ShopEvidence::new()) };
     static ECONOMY_SECTION: RefCell<EconomySection> = const { RefCell::new(EconomySection::Shop) };
@@ -436,7 +437,7 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
         _=>{}
     }
     if screen==Hook::Session&&SESSION_DETAILS.get(){
-        divider(&root)?;text(&root,save_status,TextStyle::Muted,None)?;
+        divider(&root)?;text(&root,save_status.label(),TextStyle::Muted,None)?;
     }
     Ok(root)
 }

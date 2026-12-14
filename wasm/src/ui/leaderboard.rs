@@ -26,7 +26,7 @@ fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
     let p=kind.slice(rows.len());
     if rows.is_empty(){
         let status=if metric==Metric::Hits{HISTORY_STATUS.with_borrow(|s|*s)}else{EXTRA_RANK_STATUS.with_borrow(|s|s[metric.index()-1])};
-        text(root,status,TextStyle::Muted,None)?;
+        text(root,status.label(),TextStyle::Muted,None)?;
         text(root,if ui_state::storage_count_known(status){"No saved personal rank in this category yet. Run /leaderboard for yourself."}else{"Saved personal rank history unavailable."},TextStyle::Muted,None)?;return Ok(());
     }
     if let Some(s)=history::rank_summary(&rows){
@@ -79,8 +79,8 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
     // Cheap immutable render snapshot; no RefCell borrow across host UI calls.
     let b=BOARD.with_borrow(|b|b[metric.index()].as_ref().map(Rc::clone));
     let status=BOARD_STATUS.with_borrow(|s|s[metric.index()]);
-    let Some(b)=b else{text(root,status,TextStyle::Body,Some(GOLD))?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
-    let Some(last)=b.rows.last() else{text(root,status,TextStyle::Muted,None)?;text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
+    let Some(b)=b else{text(root,status.label(),TextStyle::Body,Some(GOLD))?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
+    let Some(last)=b.rows.last() else{text(root,status.label(),TextStyle::Muted,None)?;text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
     let age=now().checked_sub(last.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("Received {} ago","Получено {} назад",display_span(ms)));
     text(root,&age,TextStyle::Muted,None)?;
     if BOARD_DETAILS.get(){text(root,&lf!("{} · {} / {} snapshots","{} · {} / {} снимков",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;}
@@ -152,5 +152,5 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
     }
     root.insert(&table,None);
     board_methodology(root)?;
-    if BOARD_DETAILS.get(){text(root,status,TextStyle::Muted,None)?;}Ok(())
+    if BOARD_DETAILS.get(){text(root,status.label(),TextStyle::Muted,None)?;}Ok(())
 }

@@ -1,5 +1,6 @@
 //! Passive Gateway event validation and observation. No outgoing game requests.
 use crate::core::Outcome;
+use crate::ui_state::StorageStatus;
 use crate::{
     Hook, VERSION, BOARD, BOARD_REJECTED, BOARD_STATUS, FRESHNESS, MODEL_CACHE,
     OBSERVATION_SPAN, OWNER_FOREIGN, OWNER_UNVERIFIED, OWNER_VERIFIED, PERSONAL,
@@ -56,16 +57,16 @@ fn observe_board(v:&Value,meta:&Value,me:u64,flags:u64){
         let Some(b)=slot[i].as_mut() else{return (Change::Invalid,time);};
         let initial_missing=BOARD_STATUS.with_borrow(|s|ui_state::needs_initial_storage_check(s[i]));
         if initial_missing&&storage_key_present(metric.key()){
-            slot[i]=None;BOARD_STATUS.with_borrow_mut(|s|s[i]="Storage changed; reload required");
+            slot[i]=None;BOARD_STATUS.with_borrow_mut(|s|s[i]=StorageStatus::ReloadRequired);
             return (Change::Invalid,time);
         }
         let change=Rc::make_mut(b).push(Snapshot{id:message,time,scores});
         let observed_at=b.rows.last().map_or(time,|s|s.time);
         if matches!(change,Change::Added|Change::Replaced){
             let status=match storage::set(metric.key(),&b.encode()){
-                Ok(())=>"Write queued by host",
-                Err(_) if initial_missing=>{slot[i]=None;"Initial write uncertain; reload required"},
-                Err(_)=>"Board storage error; disk not confirmed",
+                Ok(())=>StorageStatus::ArchiveQueued,
+                Err(_) if initial_missing=>{slot[i]=None;StorageStatus::InitialUncertain},
+                Err(_)=>StorageStatus::BoardError,
             };
             BOARD_STATUS.with_borrow_mut(|s|s[i]=status);
         }
