@@ -17,11 +17,24 @@ REQUIRED = {
     "rust/LICENSE-APACHE", "rust/toolchain.txt",
 }
 REPO = "01M/snowball-lab"
+TAG = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?")
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def prerelease_tag(tag):
+    require(TAG.fullmatch(tag), "Invalid tag")
+    return "-rc." in tag
+
+
+def draft_channel(tag, release):
+    pre = prerelease_tag(tag)
+    kind = "prerelease" if pre else "stable"
+    require(release["tag_name"] == tag and release["draft"] is True
+            and release["prerelease"] is pre, f"Expected matching {kind} draft")
 
 
 def digest(data):
@@ -38,9 +51,7 @@ def package_keys(items):
 
 def verify_bundle(folder, manifest, release):
     require(manifest["repository"] == REPO, "Unexpected repository")
-    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", manifest["tag"]), "Invalid tag")
-    require(release["tag_name"] == manifest["tag"] and release["draft"] is True
-            and release["prerelease"] is False, "Expected matching stable draft")
+    draft_channel(manifest["tag"], release)
     expected = manifest["wasm_sha256"]
     require(re.fullmatch(r"[a-f0-9]{64}", expected), "Invalid manifest digest")
     for name in FILES:
@@ -94,8 +105,7 @@ def find_draft(tag):
         page += 1
     require(len(matches) == 1, "Expected exactly one release for tag")
     release = matches[0]
-    require(release["draft"] is True and release["prerelease"] is False,
-            "Expected an unpublished stable draft")
+    draft_channel(tag, release)
     return release
 
 
@@ -109,9 +119,9 @@ def main():
     parser.add_argument("--manifest", type=Path, required=True)
     args = parser.parse_args()
     m = json.loads(args.manifest.read_text(encoding="utf-8"))
-    require(m["repository"] == REPO and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", m["tag"]),
-            "Unexpected manifest identity")
+    require(m["repository"] == REPO, "Unexpected manifest identity")
     tag = m["tag"]
+    prerelease_tag(tag)
     require(run("git", "rev-parse", f"{tag}^{{commit}}").decode().strip() == m["source_commit"],
             "Local tag commit mismatch")
     release = find_draft(tag)

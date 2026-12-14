@@ -6,12 +6,18 @@ on:
     paths:
       - 'wasm/tools/verify_release.py'
       - 'wasm/tools/test_verify_release.py'
+      - 'wasm/tools/collect_notices.py'
+      - 'wasm/tools/release_identity.py'
+      - 'wasm/tools/test_release_identity.py'
       - '.github/workflows/release-tooling.yml'
   pull_request:
     branches: [main]
     paths:
       - 'wasm/tools/verify_release.py'
       - 'wasm/tools/test_verify_release.py'
+      - 'wasm/tools/collect_notices.py'
+      - 'wasm/tools/release_identity.py'
+      - 'wasm/tools/test_release_identity.py'
       - '.github/workflows/release-tooling.yml'
   workflow_dispatch:
 
@@ -27,3 +33,4 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 wasm/tools/test_verify_release.py -v
+      - run: python3 wasm/tools/test_release_identity.py -v

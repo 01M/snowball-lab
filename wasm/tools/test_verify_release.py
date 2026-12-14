@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import zipfile
 
-from verify_release import FILES, REQUIRED, REPO, digest, verify_bundle
+from verify_release import FILES, REQUIRED, REPO, digest, verify_bundle, prerelease_tag
 
 
 class BundleTests(unittest.TestCase):
@@ -55,6 +55,30 @@ class BundleTests(unittest.TestCase):
 
     def test_valid(self):
         self.check()
+
+    def test_rc_draft_and_channel_mismatch(self):
+        self.manifest["tag"] = "v2.2.1-rc.1"
+        self.write_zip()
+        release = self.release()
+        release["tag_name"] = self.manifest["tag"]
+        release["prerelease"] = True
+        self.check(release)
+        release["prerelease"] = False
+        with self.assertRaisesRegex(ValueError, "matching prerelease draft"):
+            self.check(release)
+
+    def test_stable_cannot_be_prerelease(self):
+        release = self.release()
+        release["prerelease"] = True
+        with self.assertRaisesRegex(ValueError, "matching stable draft"):
+            self.check(release)
+
+    def test_tag_formats(self):
+        self.assertFalse(prerelease_tag("v2.2.1"))
+        self.assertTrue(prerelease_tag("v2.2.1-rc.1"))
+        for tag in ("v2.2.1-dev.36", "v2.2.1-rc.0", "v02.2.1", "v2.2.1-rc.1-extra"):
+            with self.assertRaises(ValueError):
+                prerelease_tag(tag)
 
     def test_wrong_version(self):
         release = self.release()

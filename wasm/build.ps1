@@ -3,7 +3,8 @@
 param(
     [string]$WorkDir = (Join-Path ([System.IO.Path]::GetTempPath()) ("snowball-ui-" + [guid]::NewGuid().ToString("N"))),
     [string]$OutputDir = (Join-Path $PSScriptRoot "out"),
-    [switch]$Reuse
+    [switch]$Reuse,
+    [string]$CargoLog
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -87,9 +88,23 @@ if (Test-Path -LiteralPath $file) { throw "Output appeared during preparation; c
 if (-not ((rustup toolchain list) -match '^nightly-2026-11-20-')) {
     rustup toolchain install nightly-2026-11-20 --profile minimal --component rust-src --target wasm32-unknown-unknown
 }
+if ($CargoLog) {
+    $CargoLog = [IO.Path]::GetFullPath($CargoLog)
+    if (Test-Path -LiteralPath $CargoLog) { throw 'Cargo log already exists.' }
+}
 Push-Location $WorkDir
 try {
-    cargo +nightly-2026-11-20 run --release -p plugin-pack -- $plugin --out $OutputDir
+    if ($CargoLog) {
+        $env:CARGO_TERM_COLOR = 'never'
+        cargo +nightly-2026-11-20 run --release -p plugin-pack -- $plugin --out $OutputDir 2>&1 | ForEach-Object {
+            $line = $_.ToString()
+            Add-Content -LiteralPath $CargoLog -Value $line -Encoding utf8
+            Write-Host $line
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'Plugin build failed.' }
+    } else {
+        cargo +nightly-2026-11-20 run --release -p plugin-pack -- $plugin --out $OutputDir
+    }
 } finally {
     Pop-Location
 }

@@ -1,6 +1,6 @@
-# ❄️ Snowball Lab 2.2.1 — A clearer analytics experience
+# ❄️ Snowball Lab 2.2.1-rc.1 — A clearer analytics experience
 
-Development draft; not yet published. dev.35 passed full CI but failed Overview visual acceptance. dev.36 addresses that layout; see [NEXT.md](NEXT.md) for current CI and outstanding host acceptance. The published release remains [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0).
+**Release candidate — Sunbird Prerelease required.** Based on dev.36, which passed the agreed visual and four functional checks. This candidate keeps the same application logic; the version changes for release. Stable [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) and its installation URL remain unchanged. Download the WASM from this prerelease's assets; update in place rather than deleting plugin storage.
 
 - Redesigned desktop navigation, account overview, leaderboard tables, session history and economy screens. Native progress, sliders, dropdowns, switches and explicit scenario Apply.
 - Overview and Shop show known upgrade effects and levels without requiring a current shop quote solely to display progress. An eligible reference shovel effect is labelled as such; observed offers still require matching evidence.
@@ -10,8 +10,8 @@ Development draft; not yet published. dev.35 passed full CI but failed Overview 
 - English/Russian presentation, native plugin settings and shortcut editor (session opt-in), local/UTC session timestamps and guest performance diagnostics.
 - Account-owned state, typed observation/storage results, generation-scoped callbacks and shared pure gameplay scheduling across the two existing model contracts.
 
-**Host requirement:** Current rolling Prerelease Sunbird/Phoenix desktop with native `settings.define-shortcuts`. Published stable v0.8.2 lacks this import; do not install this candidate on that host. Candidate uses the pinned SDK main revision `1bdb51fca03045775a9509744d8b0505ead288ba`, Rust nightly required by upstream and Binaryen 134.a. The version floor is metadata; exact final-build host acceptance is pending. Windows desktop is the tested development environment; Linux/macOS are not independently verified. Older host compatibility is not a goal.
+**Host requirement:** Current rolling Prerelease Sunbird/Phoenix desktop with native `settings.define-shortcuts`. Published stable v0.8.2 lacks this import; do not install this candidate on that host. Candidate uses the pinned SDK main revision `1bdb51fca03045775a9509744d8b0505ead288ba`, Rust nightly required by upstream and Binaryen 134.a. The version floor is metadata; the RC binary is a separate build of the accepted source with a version change; exact RC host acceptance has not been independently recorded. Windows desktop is the tested development environment; Linux/macOS are not independently verified. Older host compatibility is not a goal.
 
-The observer, account-scoped storage identity and economy model contracts are preserved. Update in place after closing Phoenix normally and backing up plugin storage. No automatic game actions, new grants, or history import. SVG limitations and the text fallback remain documented; slider endpoint clipping is host-owned. Stable installation URL changes only after authorized publication and distribution.
+The observer, account-scoped storage identity and economy model contracts are preserved. Update in place after closing Phoenix normally and backing up plugin storage. No automatic game actions, new grants, or history import. SVG limitations and the text fallback remain documented; slider endpoint clipping is host-owned. This prerelease does not update the stable installation URL.
 
-See [current candidate handoff](NEXT.md), [historical working audit](REDESIGN_WORKING_NOTES.md), [integration audit](SUNBIRD_INTEGRATION.md) and [user guide](../USER_GUIDE.md) for details.
+See [current candidate handoff](https://github.com/01M/snowball-lab/blob/main/wasm/NEXT.md), [integration audit](https://github.com/01M/snowball-lab/blob/main/wasm/SUNBIRD_INTEGRATION.md) and [user guide](https://github.com/01M/snowball-lab/blob/main/USER_GUIDE.md) for details.

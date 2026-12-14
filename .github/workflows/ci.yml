@@ -96,7 +96,7 @@ jobs:
       - name: Build optimized WASM
         shell: pwsh
         run: |
-          ./wasm/build.ps1 -OutputDir ./wasm/out/ci
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '-rc\.[1-9][0-9]*
 
       - name: Test and verify embedded Sunbird manifest
         shell: pwsh
@@ -122,5 +122,52 @@ jobs:
           path: |
             wasm/out/ci/snowball-lab.wasm
             wasm/out/ci/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+) {
+            ./wasm/build.ps1 -OutputDir ./wasm/out/ci -CargoLog (Join-Path $env:RUNNER_TEMP 'snowball-cargo.log')
+          } else {
+            ./wasm/build.ps1 -OutputDir ./wasm/out/ci
+          }
+
+      - name: Test and verify embedded Sunbird manifest
+        shell: pwsh
+        run: |
+          python ./wasm/tools/test_check_manifest.py -v
+          if ($LASTEXITCODE -ne 0) { throw 'Manifest tests failed' }
+          python ./wasm/tools/check_manifest.py ./wasm/out/ci/snowball-lab.wasm --cargo ./wasm/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded manifest verification failed' }
+
+      - name: Verify component and write checksum
+        shell: pwsh
+        run: |
+          $wasm = './wasm/out/ci/snowball-lab.wasm'
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $wasm).Path)
+          if ($bytes.Length -lt 8 -or [BitConverter]::ToString($bytes, 0, 8) -ne '00-61-73-6D-0D-00-01-00') { throw 'Not a WebAssembly component' }
+          $hash = (Get-FileHash $wasm -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  snowball-lab.wasm" | Set-Content ./wasm/out/ci/SHA256SUMS.txt -Encoding ascii
+          "WASM: $($bytes.Length) bytes; SHA-256: $hash" >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snowball-wasm
+          path: |
+            wasm/out/ci/snowball-lab.wasm
+            wasm/out/ci/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Derive RC build identity from actual guest compiler output
+        if: github.ref_type == 'tag' && contains(github.ref_name, '-rc.')
+        shell: pwsh
+        run: |
+          python ./wasm/tools/release_identity.py --tag $env:GITHUB_REF_NAME --log (Join-Path $env:RUNNER_TEMP 'snowball-cargo.log') --wasm ./wasm/out/ci/snowball-lab.wasm --out ./wasm/out/ci/BUILD-IDENTITY.json
+          if ($LASTEXITCODE -ne 0) { throw 'RC identity generation failed' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag' && contains(github.ref_name, '-rc.')
+        with:
+          name: snowball-release-identity
+          path: wasm/out/ci/BUILD-IDENTITY.json
           if-no-files-found: error
           retention-days: 14

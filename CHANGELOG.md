@@ -2,6 +2,11 @@
 
 Development entries record evidence at their named versions; current status is in [NEXT.md](wasm/NEXT.md). Published release notes are on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
 
+## 2.2.1-rc.1 — prerelease candidate
+
+- Maintainer approved separate prerelease after dev.36 passed the agreed visual and functional smoke. Application source unchanged except version metadata. Stable v2.2.0 distribution unchanged.
+- Release tooling accepts exact RC tags, checks matching draft channel, derives the notice identity from the actual fresh guest build, and collects/verifies all three assets before manual prerelease publication. RC CI/tag/draft status pending.
+
 ## 2.2.1-dev.36 — live-switch layout correction (development)
 
 - The dev.35 maintainer screenshot shows a wrapped native switch overlapping the BALANCE label. Remove the horizontal receipt/switch wrapper. Overview keeps status and metrics uninterrupted, with the switch a separate vertical child below the current segment; waiting/historical states retain the switch.

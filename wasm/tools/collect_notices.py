@@ -17,6 +17,8 @@ import tomllib
 import urllib.request
 import zipfile
 
+from verify_release import prerelease_tag
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -115,12 +117,13 @@ def main():
     args = parser.parse_args()
     m = json.loads(args.manifest.read_text(encoding="utf-8"))
     tag, repo = m["tag"], m["repository"]
-    if repo != "01M/snowball-lab" or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+    if repo != "01M/snowball-lab":
         raise RuntimeError("Unexpected release identity")
+    pre = prerelease_tag(tag)
     if run("git", "rev-parse", f"{tag}^{{commit}}").decode().strip() != m["source_commit"]:
         raise RuntimeError("Local release tag differs from the verified build")
-    release = json.loads(run("gh", "release", "view", tag, "--repo", repo, "--json", "tagName,isDraft"))
-    if release != {"tagName": tag, "isDraft": True}:
+    release = json.loads(run("gh", "release", "view", tag, "--repo", repo, "--json", "tagName,isDraft,isPrerelease"))
+    if release != {"tagName": tag, "isDraft": True, "isPrerelease": pre}:
         raise RuntimeError("Expected the matching unpublished draft")
     out = args.out.resolve()
     if out.exists():

@@ -4,7 +4,7 @@ The original Snowball Lab source and documentation, to the extent the project co
 
 ## Sunbird SDK
 
-**Current development candidate:** dev.35 pins [Sunbird SDK 0.8.2, revision 1bdb51fca](https://github.com/sunbird-tools/sunbird/tree/1bdb51fca03045775a9509744d8b0505ead288ba). Its [workspace manifest](https://github.com/sunbird-tools/sunbird/blob/1bdb51fca03045775a9509744d8b0505ead288ba/Cargo.toml) declares EUPL-1.2 and its [license](https://github.com/sunbird-tools/sunbird/blob/1bdb51fca03045775a9509744d8b0505ead288ba/LICENSE) is available at that revision. dev.35 is not a published stable binary. No 2.2.1 version-specific notice manifest or companion archive has yet been prepared. Derive a fresh inventory from the exact future approved draft; do not reuse any earlier release bundle. See [current handoff](wasm/NEXT.md) and [release procedure](wasm/README.md#release-specific-notices).
+**Current release candidate:** 2.2.1-rc.1 pins [Sunbird SDK 0.8.2, revision 1bdb51fca](https://github.com/sunbird-tools/sunbird/tree/1bdb51fca03045775a9509744d8b0505ead288ba). Its [workspace manifest](https://github.com/sunbird-tools/sunbird/blob/1bdb51fca03045775a9509744d8b0505ead288ba/Cargo.toml) declares EUPL-1.2 and its [license](https://github.com/sunbird-tools/sunbird/blob/1bdb51fca03045775a9509744d8b0505ead288ba/LICENSE) is available at that revision. The RC is not a stable binary. RC release CI derives a fresh inventory from its exact guest build and the draft job creates and verifies the version-specific companion archive. Do not reuse any earlier release bundle. See [current handoff](wasm/NEXT.md) and [release procedure](wasm/README.md#release-specific-notices).
 
 **Published release evidence:**
 

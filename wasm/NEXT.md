@@ -4,11 +4,11 @@
 
 ## 1. Goal and immediate next action
 
-Finish the redesigned and architecturally simplified Snowball Lab 2.2.1. **The dev.35 switch overlap is visually resolved on dev.36** (six maintainer screenshots, 2026-12-14). All five main destinations opened; sampled Overview, Scores, Segments, Saved analytics, Shop and Diagnostics Status have no blocking visual defect. No new code/build needed from these screenshots. Maintainer confirmed all four requested functional checks passed on dev.36. The agreed visual and functional smoke is complete; resolve release channel compatibility before packaging or publication.
+Finish the redesigned and architecturally simplified Snowball Lab 2.2.1. **The dev.35 switch overlap is visually resolved on dev.36** (six maintainer screenshots, 2026-12-14). All five main destinations opened; sampled Overview, Scores, Segments, Saved analytics, Shop and Diagnostics Status have no blocking visual defect. No new code/build needed from these screenshots. Maintainer confirmed all four requested functional checks passed on dev.36. The agreed visual and functional smoke is complete. Maintainer explicitly approved v2.2.1-rc.1 as a GitHub prerelease, retaining stable v2.2.0. RC source changes only version metadata; tag workflow now supports RC drafts, derives guest dependency identity from its own CI build, collects and verifies all three assets. No tag or published release has yet been created. Next action: push matching RC tag after CI, then review and publish verified draft as prerelease.
 
 Do not reopen redesign R1–R9, repeat old research, optimize RAM, add T08/T09/T11/T13, or rebuild unchanged code merely because a new session started. No intermediate installs. Fix only demonstrated regressions in one coherent batch. If no blocker remains, prepare the release decision (not automatic publication).
 
-## 2. Exact current candidate (verified from CI logs / artifact API)
+## 2. Accepted dev.36 baseline (verified from CI logs / artifact API)
 
 | Item | Evidence |
 | --- | --- |
@@ -18,7 +18,7 @@ Do not reopen redesign R1–R9, repeat old research, optimize RAM, add T08/T09/T
 | Full CI | [#182](https://github.com/01M/snowball-lab/actions/runs/49382079387), job 151983158968, success: 289/289 native, 12/12 manifest, both benchmarks, optimized WASM, component and checksum |
 | Download | [snowball-wasm ZIP](https://github.com/01M/snowball-lab/actions/runs/49382079387/artifacts/16803004681), artifact 16803004681, expires 2026-12-28 20:16:55 UTC |
 | ZIP digest (not WASM hash) | `2ac9d681e1032b0ab8db233b9739e6c0d1e0bcfb177e128df87f00d30c2c4b73` |
-| WASM identity | Verify the extracted binary against its own SHA256SUMS.txt; exact binary hash not printed in retrieved job log |
+| WASM identity | 471,604 bytes; SHA-256 `0ad2c6792522d8e84e487d98183732d54548f74714c3ecffdc52f13502af1929` (build log) |
 | SDK/toolchain | Existing SDK pin `1bdb51fca03045775a9509744d8b0505ead288ba`, SDK 0.8.2; Rust nightly-2026-11-20; Binaryen 134.a |
 | Actual host prerequisite | Current rolling Prerelease [3317fb429](https://github.com/sunbird-tools/sunbird/releases/tag/prerelease-build) (observed 2026-12-14 16:32 UTC) or newer with settings.define-shortcuts. Published stable v0.8.2 lacks the import. New host corrects front-account detection; UI and settings WIT and native switch rendering unchanged versus previous prerelease. No SDK bump solely for this host update. |
 | Host acceptance | dev.36 visual smoke passed for six sampled views on reported host `2026.12.13.2307-7c56b1d0`. Not the newer rolling build 3317fb429. Maintainer subsequently confirmed the four agreed functional checks passed; exact host for that subsequent report was not restated. |
@@ -49,7 +49,7 @@ If the user is MAX, do not demand a new account for non-MAX Planner strategies: 
 ## 4. Decision after acceptance
 
 - If a defect: classify host limitation vs guest bug, inspect the smallest relevant path, batch fixes; preflight + full CI; ask only for targeted recheck.
-- Agreed smoke passed. Next action: resolve release channel compatibility. Latest published Sunbird is still v0.8.2 (checked 2026-12-14); it lacks the native shortcut import. Recommend a separately approved prerelease distribution if releasing now, or defer stable publication until compatible stable Sunbird is available. **Do not publish 2.2.1 or change distribution automatically.** Native shortcut import makes the candidate prerelease-dependent until a compatible stable Sunbird exists. Recheck upstream actual tagged WIT, not just version; explicit maintainer approval required for prerelease-only distribution. Prepare release-specific license/source notice bundle and use existing release tooling only after the release decision. Existing draft workflow and verifier target stable releases; a prerelease-only distribution requires a separate approved tooling path. Preserve v2.2.0 meanwhile.
+- Agreed smoke passed. Maintainer approved RC publication only. Latest published Sunbird is still v0.8.2 (checked 2026-12-14); it lacks the native shortcut import. Prepare and verify RC draft via tag workflow; publish as prerelease, never Latest. No stable publication until a compatible stable Sunbird exists. **Do not publish 2.2.1 or change distribution automatically.** Native shortcut import makes the candidate prerelease-dependent until a compatible stable Sunbird exists. Recheck upstream actual tagged WIT, not just version; explicit maintainer approval required for prerelease-only distribution. Prepare release-specific license/source notice bundle and use existing release tooling only after the release decision. The release workflow and verifier accept RC tags with explicit prerelease flags; the distribution workflow still accepts only stable versions. Preserve v2.2.0 meanwhile.
 - If user explicitly changes goal, update this handoff to reflect it.
 
 ## 5. Source map and boundaries
