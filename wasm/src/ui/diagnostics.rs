@@ -8,12 +8,12 @@ use crate::{
     SAVE_STATUS, SHOP_STATUS, SHORTCUT_HANDLE, SHORTCUT_PRESSES, SHORTCUT_STATUS,
     TRACKER, UI_ERRORS, UPDATE_IGNORED, UPDATE_ROUTED, UPDATE_UNCERTAIN,
     archive, board, history, journal, performance, ui_state, decimal_ui,
-    diagnostics_active, grouped, notify, rank_count, russian, sync_account, tr, update,
+    custom_shortcut, diagnostics_active, grouped, notify, rank_count, russian, sync_account, tr, update,
 };
 use crate::board::Metric;
 use crate::core::TrackerView;
 use crate::locale::Language;
-use crate::sunbird::plugin::{host::{now, sunbird_version}, ui::{Checkbox, Component, Node, Select, SelectEntry, TextStyle, UiError, copy}};
+use crate::sunbird::plugin::{host::{now, sunbird_version}, ui::{Component, Node, Select, SelectEntry, TextStyle, Toggle, UiError, copy}};
 use super::components::{button, cell, divider, grid_metrics, grid_node, metric_column, node, row, text};
 use super::economy::planner_button;
 use super::overview::freshness_details;
@@ -57,10 +57,16 @@ fn diagnostics_status_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let account=ACCOUNT.with_borrow(|a|a.is_some());
     let state=if !account{"Waiting for account"}else if t.stale.is_some(){"STALE · Last accepted snapshot; run /stats again"}else if t.state.is_none(){"Waiting for a fresh self /stats"}else{"Accepted snapshot available"};
     text(root,state,TextStyle::Body,Some(if account&&t.state.is_some()&&t.stale.is_none(){GREEN}else{GOLD}))?;
+    let errors=UI_ERRORS.get();
+    let attention=diagnostic_storage_statuses().into_iter().filter(|s|ui_state::storage_display(s).1).count();
+    let summary=row()?;
+    text(&summary,&lf!("UI errors since plugin load: {}","Ошибок интерфейса с загрузки: {}",grouped(u128::from(errors))),TextStyle::Body,Some(if errors>0{GOLD}else{GREEN}))?;
+    text(&summary,&lf!("Storage statuses to inspect: {attention} / 8","Состояний хранилищ для проверки: {attention} / 8"),TextStyle::Body,Some(if attention>0{GOLD}else{GREEN}))?;
+    root.insert(&summary,None);
     text(root,"Incoming gateway only",TextStyle::Muted,None)?;
     freshness_details(root)?;
     divider(root)?;text(root,"Parser",TextStyle::Heading,Some(ICE))?;
-    let entries=t.seen_len().to_string();let accepted=t.accepted.to_string();let duplicates=t.duplicates.to_string();let rejected=t.rejected.to_string();let cooldowns=t.cooldowns.to_string();
+    let entries=grouped(t.seen_len() as u128);let accepted=grouped(u128::from(t.accepted));let duplicates=grouped(u128::from(t.duplicates));let rejected=grouped(u128::from(t.rejected));let cooldowns=grouped(u128::from(t.cooldowns));
     grid_metrics(root,4,&[("ACCEPTED",&accepted,GREEN),("REJECTED",&rejected,if t.rejected>0{GOLD}else{ICE}),("DUPLICATES",&duplicates,ICE),("COOLDOWNS",&cooldowns,ICE)])?;
     text(root,&lf!("Deduplication: {entries} tracked responses","Дедупликация: отслеживается ответов — {entries}"),TextStyle::Muted,None)?;
     text(root,t.stale.unwrap_or("No parser warning"),TextStyle::Body,Some(if t.stale.is_some(){GOLD}else{ICE}))?;
@@ -69,24 +75,19 @@ fn diagnostics_status_view(root:&Node,t:&TrackerView)->Result<(),String>{
     divider(root)?;text(root,"Message updates",TextStyle::Heading,Some(ICE))?;
     let updates=grid_node(3)?;
     for (label,n) in [("ROUTED",UPDATE_ROUTED.get()),("IGNORED",UPDATE_IGNORED.get()),("UNCERTAIN",UPDATE_UNCERTAIN.get())]{
-        let col=metric_column()?;text(&col,label,TextStyle::Label,None)?;text(&col,&n.to_string(),TextStyle::Heading,Some(if label=="UNCERTAIN"&&n>0{GOLD}else{ICE}))?;updates.insert(&col,None);
+        let col=metric_column()?;text(&col,label,TextStyle::Label,None)?;text(&col,&grouped(u128::from(n)),TextStyle::Heading,Some(if label=="UNCERTAIN"&&n>0{GOLD}else{ICE}))?;updates.insert(&col,None);
     }
     root.insert(&updates,None);
     if DIAGNOSTIC_DETAILS.get(){text(root,"Routed is not accepted. Partial patches are not merged; uncertain known edits require fresh stats.",TextStyle::Muted,None)?;}
-    text(root,"Stats owner checks",TextStyle::Heading,Some(ICE))?;
+    divider(root)?;text(root,"Stats owner checks",TextStyle::Heading,Some(ICE))?;
     let owners=grid_node(3)?;
     for (label,n) in [("VERIFIED",OWNER_VERIFIED.get()),("FOREIGN",OWNER_FOREIGN.get()),("UNVERIFIED",OWNER_UNVERIFIED.get())]{
-        let col=metric_column()?;text(&col,label,TextStyle::Label,None)?;text(&col,&n.to_string(),TextStyle::Heading,Some(if label=="UNVERIFIED"&&n>0{GOLD}else{ICE}))?;owners.insert(&col,None);
+        let col=metric_column()?;text(&col,label,TextStyle::Label,None)?;text(&col,&grouped(u128::from(n)),TextStyle::Heading,Some(if label=="UNVERIFIED"&&n>0{GOLD}else{ICE}))?;owners.insert(&col,None);
     }
     root.insert(&owners,None);
     if DIAGNOSTIC_DETAILS.get(){text(root,"Verified means subject identity matched, not that numeric fields were accepted. No subject IDs are logged.",TextStyle::Muted,None)?;}
     text(root,&lf!("Saved-history boundary · {} old personal responses skipped","Граница истории · пропущено старых личных ответов: {}",RESTORED_SKIPPED.get()),TextStyle::Body,None)?;
     if DIAGNOSTIC_DETAILS.get(){text(root,"On account load, the newer valid archive or journal message sets the boundary. History is not live state; fresh stats are required.",TextStyle::Muted,None)?;}
-    divider(root)?;text(root,"UI and storage summary",TextStyle::Heading,Some(ICE))?;
-    let errors=UI_ERRORS.get();
-    text(root,&lf!("UI errors since plugin load: {errors}","Ошибок интерфейса с загрузки: {errors}"),TextStyle::Body,Some(if errors>0{GOLD}else{ICE}))?;
-    let attention=diagnostic_storage_statuses().into_iter().filter(|s|ui_state::storage_display(s).1).count();
-    text(root,&lf!("Storage statuses to inspect: {attention} / 8","Состояний хранилищ для проверки: {attention} / 8"),TextStyle::Body,Some(if attention>0{GOLD}else{ICE}))?;
     if DIAGNOSTIC_DETAILS.get(){text(root,"See Storage for counts and write status; queued writes are not disk confirmation.",TextStyle::Muted,None)?;}
     Ok(())
 }
@@ -98,7 +99,8 @@ fn diagnostics_storage_view(root:&Node)->Result<(),String>{
     let catalog=HISTORY.with_borrow(|h|h.as_ref().map(|h|(h.quotes.len(),h.ranks.len())));
     let boards:[Option<usize>;3]=BOARD.with_borrow(|b|std::array::from_fn(|i|b[i].as_ref().map(|b|b.rows.len())));
     let ranks:[Option<usize>;2]=EXTRA_RANK.with_borrow(|r|std::array::from_fn(|i|r[i].as_ref().map(|r|r.ranks.len())));
-    let count=|v:Option<usize>,limit:usize|v.map_or(("—".to_owned(),false),|n|(decimal_ui(format!("{n} / {limit} · {:.0}%",100.0*n as f64/limit as f64)),n.saturating_mul(5)>=limit.saturating_mul(4)));
+    let count=|v:Option<usize>,limit:usize|v.map_or(("—".to_owned(),false),|n|(
+        format!("{} / {}",grouped(n as u128),grouped(limit as u128)),n.saturating_mul(5)>=limit.saturating_mul(4)));
     let labels=["Segment archive","Event journal","Catalog","Hits rank history","Hits snapshots","Coins snapshots","Pelted snapshots","Coins rank history","Pelted rank history"];
     let row_statuses=[statuses[0],statuses[1],statuses[2],statuses[2],statuses[3],statuses[4],statuses[5],statuses[6],statuses[7]];
     let counts=[
@@ -123,11 +125,11 @@ fn diagnostics_storage_view(root:&Node)->Result<(),String>{
     else{text(root,"— means unavailable.",TextStyle::Muted,None)?;}
     if let Some((retained,total))=journal.filter(|_|ui_state::storage_count_known(statuses[1])){
         let evicted=total.saturating_sub(retained as u64);
-        text(root,&lf!("Journal · cumulative {total} · retained {retained} · evicted {evicted}","Журнал · накоплено {total} · сохранено {retained} · вытеснено {evicted}"),TextStyle::Body,None)?;
+        text(root,&lf!("Journal · cumulative {} · retained {} · evicted {}","Журнал · накоплено {} · сохранено {} · вытеснено {}",grouped(u128::from(total)),grouped(retained as u128),grouped(u128::from(evicted))),TextStyle::Body,None)?;
     }
     text(root,"Segment archive · prior eviction count unknown.",TextStyle::Muted,None)?;
     for (label,status) in labels.into_iter().zip(row_statuses){
-        if ui_state::storage_display(status).1{
+        if DIAGNOSTIC_DETAILS.get()&&ui_state::storage_display(status).1{
             text(root,&format!("{}: {}",tr(label),tr(status)),TextStyle::Muted,Some(GOLD))?;
         }
     }
@@ -137,9 +139,10 @@ fn diagnostics_storage_view(root:&Node)->Result<(),String>{
     text(root,SHOP_STATUS.with_borrow(|s|*s),TextStyle::Body,None)?;
     Ok(())
 }
-// Use the requested checkbox state, not an inverted state on each event.
-fn checkbox(parent:&Node,tag:Hook,label:&str,checked:bool)->Result<bool,String>{
-    match Node::create_checkbox(tag.into(),&Checkbox{label:tr(label).to_owned(),checked}){
+// The base Toggle component sends the requested Toggled state. Use the
+// existing guarded handlers; do not invert state on duplicate callbacks.
+fn switch(parent:&Node,tag:Hook,label:&str,checked:bool)->Result<bool,String>{
+    match Node::create(tag.into(),&Component::Toggle(Toggle{label:tr(label).to_owned(),on:checked})){
         Ok(control)=>{parent.insert(&control,None);Ok(true)},
         Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>Ok(false),
         Err(e)=>Err(e.name().to_owned()),
@@ -168,7 +171,7 @@ fn settings_view(root:&Node)->Result<(),String>{
         language_radio(root,p.language)?;
         text(root,"Language applies to the interface only; commands and exports stay English.",TextStyle::Muted,None)?;
         divider(root)?;text(root,"Composer button",TextStyle::Heading,None)?;
-        let native=checkbox(root,Hook::ComposerCheckbox,"Enable Composer button",p.composer)?;
+        let native=switch(root,Hook::ComposerCheckbox,"Enable Composer button",p.composer)?;
         let composer=row()?;
         text(&composer,QUICK_STATUS.with_borrow(|s|*s),TextStyle::Body,Some(if p.composer&&!QUICK_ENTRY.with_borrow(|q|q.is_some()){GOLD}else{ICE}))?;
         if !native{
@@ -180,54 +183,52 @@ fn settings_view(root:&Node)->Result<(),String>{
         root.insert(&composer,None);
         let enabled=SHORTCUT_HANDLE.with_borrow(|h|h.is_some());
         divider(root)?;text(root,"Keyboard shortcut",TextStyle::Heading,None)?;
-        text(root,"Shortcut preset",TextStyle::Label,None)?;
-        let options=row()?;
-        for (preset,tag) in ui_state::ShortcutPreset::ALL.into_iter().zip([Hook::ShortcutSeven,Hook::ShortcutEight,Hook::ShortcutNine]){
-            let mut component=button(preset.label(),p.shortcut==preset);
-            if let Component::Button(b)=&mut component{b.disabled=enabled;}
-            options.insert(&node(tag,component)?,None);
+        let custom=custom_shortcut();
+        if matches!(&custom,Ok(None))&&!enabled{
+            text(root,"Shortcut preset",TextStyle::Label,None)?;
+            let options=row()?;
+            for (preset,tag) in ui_state::ShortcutPreset::ALL.into_iter().zip([Hook::ShortcutSeven,Hook::ShortcutEight,Hook::ShortcutNine]){
+                options.insert(&node(tag,button(preset.label(),p.shortcut==preset))?,None);
+            }
+            root.insert(&options,None);
         }
-        root.insert(&options,None);
-        let label=format!("{} {}",tr(if enabled{"Disable"}else{"Enable"}),p.shortcut.label());
-        root.insert(&node(Hook::ShortcutToggle,button(&label,enabled))?,None);
+        match custom{
+            Ok(binding)=>{
+                let binding=binding.unwrap_or_else(||ui_state::ShortcutChoice::preset(p.shortcut));
+                let label=format!("{} {}",tr(if enabled{"Disable"}else{"Enable"}),binding.label());
+                root.insert(&node(Hook::ShortcutToggle,button(&label,enabled))?,None);
+            },
+            Err(())=>{
+                text(root,"Invalid custom shortcut. Edit it in Sunbird settings.",TextStyle::Body,Some(GOLD))?;
+                if enabled{root.insert(&node(Hook::ShortcutToggle,button("Disable",true))?,None);}
+            },
+        }
+        text(root,"Custom shortcut: Sunbird plugin settings. Leave empty to use a preset.",TextStyle::Muted,None)?;
         text(root,&lf!("{} · callbacks: {}","{} · срабатываний: {}",tr(SHORTCUT_STATUS.with_borrow(|s|*s)),SHORTCUT_PRESSES.get()),TextStyle::Body,None)?;
         text(root,"Desktop only · disable before changing preset. Shortcut off after reload.",TextStyle::Muted,None)?;
         text(root,"Focused client only; shortcut conflicts may go undetected.",TextStyle::Muted,None)?;
         divider(root)?;text(root,"Saved preferences",TextStyle::Heading,None)?;
         text(root,PREF_STATUS.get(),TextStyle::Body,None)?;
         root.insert(&node(Hook::PreferencesReset,button("Reset UI preferences",false))?,None);
-        text(root,"Reset: English, Composer on, Ctrl+Alt+9, shortcut off. Game history is untouched.",TextStyle::Muted,None)?;
+        text(root,"Reset: English, Composer on, Ctrl+Alt+9 preset, shortcut off. Game history and native custom shortcut are untouched.",TextStyle::Muted,None)?;
     Ok(())
 }
 fn performance_view(root:&Node)->Result<(),String>{
     let enabled=PERF_ENABLED.get();
     text(root,"Economy performance",TextStyle::Heading,Some(ICE))?;
     text(root,"Opt-in local measurements; cleared on account change or reload.",TextStyle::Muted,None)?;
-    let native=checkbox(root,Hook::PerfCheckbox,"Enable measurements",enabled)?;
+    let native=switch(root,Hook::PerfCheckbox,"Enable measurements",enabled)?;
     let controls=row()?;
     if !native{
         planner_button(&controls,Hook::PerfToggle,if enabled{"Disable measurements"}else{"Enable measurements"},enabled,false)?;
     }
-    planner_button(&controls,Hook::PerfReset,"Reset measurements",false,false)?;
+    let has_samples=PERF.with_borrow(|r|performance::Metric::ALL.into_iter().any(|m|r.sample(m).present()));
+    if has_samples{planner_button(&controls,Hook::PerfReset,"Reset measurements",false,false)?;}
     root.insert(&controls,None);
     text(root,"Guest timings only; host clock has millisecond resolution and may jump.",TextStyle::Muted,None)?;
-    text(root,"Zero means below clock resolution; backward samples and unsuccessful requests are counted separately.",TextStyle::Muted,None)?;
-    text(root,"Unavailable Endgame comparisons also count as unsuccessful; this does not imply a calculation error.",TextStyle::Muted,None)?;
     text(root,"Tree construction excludes host layout and visible frame latency.",TextStyle::Muted,None)?;
     divider(root)?;
-    text(root,"Isolated synthetic probes",TextStyle::Heading,Some(ICE))?;
-    text(root,"One task per press; may briefly block UI. No live account or game actions.",TextStyle::Muted,None)?;
-    text(root,"Fixed new-player fixture; strategy = Fastest MAX; 1h at 5s or 12h at 3s. MAX uses a fixed full plan, not a search.",TextStyle::Muted,None)?;
-    if enabled{
-        let controls=row()?;
-        for (tag,label) in [(Hook::PerfHour,"Strategy 1h"),(Hook::PerfLong,"Strategy 12h"),(Hook::PerfForecast,"Fixed MAX 12h"),(Hook::PerfPayback,"Payback 12h")]{
-            planner_button(&controls,tag,label,false,false)?;
-        }
-        root.insert(&controls,None);
-    }else{
-        text(root,"Enable measurements to run synthetic probes.",TextStyle::Body,None)?;
-    }
-    divider(root)?;
+    text(root,"Measurement results",TextStyle::Heading,Some(ICE))?;
     PERF.with_borrow(|report|{
         if !performance::Metric::ALL.into_iter().any(|m|report.sample(m).present()){
             text(root,"No measurements yet.",TextStyle::Muted,None)?;
@@ -244,6 +245,21 @@ fn performance_view(root:&Node)->Result<(),String>{
         }
         Ok::<(),String>(())
     })?;
+    divider(root)?;
+    text(root,"Isolated synthetic probes",TextStyle::Heading,Some(ICE))?;
+    if enabled{
+        let controls=row()?;
+        for (tag,label) in [(Hook::PerfHour,"Strategy 1h"),(Hook::PerfLong,"Strategy 12h"),(Hook::PerfForecast,"Fixed MAX 12h"),(Hook::PerfPayback,"Payback 12h")]{
+            planner_button(&controls,tag,label,false,false)?;
+        }
+        root.insert(&controls,None);
+        text(root,"One task per press; may briefly block UI. No live account or game actions.",TextStyle::Muted,None)?;
+    }else{text(root,"Enable measurements to run synthetic probes.",TextStyle::Body,None)?;}
+    if DIAGNOSTIC_DETAILS.get(){
+        text(root,"Zero means below clock resolution; backward samples and unsuccessful requests are counted separately.",TextStyle::Muted,None)?;
+        text(root,"Unavailable Endgame comparisons also count as unsuccessful; this does not imply a calculation error.",TextStyle::Muted,None)?;
+        text(root,"Fixed new-player fixture; strategy = Fastest MAX; 1h at 5s or 12h at 3s. MAX uses a fixed full plan, not a search.",TextStyle::Muted,None)?;
+    }
     text(root,"Copy diagnostics exports timing aggregates, not account values.",TextStyle::Muted,None)?;
     Ok(())
 }

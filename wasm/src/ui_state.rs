@@ -133,6 +133,41 @@ impl ShortcutPreset{
     pub fn key(self)->&'static str{match self{Self::Seven=>"7",Self::Eight=>"8",Self::Nine=>"9"}}
     pub fn label(self)->&'static str{match self{Self::Seven=>"Ctrl+Alt+7",Self::Eight=>"Ctrl+Alt+8",Self::Nine=>"Ctrl+Alt+9"}}
 }
+/// User-entered host shortcut. Keep custom values in the native settings
+/// store; do not create a second copy in the legacy preferences record.
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct ShortcutChoice{pub key:String,pub ctrl:bool,pub alt:bool,pub shift:bool}
+impl ShortcutChoice{
+    pub fn preset(preset:ShortcutPreset)->Self{
+        Self{key:preset.key().to_owned(),ctrl:true,alt:true,shift:false}
+    }
+    pub fn parse(raw:&str)->Result<Option<Self>,()>{
+        if raw.len()>80{return Err(());}
+        if raw.trim().is_empty(){return Ok(None);}
+        let mut out=Self{key:String::new(),ctrl:false,alt:false,shift:false};
+        for token in raw.split('+'){
+            let token=token.trim().to_ascii_lowercase();
+            match token.as_str(){
+                "ctrl" if !out.ctrl=>out.ctrl=true,
+                "alt" if !out.alt=>out.alt=true,
+                "shift" if !out.shift=>out.shift=true,
+                "ctrl"|"alt"|"shift"=>return Err(()),
+                _ if out.key.is_empty()&&!token.is_empty()&&token.len()<=32&&
+                    token.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')=>out.key=token,
+                _=>return Err(()),
+            }
+        }
+        if out.key.is_empty()||(!out.ctrl&&!out.alt){return Err(());}
+        Ok(Some(out))
+    }
+    pub fn label(&self)->String{
+        let mut label=String::new();
+        if self.ctrl{label.push_str("Ctrl+");}
+        if self.alt{label.push_str("Alt+");}
+        if self.shift{label.push_str("Shift+");}
+        label.push_str(&self.key.to_ascii_uppercase());label
+    }
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Preferences{pub composer:bool,pub shortcut:ShortcutPreset,pub language:crate::locale::Language}
 impl Preferences{
@@ -356,6 +391,17 @@ mod tests{
         assert_eq!(best_positive([-8,0,-1].into_iter()),None);
         assert_eq!(best_positive(std::iter::empty()),None);
         assert_eq!(best_positive([28,28,-1].into_iter()),Some(28));
+    }
+    #[test]fn custom_shortcut_requires_explicit_supported_modifier_shape(){
+        assert_eq!(ShortcutChoice::parse("  "),Ok(None));
+        let s=ShortcutChoice::parse("Shift + Ctrl + F10").unwrap().unwrap();
+        assert_eq!(s.label(),"Ctrl+Shift+F10");assert_eq!(s.key,"f10");
+        assert_eq!(ShortcutChoice::parse("alt+k").unwrap().unwrap().label(),"Alt+K");
+        for p in ShortcutPreset::ALL{assert_eq!(ShortcutChoice::parse(p.label()),Ok(Some(ShortcutChoice::preset(p))));}
+        for invalid in ["a","Shift+F1","Ctrl+Ctrl+9","Ctrl+","Alt+Shift","Ctrl+9+8","Ctrl+9+","Ctrl+bad key","Ctrl+\nkey\tword","Ctrl+💥","Ctrl+Shift+Alt+Meta+9"]{
+            assert_eq!(ShortcutChoice::parse(invalid),Err(()),"{invalid}");
+        }
+        assert_eq!(ShortcutChoice::parse(&"x".repeat(81)),Err(()));
     }
     #[test]fn preferences_roundtrip_all_presets_and_composer_states(){
         for composer in [false,true]{

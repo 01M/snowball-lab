@@ -36,7 +36,7 @@ use sunbird::plugin::{
          Mounted, Node, Scroll, Space, TextStyle},
 };
 use sunbird_sdk::{Slot, Event as GatewayEvent};
-use sunbird::plugin::{gateway::{subscribe, Filter, Payload, Subscription},host::now,storage};
+use sunbird::plugin::{gateway::{subscribe, Filter, Payload, Subscription},host::now,storage,settings};
 
 // Runtime labels come from Cargo; build.ps1 verifies the SDK literal.
 const VERSION:&str=env!("CARGO_PKG_VERSION");
@@ -121,6 +121,7 @@ thread_local! {
     static ARCHIVE_PAGE: Cell<usize> = const { Cell::new(0) };
     static QUICK_STATUS: RefCell<&'static str> = const { RefCell::new("Not registered") };
     static SHORTCUT_HANDLE: RefCell<Option<Mounted>> = const { RefCell::new(None) };
+    static SHORTCUT_GENERATION: Cell<u32> = const { Cell::new(0) };
     static SHORTCUT_STATUS: RefCell<&'static str> = const { RefCell::new("Off (not registered)") };
     static SHORTCUT_PRESSES: Cell<u32> = const { Cell::new(0) };
     static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
@@ -620,11 +621,33 @@ fn composer_setting(retry:bool)->Result<(),String>{
     if !PREFERENCES.get().composer{return Ok(());}
     reconcile_composer();update(Hook::Diagnostics)
 }
-fn shortcut_tag(p:ui_state::ShortcutPreset)->Hook{
-    match p{ui_state::ShortcutPreset::Seven=>Hook::ShortcutOpenSeven,ui_state::ShortcutPreset::Eight=>Hook::ShortcutOpenEight,ui_state::ShortcutPreset::Nine=>Hook::ShortcutOpen}
+const CUSTOM_SHORTCUT:&str="custom-open-shortcut";
+const OPEN_SETTINGS:&str="open-snowball-settings";
+const OPEN_STATISTICS:&str="open-snowball-statistics";
+fn define_native_settings(){
+    use settings::{Spec,Kind};
+    // Host-native text is the single source for the optional override.
+    // Keep existing checksummed UI preferences and reset semantics separate.
+    settings::define(&[
+        Spec{key:CUSTOM_SHORTCUT.to_owned(),title:"Custom keyboard shortcut".to_owned(),
+            description:Some("Example: Ctrl+Shift+F10. Ctrl or Alt required. Leave empty to use the in-panel preset. Changes release the active shortcut; enable it in Snowball Lab Settings.".to_owned()),
+            kind:Kind::Text(String::new())},
+        Spec{key:OPEN_SETTINGS.to_owned(),title:"Open Snowball Lab settings".to_owned(),description:None,kind:Kind::Button(None)},
+        Spec{key:OPEN_STATISTICS.to_owned(),title:"Open statistics".to_owned(),description:None,kind:Kind::Button(None)},
+    ]);
+}
+fn custom_shortcut()->Result<Option<ui_state::ShortcutChoice>,()>{
+    match settings::get(CUSTOM_SHORTCUT){
+        settings::Value::Text(raw)=>ui_state::ShortcutChoice::parse(&raw),
+        settings::Value::None=>Ok(None),
+        _=>Err(()),
+    }
+}
+fn release_shortcut(){
+    SHORTCUT_GENERATION.set(0);SHORTCUT_HANDLE.set(None);SHORTCUT_STATUS.set("Off (released)");
 }
 fn shortcut_select(preset:ui_state::ShortcutPreset)->Result<(),String>{
-    if !settings_active()||SHORTCUT_HANDLE.with_borrow(|h|h.is_some()){return Ok(());}
+    if !settings_active()||SHORTCUT_HANDLE.with_borrow(|h|h.is_some())||!matches!(custom_shortcut(),Ok(None)){return Ok(());}
     let mut p=PREFERENCES.get();
     if p.shortcut!=preset{
         p.shortcut=preset;PREFERENCES.set(p);save_preferences(false);
@@ -649,7 +672,7 @@ fn select_language(language:Language)->Result<(),String>{
 fn preferences_reset()->Result<(),String>{
     if !settings_active(){return Ok(());}
     // Reset only this separate preference key, never game history.
-    SHORTCUT_HANDLE.set(None);SHORTCUT_STATUS.set("Off (released)");
+    release_shortcut();
     let changed=PREFERENCES.get().language!=Language::English;
     PREFERENCES.set(ui_state::Preferences::DEFAULT);
     if changed{language_changed();}else{reconcile_composer();}
@@ -658,12 +681,20 @@ fn preferences_reset()->Result<(),String>{
 fn toggle_shortcut()->Result<(),String>{
     if !settings_active(){return Ok(());}
     if SHORTCUT_HANDLE.with_borrow(|h|h.is_some()){
-        SHORTCUT_HANDLE.set(None);
-        SHORTCUT_STATUS.set("Off (released)");
+        release_shortcut();
     }else{
-        let preset=PREFERENCES.get().shortcut;
-        match add_shortcut(shortcut_tag(preset).into(),&Shortcut{key:preset.key().to_owned(),ctrl:true,shift:false,alt:true}){
-            Ok(handle)=>{SHORTCUT_HANDLE.set(Some(handle));SHORTCUT_STATUS.set("Registered; callback not yet verified");}
+        let binding=match custom_shortcut(){
+            Ok(custom)=>custom.unwrap_or_else(||ui_state::ShortcutChoice::preset(PREFERENCES.get().shortcut)),
+            Err(())=>{notify("Invalid custom shortcut. Edit it in Sunbird settings.");return Ok(());}
+        };
+        let generation=next_ui_generation()?;
+        match add_shortcut(scoped_tag(generation,Hook::ShortcutOpen)?,&Shortcut{
+            key:binding.key,ctrl:binding.ctrl,shift:binding.shift,alt:binding.alt,
+        }){
+            Ok(handle)=>{
+                SHORTCUT_HANDLE.set(Some(handle));SHORTCUT_GENERATION.set(generation);
+                SHORTCUT_STATUS.set("Registered; callback not yet verified");
+            },
             Err(e)=>{
                 SHORTCUT_STATUS.set("Registration failed");
                 write(Level::Warn,&format!("Snowball Lab: optional shortcut: {}",e.name()));
@@ -673,12 +704,28 @@ fn toggle_shortcut()->Result<(),String>{
     }
     update(Hook::Diagnostics)
 }
-fn shortcut_open(tag:Hook)->Result<(),String>{
-    if !SHORTCUT_HANDLE.with_borrow(|h|h.is_some())||tag!=shortcut_tag(PREFERENCES.get().shortcut){return Ok(());}
+fn shortcut_open()->Result<(),String>{
+    if !SHORTCUT_HANDLE.with_borrow(|h|h.is_some()){return Ok(());}
     SHORTCUT_PRESSES.set(SHORTCUT_PRESSES.get().saturating_add(1));
     SHORTCUT_STATUS.set("Callback received");
     if QUICK_OPEN.get(){return Ok(());}
     refresh_or_open(true)
+}
+fn native_settings_action(key:&str)->Result<(),String>{
+    if QUICK_OPEN.get(){return Ok(());}
+    sync_account();
+    let screen=match key{
+        OPEN_SETTINGS=>{DIAGNOSTIC_SECTION.set(Hook::DiagnosticSettings);Hook::Diagnostics},
+        OPEN_STATISTICS=>Hook::Overview,
+        _=>return Ok(()),
+    };
+    if PAGE.with_borrow(|p|p.is_some()){update(screen)}else{show_at(Some(screen))}
+}
+fn report_native_settings_error(result:Result<(),String>){
+    if let Err(e)=result{
+        UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
+        write(Level::Warn,&format!("Snowball Lab {VERSION}: settings UI: {e}"));
+    }
 }
 // The menu offers only local navigation and explicit copying of literal text.
 fn mount_quick_entry() -> Result<(),String>{
@@ -720,7 +767,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.24",
+    version: "2.2.1-dev.25",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",
@@ -744,6 +791,7 @@ impl Plugin for Preview {
         HEADER.set(Some((header,mounted)));
         SUBS.set(subs);
         load_preferences();
+        define_native_settings();
         reconcile_composer();
         write(Level::Info, concat!("Snowball Lab ",env!("CARGO_PKG_VERSION"),": gateway subscriptions active (2 channels, 4 subscriptions); run self /stats"));
         Ok(())
@@ -759,10 +807,22 @@ impl Plugin for Preview {
             write(Level::Warn,&format!("Snowball Lab {VERSION}: account redraw: {e}"));
         }}
     }
+    async fn setting_changed(key:String,_value:settings::Value){
+        if key!=CUSTOM_SHORTCUT{return;}
+        // No automatic registration. Release the old binding even on an
+        // invalid edit; a queued callback cannot match a new generation.
+        release_shortcut();
+        if settings_active(){report_native_settings_error(update(Hook::Diagnostics));}
+    }
+    async fn setting_pressed(key:String){
+        report_native_settings_error(native_settings_action(&key));
+    }
     async fn ui_event(raw:u32, event: Event, _place: Place) {
         let generation=raw>>8;
         let Ok(tag)=Hook::try_from(raw&255) else{return;};
-        if generation!=0{
+        if tag==Hook::ShortcutOpen{
+            if generation==0||generation!=SHORTCUT_GENERATION.get(){return;}
+        }else if generation!=0{
             let current=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|if tag==Hook::Root{
                 p.root_generation==generation
             }else{p.scenario.accepts_event(tag,generation)}));
@@ -789,7 +849,7 @@ impl Plugin for Preview {
             (Hook::ScenarioApply,Event::Press)=>scenario_apply(),
             (Hook::QuickActions, Event::Press) => quick_actions().await,
             (Hook::ShortcutToggle, Event::Press) => toggle_shortcut(),
-            (Hook::ShortcutOpen|Hook::ShortcutOpenSeven|Hook::ShortcutOpenEight, Event::Press) => shortcut_open(tag),
+            (Hook::ShortcutOpen, Event::Press) => shortcut_open(),
             (Hook::ComposerToggle,Event::Press)=>composer_setting(false),
             (Hook::ComposerRetry,Event::Press)=>composer_setting(true),
             (Hook::ShortcutSeven,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Seven),

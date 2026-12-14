@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.1-dev.25 — R7: diagnostics and native settings (development)
+
+- Move UI error and storage-attention counters to the Status summary; group counts and keep validation details. Compact storage ratios and optional detailed warnings without equating queued writes to persistence.
+- Performance results precede optional synthetic probes. Hide unavailable actions, show Reset only for existing samples, retain guest/host timing caveats.
+- Native Sunbird settings page exposes a custom shortcut text field and local Open settings / Open statistics actions. Validated Ctrl/Alt with optional Shift and key name; existing preset is the fallback when the native field is blank. Keep native custom text as its sole stored source; no new preference schema or SDK pin. Explicit registration only; changing native text releases the old binding, and generation-scoped callbacks reject old registrations. Native custom text is not cleared by the separate legacy UI reset.
+- Use base native Toggle for Composer and measurement switches with existing explicit-state handlers and fallback buttons. All new in-panel labels have EN/RU translations. Host settings titles remain English.
+- dev.24 CI #163 passed 275 native tests, 12 manifest tests and WASM, without compiler warnings in inspected logs. dev.25 CI and host acceptance pending.
+
 ## 2.2.1-dev.24 — R6: Session and local receipt times (development)
 
 - Compact current observation summary, four-column archive (hits/throws together), grouped values, filter/count row, dense cells and visible archive status/caveats. Preserve ten rows per page and zero-throw segments.
