@@ -2,9 +2,9 @@
 
 **Road to MAX and Beyond (2.2.0)** · Developed by [01M](https://github.com/01M).
 
-[Install the stable version](README.md#-get-started) · [Release notes](wasm/RELEASE_NOTES.md) · [Report a problem](https://github.com/01M/snowball-lab/issues/new/choose)
+[Install the stable version](README.md#-get-started) · [Stable release notes](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) · [Report a problem](https://github.com/01M/snowball-lab/issues/new/choose)
 
-This guide describes the published 2.2.0 release. Update through Sunbird using the stable URL to access the new Economy features. Snowball Lab observes the game; it does not play or buy upgrades for you.
+This guide covers the published 2.2.0 release first, with the differences for the unpublished 2.2.1 candidate in a separate section. Install the stable version unless intentionally testing the [development candidate](wasm/NEXT.md). Snowball Lab observes the game; it does not play or buy upgrades for you.
 
 ## First use
 
@@ -66,7 +66,7 @@ Personal comparison needs compatible MAX stats and enough eligible retained obse
 
 ## 2.2.1 development candidate
 
-The stable instructions above describe 2.2.0. The unpublished 2.2.1 candidate requires an up-to-date Sunbird/Phoenix desktop host (current rolling Prerelease with native settings.define-shortcuts; stable 0.8.2 lacks this import; final host compatibility pending).
+The stable instructions above describe 2.2.0. The unpublished 2.2.1-dev.35 candidate passed full CI; its exact artifact and remaining host acceptance are in [NEXT.md](wasm/NEXT.md). It requires current Sunbird/Phoenix desktop Prerelease with native `settings.define-shortcuts`; published Sunbird stable 0.8.2 lacks that import. Do not install the candidate on that host.
 
 - Overview and Session → Segments: use the **Live updates** switch to redraw accepted local observations without pressing Refresh. It is off by default, resets when the panel closes, pauses on older segment pages and does not update graphs or economy editors automatically. Snapshot age is evaluated at redraw, not continuously.
 - Overview and Shop: verified shop effects take precedence. A compatible dated shovel estimate is labelled reference; conflicting evidence remains unavailable. Shop displays known levels without a shop response; current purchase offers still need a matching shop.
@@ -80,6 +80,7 @@ The stable instructions above describe 2.2.0. The unpublished 2.2.1 candidate re
 - Missing or stale account data: run your own /stats, then /upgrade if needed. Refresh only redraws local observations.
 - MAX forecast unavailable: calculate the exact Fastest MAX strategy first, unless already MAX.
 - Performance measurements: opt in through Diagnostics → Performance. Zero can mean below clock resolution; unavailable Endgame comparisons also count as unsuccessful. Guest timing excludes host layout and visible frame latency. Synthetic probes may briefly block UI.
+- Candidate fails to load: confirm the installed Sunbird build supports the required import; the minimum version shown in plugin metadata does not establish this. Use the stable Snowball Lab release for published stable hosts.
 - History: do not delete storage to troubleshoot. Restore backups only with awareness that later observations may be lost.
 - Reports: include plugin/host versions, steps, and redacted screenshots or diagnostics. Never share raw storage, tokens, private messages or account/message IDs.
 

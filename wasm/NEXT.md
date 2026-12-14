@@ -42,7 +42,7 @@ If the user is MAX, do not demand a new account for non-MAX Planner strategies: 
 ## 4. Decision after acceptance
 
 - If a defect: classify host limitation vs guest bug, inspect the smallest relevant path, batch fixes; preflight + full CI; ask only for targeted recheck.
-- If smoke passes: report release-ready source and remaining compatibility decision. **Do not publish 2.2.1 or change distribution automatically.** Native shortcut import makes the candidate prerelease-dependent until a compatible stable Sunbird exists. Recheck upstream actual tagged WIT, not just version; explicit maintainer approval required for prerelease-only distribution. Prepare release-specific license/source notice bundle and use existing release tooling only after the release decision. Preserve v2.2.0 meanwhile.
+- If smoke passes: report release-ready source and remaining compatibility decision. **Do not publish 2.2.1 or change distribution automatically.** Native shortcut import makes the candidate prerelease-dependent until a compatible stable Sunbird exists. Recheck upstream actual tagged WIT, not just version; explicit maintainer approval required for prerelease-only distribution. Prepare release-specific license/source notice bundle and use existing release tooling only after the release decision. Existing draft workflow and verifier target stable releases; a prerelease-only distribution requires a separate approved tooling path. Preserve v2.2.0 meanwhile.
 - If user explicitly changes goal, update this handoff to reflect it.
 
 ## 5. Source map and boundaries

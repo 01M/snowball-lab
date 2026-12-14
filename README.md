@@ -64,7 +64,7 @@ Version 2.2.0 introduces a complete economy toolkit. Check the [latest published
 | **Collection policies** | Any space or full shovel yield, with explicit interval and horizon controls. |
 | **Performance** | Opt-in local guest timings and isolated synthetic probes. |
 
-Start with the [user guide](USER_GUIDE.md), [2.2.0 release notes](wasm/RELEASE_NOTES.md) and [validation status](wasm/RELEASE_VALIDATION.md). All calculations are hypothetical and local; no automatic game actions.
+Start with the [user guide](USER_GUIDE.md), [2.2.0 release notes](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) and [validation status](wasm/RELEASE_VALIDATION.md). All calculations are hypothetical and local; no automatic game actions.
 
 ## 📥 Get started
 
@@ -117,15 +117,17 @@ If SVG charts become incomplete during a long session, switch to Text mode or re
 
 Want to explore the source, build the plugin yourself or understand how its numbers are calculated?
 
-- [Latest release notes](https://github.com/01M/snowball-lab/releases/latest)
-- [Build from source](wasm/README.md)
-- [Game mechanics and observations](GAME_MECHANICS.md)
-- [Architecture](ARCHITECTURE.md)
-- [Full development changelog](CHANGELOG.md)
-- [Roadmap and deferred work](wasm/ROADMAP.md)
-- [Historical experiments](experiments/README.md)
+| Start here | Documentation |
+| --- | --- |
+| Using the plugin | [User guide](USER_GUIDE.md), [published release notes](https://github.com/01M/snowball-lab/releases/latest) |
+| Contributing | [Agent/development instructions](AGENTS.md), [current handoff](wasm/NEXT.md), [build and release guide](wasm/README.md) |
+| Understanding the implementation | [Architecture](ARCHITECTURE.md), [game mechanics](GAME_MECHANICS.md), [storage](ARCHITECTURE.md#storage), [chart rendering](wasm/CHART_RENDERING.md) |
+| Understanding estimates | [Planner](wasm/PLANNER.md), [Optimizer](wasm/OPTIMIZER.md), [Forecast and payback](wasm/FORECAST.md), [Endgame](wasm/ENDGAME.md) |
+| Validation and release | [Performance](wasm/PERFORMANCE.md), [development release notes](wasm/RELEASE_NOTES.md), [third-party notices](THIRD_PARTY_NOTICES.md) |
+| Project direction | [Roadmap](wasm/ROADMAP.md), [changelog](CHANGELOG.md) |
+| Historical evidence | [Release records](wasm/RELEASE_VALIDATION.md), [redesign log](wasm/REDESIGN_WORKING_NOTES.md), [experiments](experiments/README.md), [benchmarks](benchmarks/README.md) |
 
-> **Version status:** [v2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) is published and distributed (2026-12-06). Main contains the 2.2.1 development integration candidate; see [integration audit](wasm/SUNBIRD_INTEGRATION.md). The [latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution) identify the published and URL-installable builds. See [release validation](wasm/RELEASE_VALIDATION.md) for exact evidence.
+> **Stable vs development:** [v2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) is the published stable release. Main contains the unpublished 2.2.1 candidate: redesigned screens, explicit scenario Apply, optional live updates and a simplified architecture. Its current artifact, test evidence and host requirements are in [NEXT.md](wasm/NEXT.md). In particular, dev.35 needs Sunbird Prerelease with the native shortcut import; the published Sunbird 0.8.2 is not sufficient. The stable URL remains unchanged.
 
 The historical, unmaintained [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available as a separate legacy implementation.
 

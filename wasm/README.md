@@ -15,8 +15,6 @@ Road to MAX and Beyond adds the dated complete reference, remaining-cost estimat
 
 Use [NEXT.md](NEXT.md) for current acceptance and publication gates, [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md) for historical 2.2.0 evidence, [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md) for audit history, and [CHANGELOG.md](../CHANGELOG.md) for version history. See [Planner](PLANNER.md), [Optimizer](OPTIMIZER.md), [Forecast](FORECAST.md), [Endgame](ENDGAME.md), [Performance](PERFORMANCE.md) and [Architecture](../ARCHITECTURE.md) for methodology and limits.
 
-Stable v2.1.2: push and tag CI passed 176/176; the user confirmed the push candidate worked in Phoenix and both channels share personal stats and public leaderboards. The same-size published WASM has a different digest; repeat live testing of that exact binary was omitted by user decision. Version-specific notices and distribution succeeded. Historical evidence, including the 2.1.0 upgrade/restart and earlier UI sampling, remains in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
-
 ## Before updating
 
 Keep the existing plugin identity and update in place. Close Phoenix normally and back up the active local storage file before changing versions. Do not delete history. The v4 journal reads valid v3 records in place; no deliberately deleted or pre-v3 archives are recovered. The expanded v1 segment archive and v4 journal may not be readable by older versions. Downgrade is not a supported history-preserving operation; restoring a backup discards observations recorded after it.
@@ -29,7 +27,8 @@ See [NEXT.md](NEXT.md) for active candidate checks and [RELEASE_CHECKLIST.md](RE
 
 - PowerShell 7 and Git
 - Rust via rustup, with the Windows MSVC linker (Visual Studio Build Tools if needed)
-- Binaryen's `wasm-opt` on PATH
+- Binaryen's `wasm-opt` on PATH (134.a for the current candidate)
+- Python 3.11+ for manifest and release tools; authenticated GitHub CLI only for release-specific operations
 
 The development candidate pins Sunbird SDK revision `1bdb51fca03045775a9509744d8b0505ead288ba` (current main at selection on 2026-12-14, SDK 0.8.2), Rust `nightly-2026-11-20` as required by that upstream checkout, and Binaryen `version_134.a` in CI. Minimum metadata is Sunbird 0.8.2. Use current rolling Prerelease Sunbird/Phoenix desktop with native settings.define-shortcuts (current observed build 6e2a14fcb or newer). Published stable v0.8.2 lacks this import; metadata minimum 0.8.2 alone is not sufficient. Exact host compatibility subject to final smoke. The stable v2.2.0 build retains its original pin. Prior control experiments, source comparisons and acceptance evidence are preserved in [integration audit](SUNBIRD_INTEGRATION.md) and [working notes](REDESIGN_WORKING_NOTES.md).
 
@@ -60,6 +59,10 @@ if ($LASTEXITCODE -ne 0) { throw "Could not resolve source commit" }
 $out = Join-Path $PWD ("wasm/out/" + $commit + "-" + [guid]::NewGuid().ToString("N"))
 pwsh -File .\wasm\build.ps1 -OutputDir $out
 if ($LASTEXITCODE -ne 0) { throw "WASM build failed" }
+python ./wasm/tools/test_check_manifest.py -v
+if ($LASTEXITCODE -ne 0) { throw 'Manifest tests failed' }
+python ./wasm/tools/check_manifest.py (Join-Path $out 'snowball-lab.wasm') --cargo ./wasm/Cargo.toml
+if ($LASTEXITCODE -ne 0) { throw 'Embedded manifest verification failed' }
 Get-FileHash -LiteralPath (Join-Path $out "snowball-lab.wasm") -Algorithm SHA256
 ```
 
@@ -86,13 +89,9 @@ node tests/mock-executor.mjs 60
 
 The mock workload targets 100 synthetic events per second; its final truth is the last valid state before a deliberately malformed event. It does not measure native UI, actual storage or prove absence of memory leaks.
 
-## Historical 2.0.0 validation
+## Historical validation
 
-All 39 host-independent tests passed on Windows in 0.03 seconds. The WASM component built without warnings, and installation, five-screen navigation and persistence were reported working in Phoenix. The published binary is 121,775 bytes, with a matching SHA-256 digest on [GitHub Releases](https://github.com/01M/snowball-lab/releases/tag/v2.0.0).
-
-Stable 2.0.0, 2.1.0 and 2.1.1 use the same plugin identity. This does not imply backward storage compatibility. Prior beta/RC and JavaScript history is not migrated. See [architecture](../ARCHITECTURE.md), [game mechanics](../GAME_MECHANICS.md), [release notes](RELEASE_NOTES.md) and [historical benchmarks](../benchmarks/README.md) for details. Native benchmarks are not measurements of actual Phoenix runtime performance.
-
-The [historical experiments index](../experiments/README.md) links to the immutable archived source revision and separate-worktree reproduction instructions. Earlier prototypes are no longer duplicated in the active checkout; see the [changelog](../CHANGELOG.md) for milestones. Do not commit credentials, personal logs or generated binaries.
+Use [release records](RELEASE_CHECKLIST.md), [2.2.0 validation](RELEASE_VALIDATION.md), and the [previous build guide](https://github.com/01M/snowball-lab/blob/af5a98db9c1b5e05cb63b39643d6ae091e4bd76a/wasm/README.md) for older build evidence. Do not apply old toolchain pins to current main. Never commit credentials, personal logs or generated binaries.
 
 ## Native performance harness
 
@@ -100,19 +99,19 @@ Run from the repository root with an optimized standalone Rust build (no host or
 
 ```powershell
 $bench = Join-Path $env:TEMP "snowball-native-bench.exe"
-rustc --edition=2024 -O .\wasm\bench.rs -o $bench
+rustc +nightly-2026-11-20 --edition=2024 -O .\wasm\bench.rs -o $bench
 if ($LASTEXITCODE -ne 0) { throw "Benchmark build failed" }
 & $bench
 if ($LASTEXITCODE -ne 0) { throw "Benchmark failed" }
 ```
 
-Synthetic fixtures fill all retained capacities. The harness asserts round-trip equality, reports encoded bytes and median/p95 per-operation native time, and compares cold simulation, unchanged cache and one changed interval. It does not measure WASM, host IPC, SVG rendering, disk durability or process memory. See [PERFORMANCE.md](PERFORMANCE.md) for controlled Phoenix checks. Dev.47 actual native measurements are recorded in the release checklist; repeat only when needed.
+Synthetic fixtures fill all retained capacities. Run the same sequence with `wasm/bench_planner.rs` and a separate output path for Planner benchmarks. The harness asserts round-trip equality, reports encoded bytes and median/p95 per-operation native time, and compares cold simulation, unchanged cache and one changed interval. It does not measure WASM, host IPC, SVG rendering, disk durability or process memory. See [PERFORMANCE.md](PERFORMANCE.md) for controlled Phoenix checks. Dev.47 actual native measurements are recorded in the release checklist; repeat only when needed.
 
 ## GitHub Actions and future releases
 
-CI builds on Windows using the existing pinned SDK/build script, Rust nightly and Binaryen 133 (archive SHA-256 verified). It runs native tests and produces the optimized component and checksum as a 14-day artifact. Source/build, both native benchmark harnesses, the reference mechanics document and selected workflow changes on main and PRs trigger CI; other docs-only changes do not. CI treats native test warnings as errors and runs both optimized synthetic benchmark harnesses. The reference document is checked by a native test, not embedded into the guest. Manual CI runs are available. No host smoke test is automated.
+CI builds on Windows using the existing pinned SDK/build script, Rust nightly and Binaryen 134.a (archive SHA-256 verified). It runs native tests and produces the optimized component and checksum as a 14-day artifact. Source/build, both native benchmark harnesses, the reference mechanics document and selected workflow changes on main and PRs trigger CI; other docs-only changes do not. CI treats native test warnings as errors and runs both optimized synthetic benchmark harnesses. The reference document is checked by a native test, not embedded into the guest. Manual CI runs are available. No host smoke test is automated.
 
-For a new stable release, first close or explicitly accept outstanding [release gates](RELEASE_VALIDATION.md) and obtain explicit approval to create a tag. Update the Cargo version, SDK plugin attribute version and public release notes on main; runtime labels derive from Cargo. Pass CI, then push a new matching vX.Y.Z tag on main only when authorized. The release workflow checks tag ancestry and version, calls CI and creates a draft release with the exact artifact and checksum. The first H1 in RELEASE_NOTES.md supplies the release title and is excluded from the generated body (title/body separation verified in the v2.1.2 draft; see historical evidence). It never replaces an existing release or automatically publishes a draft. Review the exact draft artifact and perform risk-appropriate host verification, documenting any explicit user-approved deferrals. Prepare and attach the release-specific third-party notice/source bundle before manually publishing as Latest. CI builds may differ byte-for-byte from prior local builds; do not substitute a different build after testing.
+For a new stable release, first close or explicitly accept outstanding [release gates](NEXT.md) and obtain explicit approval to create a tag. Update the Cargo version, SDK plugin attribute version and public release notes on main; runtime labels derive from Cargo. Pass CI, then push a new matching vX.Y.Z tag on main only when authorized. The release workflow checks tag ancestry and version, calls CI and creates a draft release with the exact artifact and checksum. The first H1 in RELEASE_NOTES.md supplies the release title and is excluded from the generated body (title/body separation verified in the v2.1.2 draft; see historical evidence). It never replaces an existing release or automatically publishes a draft. The current workflow and verifier target stable tags/drafts. Dev.35 requires Prerelease Sunbird; do not publish a stable release until the host compatibility decision is resolved. A prerelease-only distribution would require a separately approved release/tooling path. Review the exact draft artifact and perform risk-appropriate host verification, documenting any explicit user-approved deferrals. Prepare and attach the release-specific third-party notice/source bundle before manually publishing as Latest. CI builds may differ byte-for-byte from prior local builds; do not substitute a different build after testing.
 
 Publishing a stable Latest release triggers distribution. It downloads the WASM and checksum release assets (the companion notice ZIP remains available on Releases), verifies the checksum and GitHub asset digests, and updates only the WASM file on the existing distribution branch, using the previous blob SHA as a conflict guard. Older/non-Latest releases and prereleases do not replace the stable URL. If needed, manually dispatch Stable distribution from main; the run is a no-op when the identical blob is already installed. No rebuild or tag movement occurs. The distribution branch must already contain the WASM file. Publishing from another workflow using GITHUB_TOKEN does not reliably trigger another workflow; manual publication is intentional.
 
@@ -122,12 +121,14 @@ The initial end-to-end release workflow was verified with v2.1.1: CI, automatic 
 
 For each new version, derive a new manifest from its actual guest build logs, verify the release artifact, review dependency/license scope, and use the matching manifest with the notice collector. Do not reuse the v2.1.1 manifest for a different version. The collector currently requires an unpublished matching draft, Python 3.11+, authenticated gh and the pinned Rust nightly.
 
-Historical example (already completed for v2.1.1; do not rerun against the published release):
+For a future approved 2.2.1 stable draft **after** creating its exact build-derived manifest (not present yet):
 
 ```powershell
-$bundle = Join-Path $env:TEMP "snowball-lab-v2.1.1-THIRD_PARTY_LICENSES.zip"
-py -3 wasm/tools/collect_notices.py --manifest wasm/licenses/v2.2.0.json --out $bundle
-if ($LASTEXITCODE -ne 0) { throw "Notice collection failed" }
+$manifest = './wasm/licenses/v2.2.1.json'
+if (-not (Test-Path -LiteralPath $manifest)) { throw 'Create the exact draft manifest first' }
+$bundle = Join-Path $env:TEMP "snowball-lab-v2.2.1-THIRD_PARTY_LICENSES.zip"
+python ./wasm/tools/collect_notices.py --manifest $manifest --out $bundle
+if ($LASTEXITCODE -ne 0) { throw 'Notice collection failed' }
 ```
 
 For a new draft, review the ZIP and its dependency index; then upload as `THIRD_PARTY_LICENSES.zip` to that draft. The collector requires the actual draft artifact to match its recorded checksum, rejects an existing output, and does not publish. If the pinned toolchain's COPYRIGHT-library.html is missing or any source/notice fails verification, stop rather than distributing an incomplete bundle. This companion package does not relicense dependencies or certify the legal status of the combined binary. The exact release tag and build remain unchanged.
@@ -138,7 +139,9 @@ After collecting and uploading the version-specific THIRD_PARTY_LICENSES.zip to 
 
 ```powershell
 python .\wasm\tools\test_verify_release.py -v
-python .\wasm\tools\verify_release.py --manifest .\wasm\licenses\v2.2.0.json
+if ($LASTEXITCODE -ne 0) { throw 'Release verifier tests failed' }
+python ./wasm/tools/verify_release.py --manifest $manifest
+if ($LASTEXITCODE -ne 0) { throw 'Draft verification failed' }
 ```
 
-The read-only verifier downloads the three release assets into a temporary directory, checks draft/tag/manifest identity, uploaded asset digests, WASM header/size/hash, checksum file, ZIP integrity, required notices, exact embedded manifest and indexed dependency source checksums. It also checks the draft has not changed during verification. This is not a legal compliance determination, host test or publication approval. The separate Release tooling checks workflow runs synthetic verifier tests without rebuilding the WASM. The enhanced release notes on main may be copied to the existing draft without moving the tag.
+The read-only verifier downloads the three release assets into a temporary directory, checks draft/tag/manifest identity, uploaded asset digests, WASM header/size/hash, checksum file, ZIP integrity, required notices and indexed dependency source checksums. The embedded manifest is checked by CI and may also be checked with `check_manifest.py` on the exact artifact; the release verifier does not parse the manifest itself. It also checks the draft has not changed during verification. This is not a legal compliance determination, host test or publication approval. The separate Release tooling checks workflow runs synthetic verifier tests without rebuilding the WASM. The enhanced release notes on main may be copied to the existing draft without moving the tag.

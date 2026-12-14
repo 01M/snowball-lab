@@ -1,6 +1,6 @@
 # ❄️ Snowball Lab 2.2.1 — A clearer analytics experience
 
-Development draft; not yet published. The published release remains [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0).
+Development draft; not yet published. dev.35 passed full CI; see [NEXT.md](NEXT.md) for the exact artifact and outstanding host acceptance. The published release remains [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0).
 
 - Redesigned desktop navigation, account overview, leaderboard tables, session history and economy screens. Native progress, sliders, dropdowns, switches and explicit scenario Apply.
 - Overview and Shop show known upgrade effects and levels without requiring a current shop quote solely to display progress. An eligible reference shovel effect is labelled as such; observed offers still require matching evidence.

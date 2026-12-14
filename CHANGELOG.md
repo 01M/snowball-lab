@@ -1,5 +1,40 @@
 # Changelog
 
+Development entries record evidence at their named versions; current status is in [NEXT.md](wasm/NEXT.md). Published release notes are on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
+
+## 2.2.1-dev.35 — architecture simplification (development)
+
+- Account-local data and view choices have one resettable owner; public boards and installation preferences are separate. Typed observation/storage outcomes replace string-based control flow. Shared storage-write decisions retain existing uncertainty safeguards.
+- Generation-scoped shell/body callbacks and native Sunbird shortcut management replace stale-action risks and custom registration/parser logic. Shortcut opt-in resets after reload. Current rolling Prerelease required: published Sunbird 0.8.2 lacks the native shortcut import.
+- Shared gameplay scheduling and RNG across legacy and progression models; distinct validated price/input contracts retained. Added native lifecycle, status, callback and model-equivalence regressions.
+- [CI #180](https://github.com/01M/snowball-lab/actions/runs/49243418155) passed 289 native tests, 12 manifest tests, both benchmarks and optimized component/checksum. Exact host acceptance pending; [artifact and next steps](wasm/NEXT.md). Stable v2.2.0 unchanged.
+
+## 2.2.1-dev.34 — existing-product polish (development)
+
+- Overview and Shop present validated known levels and eligible reference shovel effect, explicitly labelled; no forced shop refresh merely to display completion. Planner retained-result preview appears above editor with original inputs and outdated state.
+- Endgame prioritizes collection policy and removes redundant inventory presets. Saved analytics places recorded financial totals above chart, defaults balance X axis to Observations and retains Time. Snapshot age is explicitly at redraw.
+- [CI #175](https://github.com/01M/snowball-lab/actions/runs/49239364720) passed; final host acceptance combined with dev.35. No new storage or game-model contract.
+
+## 2.2.1-dev.33 — toolchain refresh (development)
+
+- Pin SDK 0.8.2 main revision `1bdb51fca03045775a9509744d8b0505ead288ba`, retain upstream Rust nightly-2026-11-20, upgrade Binaryen to 134.a and minimum metadata to 0.8.2.
+- [CI #173](https://github.com/01M/snowball-lab/actions/runs/49238335400) passed 283 native tests, 12 manifest tests, both benches and component. No independent host ABI acceptance inferred.
+
+## 2.2.1-dev.32 — native inline live switch (development)
+
+- Replace dev.31 full-row action button with native Mana Switch in existing Overview receipt and Session timezone rows. Remove redundant status text, retain deferred refresh behavior.
+- [CI #172](https://github.com/01M/snowball-lab/actions/runs/49236741595) passed. Layout not separately accepted; combined host smoke pending.
+
+## 2.2.1-dev.31 — opt-in live analytics (development)
+
+- Deferred local redraw for accepted observations on Overview and latest Session Segments; one pending ticket, no polling or automatic game actions. Manual history and editor pages remain unchanged.
+- [CI #171](https://github.com/01M/snowball-lab/actions/runs/49235288910) passed 283 native and 12 manifest tests after correction of the raw deferred tag signature. Maintainer confirmed live updating; full-row button rejected and replaced in dev.32.
+
+## 2.2.1-dev.30 — targeted visual polish (development)
+
+- Remove duplicate Planner MAX message, compact Endgame assumptions and move Saved analytics graph ahead of detailed metrics.
+- [CI #169](https://github.com/01M/snowball-lab/actions/runs/49232058857) passed 281 native and 12 manifest tests. Maintainer screenshots accepted the three targeted layouts. Guest performance measured (synthetic strategy maximum 60 ms); preliminary process memory samples do not establish or rule out a leak. Extended stress testing deferred by maintainer.
+
 ## 2.2.1-dev.29 — R8.3: shared visual polish and balance axes (development)
 
 - Align Overview totals and indicators, place misses/listed chance under accuracy, retain secondary totals and current effects. Match Overview/Shop upgrade hierarchy and show a single verified MAX completion summary without an extra badge.

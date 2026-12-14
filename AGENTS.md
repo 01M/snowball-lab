@@ -38,6 +38,12 @@ try {
 
 This checks pure Rust and manifest-checker fixtures, not the host integration. For a full local build follow [wasm/README.md](wasm/README.md) and `wasm/build.ps1`; use a fresh output directory and appropriate dedicated pinned SDK checkout. CI runs both benchmarks, optimized component build, actual embedded manifest, component header and checksum. Do not weaken warnings or tests to get green. No new preflight workflow is needed.
 
+## Documentation maintenance
+
+- [NEXT.md](wasm/NEXT.md) owns the current candidate and next action; [ROADMAP.md](wasm/ROADMAP.md) owns direction and deferred decisions. [ARCHITECTURE.md](ARCHITECTURE.md) describes the actual current implementation, not future proposals.
+- Keep the root README and user guide clear about stable vs development; release notes describe the unpublished candidate until published. Update the changelog for meaningful changes. Technical contracts belong in the relevant model/storage/chart guide. Keep old evidence attached to its named version; archive superseded long documents with immutable revision links.
+- A docs-only change usually needs no binary rebuild. Exception: CI watches GAME_MECHANICS.md because native tests verify its catalog table. Never change that table without evidence and corresponding code/test review. Check relative links and anchors after restructuring.
+
 ## Communication
 
 Respond in the owner's language (normally Russian). Give verified results, links, material tradeoffs and actual blockers. Do not ask the owner to run intermediary builds or repeat completed checks. No promises to continue asynchronously. Do not assert a speedup, successful install, stable compatibility or complete runtime coverage without evidence.
