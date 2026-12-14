@@ -867,8 +867,8 @@ impl Plugin for Preview {
     async fn gateway_event(raw:u32,payload:&Payload){
         if let Ok(tag @ (Hook::MessageCreate|Hook::MessageUpdate))=Hook::try_from(raw){observe(tag,payload);}
     }
-    async fn deferred(tag:Hook,id:u64){
-        if tag==Hook::LiveRedraw{finish_live_refresh(id);}
+    async fn deferred(raw:u32,id:u64){
+        if matches!(Hook::try_from(raw),Ok(Hook::LiveRedraw)){finish_live_refresh(id);}
     }
     async fn account_switched(_user:u64){
         let account=sync_account();
