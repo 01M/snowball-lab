@@ -115,6 +115,12 @@ For a new stable release, first close or explicitly accept outstanding [release 
 
 Publishing a stable Latest release triggers distribution. It downloads the WASM and checksum release assets (the companion notice ZIP remains available on Releases), verifies the checksum and GitHub asset digests, and updates only the WASM file on the existing distribution branch, using the previous blob SHA as a conflict guard. Older/non-Latest releases and prereleases do not replace the stable URL. If needed, manually dispatch Stable distribution from main; the run is a no-op when the identical blob is already installed. No rebuild or tag movement occurs. The distribution branch must already contain the WASM file. Publishing from another workflow using GITHUB_TOKEN does not reliably trigger another workflow; manual publication is intentional.
 
+### Prerelease distribution
+
+The separate branch `distribution-prerelease` provides the same URL installation workflow for opted-in RC users. Sunbird's GitHub URL parser accepts raw file links but not GitHub release-asset URLs (inspected at [3317fb429](https://github.com/sunbird-tools/sunbird/blob/3317fb429cc7577b4db40038a862e60a0e5d6776/crates/runtime/src/installer.rs)). Manual asset download remains supported.
+
+After publication and approval of a new RC, update only [prerelease-channel.json](prerelease-channel.json) with its exact tag, source commit, verified WASM and notice ZIP SHA-256 values. The dedicated workflow runs on changes to that selection on main; manual dispatch from main retries the same selection. It reuses the release bundle verifier in explicit published-RC mode, checks both pinned hashes and release identity, then atomically writes only the separate distribution ref. An unchanged selection is a no-op. No new Rust build, automatic selection of arbitrary releases, stable URL change or release/tag mutation. The initial [run](https://github.com/01M/snowball-lab/actions/runs/49402827237) succeeded for v2.2.1-rc.1. Runtime installation from this new URL has not independently been tested.
+
 The initial end-to-end release workflow was verified with v2.1.1: CI, automatic draft, manual publication, and automatic stable distribution all succeeded. See the release checklist for exact evidence.
 
 ## Release-specific notices
