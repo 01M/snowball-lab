@@ -34,7 +34,7 @@ use sunbird::plugin::{
     log::{write, Level},
     types::{Icon, Place},
     ui::{mount, open_page, toast, choose, copy, Align, Button, ButtonStyle, Choice, Component,
-         Mounted, Node, Scroll, Space, TextStyle, Toggle, UiError},
+         Mounted, Node, Scroll, Select, SelectEntry, Space, TextStyle, Toggle, UiError},
 };
 use sunbird_sdk::{Slot, Event as GatewayEvent};
 use sunbird::plugin::{gateway::{subscribe, Filter, Payload, Subscription},host::now,storage,settings};
@@ -47,7 +47,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback, PlannerIntervalSlider, EndgameIntervalSlider, EndgameBallsSlider, ScenarioApply, PlannerHorizonSelect, EndgameHorizonSelect, PlannerGoalSegment, PlannerPolicySegment, EndgamePolicySegment, LanguageRadio, ComposerCheckbox, PerfCheckbox, SessionUtc, SessionLocal, BalanceTimeAxis, BalanceObservationAxis, LiveToggle, LiveRedraw }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback, PlannerIntervalSlider, EndgameIntervalSlider, EndgameBallsSlider, ScenarioApply, PlannerHorizonSelect, EndgameHorizonSelect, PlannerGoalSegment, PlannerPolicySegment, EndgamePolicySegment, LanguageRadio, ComposerCheckbox, PerfCheckbox, SessionUtc, SessionLocal, BalanceTimeAxis, BalanceObservationAxis, LiveToggle, LiveRedraw, MainTabs }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -85,6 +85,8 @@ struct Page {
     secondary: Option<Node>,
     body: Node,
     nav: Vec<(Hook, Node)>,
+    main_tabs: Option<Node>,
+    nav_language: Language,
     screen: Hook,
     account: Option<u64>,
     account_epoch: u64,
@@ -502,6 +504,14 @@ fn body_tag(tag:Hook)->Result<u32,String>{
     let generation=BUILD_GENERATION.get();
     if generation==0||tag==Hook::Static{Ok(tag.into())}else{scoped_tag(generation,tag)}
 }
+fn main_tab_selection(screen:Hook)->Select{
+    Select{
+        entries:TABS.iter().enumerate().map(|(i,(_,label))|SelectEntry{
+            value:i.to_string(),label:tr(label).to_owned(),
+        }).collect(),
+        selected:TABS.iter().position(|(tag,_)|*tag==screen).map(|i|i.to_string()),
+    }
+}
 fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     PAGE.set(None);
     LIVE_REFRESH.set(ui_state::LiveRefresh::new());
@@ -510,16 +520,25 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let root_generation=next_ui_generation()?;
     let root=Node::create(scoped_tag(root_generation,Hook::Root)?,&Component::Column(stack(Space::Sm,Align::Stretch,false)))
         .map_err(|e|e.name().to_owned())?;
-    let tabs = node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
-    let mut nav = Vec::new();
-    for (tag, label) in TABS {
-        let n = Node::create(scoped_tag(root_generation,tag)?,&button(label,tag==screen)).map_err(|e|e.name().to_owned())?;
-        tabs.insert(&n, None);
-        nav.push((tag, n));
+    // The full-width native segmented control must not share a wrapping row
+    // with Refresh. Keep one stable node for the lifetime of the modal.
+    let main_tabs=match Node::create_segmented(scoped_tag(root_generation,Hook::MainTabs)?,&main_tab_selection(screen)){
+        Ok(control)=>{root.insert(&control,None);Some(control)},
+        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>None,
+        Err(e)=>return Err(e.name().to_owned()),
+    };
+    let tabs=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
+    let mut nav=Vec::new();
+    if main_tabs.is_none(){
+        for (tag,label) in TABS{
+            let n=Node::create(scoped_tag(root_generation,tag)?,&button(label,tag==screen)).map_err(|e|e.name().to_owned())?;
+            tabs.insert(&n,None);
+            nav.push((tag,n));
+        }
     }
     let refresh=Node::create(scoped_tag(root_generation,Hook::Refresh)?,&button("Refresh",false)).map_err(|e|e.name().to_owned())?;
     tabs.insert(&refresh,None);nav.push((Hook::Refresh,refresh));
-    root.insert(&tabs, None);
+    root.insert(&tabs,None);
     // Keep navigation outside the independently scrollable screen content.
     // The host exposes no viewport query: a very short window may still scroll
     // the outer modal. Use a fixed, conservative body height.
@@ -530,7 +549,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     root.insert(&body_host,None);
     if let Some(action)=&scenario_action{root.insert(action,None);}
     let mounted = open_page(concat!("Snowball Lab · ",env!("CARGO_PKG_VERSION")), &root).map_err(|e| e.name().to_owned())?;
-    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:account_state(|owned|owned.data.user), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario, scenario_action, overview_live, root_generation, body_generation }));
+    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, main_tabs, nav_language:preferences().language, screen, account:account_state(|owned|owned.data.user), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario, scenario_action, overview_live, root_generation, body_generation }));
     remember_screen(screen);
     Ok(())
 }
@@ -577,6 +596,7 @@ fn update(screen: Hook) -> Result<(), String> {
                 if let Some(action)=p.scenario_action.take(){p._root.remove(&action);}
                 if let Some(nav)=p.secondary.take(){p._root.remove(&nav);}
                 p.view.body_failed();
+                p.view.nav_finished(false);
                 p.scenario=ScenarioDraft::default();
                 p.overview_live=None;
                 return Err(e);
@@ -602,13 +622,23 @@ fn update(screen: Hook) -> Result<(), String> {
         remember_screen(screen);
         p.view.body_ready();
         let mut failure=None;
+        let language=preferences().language;
+        let relabel=p.nav_language!=language;
+        if let Some(tabs)=&p.main_tabs{
+            if p.view.update_nav(previous,previous,screen)||relabel{
+                if let Err(e)=tabs.update_segmented(&main_tab_selection(screen)){
+                    failure=Some(e.name().to_owned());
+                }
+            }
+        }
         for (tag, n) in &p.nav {
-            if !p.view.update_nav(*tag,previous,screen){continue;}
+            if !relabel&&!p.view.update_nav(*tag,previous,screen){continue;}
             let label = if *tag==Hook::Refresh{"Refresh"}else{TABS.iter().find(|(t, _)| t == tag).map(|(_, l)| *l).unwrap_or("")};
             if let Err(e)=n.update(&button(label,*tag==screen)){
                 failure=Some(e.name().to_owned());
             }
         }
+        if failure.is_none(){p.nav_language=language;}
         p.view.nav_finished(failure.is_none());
         if let Some(e)=failure{Err(e)}else{Ok(())}
     })
@@ -929,7 +959,7 @@ impl Plugin for Preview {
     async fn ui_event(raw:u32, event: Event, _place: Place) {
         let generation=raw>>8;
         let Ok(tag)=Hook::try_from(raw&255) else{return;};
-        let shell=matches!(tag,Hook::Root|Hook::Overview|Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics|Hook::Refresh);
+        let shell=matches!(tag,Hook::Root|Hook::MainTabs|Hook::Overview|Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics|Hook::Refresh);
         if generation==0{
             if !matches!(tag,Hook::Header|Hook::QuickActions){return;}
         }else{
@@ -942,7 +972,7 @@ impl Plugin for Preview {
         // Ignore queued actions from a detached/failed body. Top-level navigation
         // and Refresh remain available for recovery.
         let body_action=matches!(&event,Event::Press|Event::Input(_)|Event::Toggled(_))
-            && !matches!(tag,Hook::Header|Hook::QuickActions|Hook::Overview|Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics|Hook::Refresh);
+            && !matches!(tag,Hook::Header|Hook::QuickActions|Hook::MainTabs|Hook::Overview|Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics|Hook::Refresh);
         if body_action&&!PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.view.body_valid())){return;}
         let account_changed=if body_action{
             let account=sync_account();
@@ -973,6 +1003,10 @@ impl Plugin for Preview {
             (Hook::Root, Event::Dismissed) => { PAGE.set(None); LIVE_REFRESH.set(ui_state::LiveRefresh::new()); Ok(()) }
             (Hook::LiveToggle,Event::Toggled(checked))=>live_setting(checked),
             (Hook::Header, Event::Press) => refresh_or_open(true),
+            (Hook::MainTabs, Event::Input(raw))=>{
+                let selected=ui_state::segmented_index(&raw,TABS.len()).map(|i|TABS[i].0);
+                if let Some(screen)=selected{update(screen)}else{Ok(())}
+            },
             (Hook::Overview | Hook::Leaderboard | Hook::Session | Hook::Economy | Hook::Diagnostics,
              Event::Press) => update(tag),
             (Hook::ExportJournalJson | Hook::ExportJournalCsv, Event::Press) => export_journal(tag),

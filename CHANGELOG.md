@@ -4,7 +4,7 @@ Development entries record evidence at their named versions; current status is i
 
 ## 2.2.1-rc.2 — development
 
-- Retain native Overview metric/progress node identity on compatible live observations; changed text and native bars update in place. Structural changes, stale state, unsupported renderer or update failure use the existing full redraw. No artificial animation timer or new storage/grants. CI and targeted host acceptance pending; actual host interpolation is not established.
+- Retain native Overview metric/progress node identity on compatible live observations; changed text and native bars update in place. Structural changes, stale state, unsupported renderer or update failure use the existing full redraw. No artificial animation timer or new storage/grants. Primary navigation uses a persistent native Segmented Control with canonical IDs, separate Refresh and prior button fallback; language/selection recovery reconciled. Restored shared Shop upgrade renderer after CI #185 exposed the missed caller. Replacement CI and targeted host acceptance pending; actual host interpolation is not established.
 
 ## 2.2.1-rc.1 — published prerelease
 

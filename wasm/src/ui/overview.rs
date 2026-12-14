@@ -149,7 +149,10 @@ fn upgrade_effects(t:&TrackerView,s:&Stats)->[String;4]{
         display_effect(3,s.cooldown),
     ]
 }
-fn stats_upgrades(root:&Node,t:&TrackerView,s:&Stats,effects:&[String;4])->Result<(),String>{
+pub(crate) fn stats_upgrades(root:&Node,t:&TrackerView,s:&Stats)->Result<(),String>{
+    render_upgrades(root,t,s,&upgrade_effects(t,s))
+}
+fn render_upgrades(root:&Node,t:&TrackerView,s:&Stats,effects:&[String;4])->Result<(),String>{
     text(root,"Upgrades",TextStyle::Heading,Some(ICE))?;
     let ups=grid_node(2)?;
     for (i,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){
@@ -189,7 +192,7 @@ impl OverviewLive{
 pub(crate) fn overview_view(root:&Node,t:&TrackerView,s:&Stats,receipt:Option<LiveText>)->Result<Option<OverviewLive>,String>{
     let metrics=overview_metrics(root,s)?;
     let effects=upgrade_effects(t,s);
-    divider(root)?;stats_upgrades(root,t,s,&effects)?;divider(root)?;
+    divider(root)?;render_upgrades(root,t,s,&effects)?;divider(root)?;
     let summary=segment_summary(t);
     let segment=row()?;
     text(&segment,"Current segment",TextStyle::Label,None)?;
