@@ -91,6 +91,7 @@ struct Page {
     view: ui_state::ViewState,
     scenario: ScenarioDraft,
     scenario_action: Option<Node>,
+    overview_live: Option<OverviewLive>,
     root_generation:u32,
     body_generation:u32,
 }
@@ -229,7 +230,7 @@ mod ui;
 use ui::components::{node, stack, compact_column, row, text, divider, button, grid};
 use ui::economy::{economy_view, endgame_press, planner_press, scenario_apply, scenario_input, ScenarioDraft};
 use ui::diagnostics::{DIAGNOSTIC_SECTIONS, copy_diagnostics, diagnostics_view, performance_press, performance_checked};
-use ui::overview::{overview_metrics, overview_receipt, overview_view};
+use ui::overview::{OverviewLive, overview_metrics, overview_receipt, overview_view};
 use observer::observe;
 use persistence::{load_board, sync_account};
 use ui::leaderboard::board_view;
@@ -405,7 +406,7 @@ fn content_actions(root:&Node,screen:Hook)->Result<(),String>{
     }
     Ok(())
 }
-fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
+fn content(screen: Hook,scenario:&mut ScenarioDraft,overview_live:&mut Option<OverviewLive>) -> Result<Node,String>{
     let t=account_state(|owned|read_field(&owned.data.tracker,|t|t.view()));
     let root=compact_column()?;
     let save_status=account_state(|owned|read_field(&owned.data.save_status,|s|*s));
@@ -461,12 +462,13 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
         if screen==Hook::Overview{divider(&root)?;live_control(&root,screen)?;}
         return Ok(root);
     };
-    if t.stale.is_some(){text(&root,"STALE · Last accepted snapshot; run /stats again",TextStyle::Heading,Some(GOLD))?;}
-    else{overview_receipt(&root)?;}
+    let receipt=if t.stale.is_some(){
+        text(&root,"STALE · Last accepted snapshot; run /stats again",TextStyle::Heading,Some(GOLD))?;None
+    }else{Some(overview_receipt(&root)?) };
     if let Some(reason)=t.stale{text(&root,reason,TextStyle::Body,None)?;}
     match screen {
         Hook::Overview=>{
-            overview_view(&root,&t,s)?;
+            *overview_live=overview_view(&root,&t,s,receipt)?;
             // Mana Switch is a settings row, not a compact inline element.
             // Keep it a direct column child below the uninterrupted dashboard.
             divider(&root)?;
@@ -522,17 +524,17 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     // The host exposes no viewport query: a very short window may still scroll
     // the outer modal. Use a fixed, conservative body height.
     let body_host=node(Hook::Static,Component::Scroll(Scroll{max_height:Some(520),columns:1}))?;
-    let (body,secondary,scenario,scenario_action,body_generation)=build_screen(screen,None)?;
+    let (body,secondary,scenario,scenario_action,body_generation,overview_live)=build_screen(screen,None)?;
     if let Some(nav)=&secondary{root.insert(nav,None);}
     body_host.insert(&body,None);
     root.insert(&body_host,None);
     if let Some(action)=&scenario_action{root.insert(action,None);}
     let mounted = open_page(concat!("Snowball Lab · ",env!("CARGO_PKG_VERSION")), &root).map_err(|e| e.name().to_owned())?;
-    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:account_state(|owned|owned.data.user), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario, scenario_action, root_generation, body_generation }));
+    PAGE.set(Some(Page { _mounted: mounted, _root:root, body_host, secondary, body, nav, screen, account:account_state(|owned|owned.data.user), account_epoch:ACTION_EPOCH.get().account, view:ui_state::ViewState::default(), scenario, scenario_action, overview_live, root_generation, body_generation }));
     remember_screen(screen);
     Ok(())
 }
-fn build_screen(screen:Hook,previous:Option<(Option<u64>,u64,scenario::Values)>)->Result<(Node,Option<Node>,ScenarioDraft,Option<Node>,u32),String>{
+fn build_screen(screen:Hook,previous:Option<(Option<u64>,u64,scenario::Values)>)->Result<(Node,Option<Node>,ScenarioDraft,Option<Node>,u32,Option<OverviewLive>),String>{
     // Account synchronization must precede draft retention and applied values.
     let account=sync_account();
     let epoch=ACTION_EPOCH.get().account;
@@ -548,10 +550,11 @@ fn build_screen(screen:Hook,previous:Option<(Option<u64>,u64,scenario::Values)>)
     };
     let body_generation=next_ui_generation()?;
     let previous_generation=BUILD_GENERATION.replace(body_generation);
-    let result=content(screen,&mut scenario).and_then(|body|{
+    let mut overview_live=None;
+    let result=content(screen,&mut scenario,&mut overview_live).and_then(|body|{
         content_actions(&body,screen)?;
         let action=scenario.primary()?;
-        Ok((body,secondary_navigation(screen)?,scenario,action,body_generation))
+        Ok((body,secondary_navigation(screen)?,scenario,action,body_generation,overview_live))
     });
     BUILD_GENERATION.set(previous_generation);
     perf_end(ticket,performance::Metric::EconomyTree,result.is_ok(),0);
@@ -575,10 +578,11 @@ fn update(screen: Hook) -> Result<(), String> {
                 if let Some(nav)=p.secondary.take(){p._root.remove(&nav);}
                 p.view.body_failed();
                 p.scenario=ScenarioDraft::default();
+                p.overview_live=None;
                 return Err(e);
             }
         };
-        let (body,secondary,scenario,scenario_action,body_generation)=next;
+        let (body,secondary,scenario,scenario_action,body_generation,overview_live)=next;
         p.body_generation=body_generation;
         p.body_host.remove(&p.body);
         if let Some(action)=p.scenario_action.take(){p._root.remove(&action);}
@@ -588,6 +592,7 @@ fn update(screen: Hook) -> Result<(), String> {
         p.body_host.insert(&body, None);
         p.body = body;
         p.scenario=scenario;
+        p.overview_live=overview_live;
         if let Some(action)=&scenario_action{p._root.insert(action,None);}
         p.scenario_action=scenario_action;
         let previous=p.screen;
@@ -659,6 +664,17 @@ fn finish_live_refresh(id:u64){
     if !live.take(ticket){return;}
     LIVE_REFRESH.set(live);
     let Some(screen)=live_screen() else{return;};
+    if screen==Hook::Overview{
+        // Already checked account, epoch, scope and attached body above.
+        let t=account_state(|owned|read_field(&owned.data.tracker,|t|t.view()));
+        let retained=PAGE.with_borrow_mut(|page|{
+            page.as_mut().and_then(|p|p.overview_live.as_mut())
+                .map_or(Ok(false),|view|view.refresh(&t))
+        });
+        if matches!(retained,Ok(true)){return;}
+        // Any partial update or unsupported shape is replaced in the same
+        // guest call, using the existing recovery path. No frame timer.
+    }
     if let Err(e)=update(screen){
         LIVE_REFRESH.set(ui_state::LiveRefresh::new());
         UI_ERRORS.set(UI_ERRORS.get().saturating_add(1));
@@ -864,7 +880,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-rc.1",
+    version: "2.2.1-rc.2",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.2",

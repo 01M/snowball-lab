@@ -2,6 +2,10 @@
 
 Development entries record evidence at their named versions; current status is in [NEXT.md](wasm/NEXT.md). Published release notes are on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
 
+## 2.2.1-rc.2 — development
+
+- Retain native Overview metric/progress node identity on compatible live observations; changed text and native bars update in place. Structural changes, stale state, unsupported renderer or update failure use the existing full redraw. No artificial animation timer or new storage/grants. CI and targeted host acceptance pending; actual host interpolation is not established.
+
 ## 2.2.1-rc.1 — published prerelease
 
 - Maintainer approved separate prerelease after dev.36 passed the agreed visual and functional smoke. Application source unchanged except version metadata. Stable v2.2.0 distribution unchanged.

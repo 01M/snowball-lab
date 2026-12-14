@@ -78,17 +78,17 @@ fn segment_count(value: u32, max: u32, slots: u32) -> u32 {
 }
 // A native bar is a single host node. Unsupported host builds retain the
 // previous renderer; unexpected errors follow normal UI error handling.
-fn native_progress(parent:&Node,label:&str,value:u32,max:u32)->Result<bool,String>{
-    let Some(value)=ui_state::progress_fraction(value,max) else{return Ok(false);};
+fn native_progress(parent:&Node,label:&str,value:u32,max:u32)->Result<Option<Node>,String>{
+    let Some(value)=ui_state::progress_fraction(value,max) else{return Ok(None);};
     match Node::create_progress(Hook::Static.into(),&Progress{value,label:tr(label).to_owned()}){
-        Ok(bar)=>{parent.insert(&bar,None);Ok(true)}
-        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>Ok(false),
+        Ok(bar)=>{parent.insert(&bar,None);Ok(Some(bar))}
+        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>Ok(None),
         Err(e)=>Err(e.name().to_owned()),
     }
 }
 pub(crate) fn segments(parent: &Node, label:&str, value: u32, max: u32, slots: u32) -> Result<(), String> {
     let slots = slots.min(10);
-    if slots>0&&native_progress(parent,label,value,max)?{return Ok(());}
+    if slots>0&&native_progress(parent,label,value,max)?.is_some(){return Ok(());}
     let filled = segment_count(value, max, slots);
     let r = node(Hook::Static, Component::Row(stack(Space::None, Align::Center, false)))?;
     for i in 0..slots {
@@ -139,14 +139,23 @@ pub(crate) fn inventory_bar(parent:&Node,label:&str,value:u32,max:u32)->Result<(
     fractional_bar(parent,label,value,max,max.min(10))
 }
 pub(crate) fn fractional_bar(parent:&Node,label:&str,value:u32,max:u32,slots:u32)->Result<(),String>{
-    if slots>0&&native_progress(parent,label,value,max)?{return Ok(());}
+    fractional_bar_handle(parent,label,value,max,slots).map(|_|())
+}
+/// Only Overview retains these handles. The SVG fallback remains static.
+pub(crate) fn inventory_bar_handle(parent:&Node,label:&str,value:u32,max:u32)->Result<Option<Node>,String>{
+    fractional_bar_handle(parent,label,value,max,max.min(10))
+}
+fn fractional_bar_handle(parent:&Node,label:&str,value:u32,max:u32,slots:u32)->Result<Option<Node>,String>{
+    if slots>0{
+        if let Some(bar)=native_progress(parent,label,value,max)?{return Ok(Some(bar));}
+    }
     let r=node(Hook::Static,Component::Row(stack(Space::None,Align::Center,false)))?;
     for i in 0..slots{
         let fill=inventory_fill(value,max,slots,i);
         let svg=segment_svg(fill);
         r.insert(&node(Hook::Static,Component::Icon(Icon::Svg(svg)))?,None);
     }
-    parent.insert(&r,None);Ok(())
+    parent.insert(&r,None);Ok(None)
 }
 pub(crate) fn chart_size_button(root:&Node,size:PlotSize,is_text:bool,bounded:bool)->Result<(),String>{
     let controls=row()?;

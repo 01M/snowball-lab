@@ -95,6 +95,12 @@ pub fn horizon_option(raw:&str,options:&[u32])->Option<u32>{
     let seconds=raw.parse::<u32>().ok()?;
     options.contains(&seconds).then_some(seconds)
 }
+/// Retain the Overview tree only while all structural stats remain equal.
+pub fn same_overview_shape(old:&crate::core::Stats,new:&crate::core::Stats)->bool{
+    old.capacity==new.capacity&&old.chance==new.chance&&old.cooldown==new.cooldown
+        &&old.upgrades==new.upgrades
+        &&accuracy_fill(old.hits,old.misses).is_some()==accuracy_fill(new.hits,new.misses).is_some()
+}
 /// Native progress uses a bounded 0..=1 fraction; a zero denominator
 /// retains the legacy empty/unknown renderer rather than implying completion.
 pub fn progress_fraction(value:u32,max:u32)->Option<f32>{
@@ -414,6 +420,21 @@ pub fn best_positive(values:impl Iterator<Item=i64>)->Option<i64>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn overview_live_retains_shape_for_ordinary_observations(){
+        let old=crate::core::Stats{balls:12,capacity:20,coins:100,hits:90,misses:10,
+            times_hit:2,collected:120,chance:90,cooldown:18,upgrades:[(5,10),(4,5),(10,10),(3,5)]};
+        let mut new=old.clone();
+        new.balls=11;new.coins=110;new.hits+=1;new.misses+=1;new.times_hit+=1;new.collected+=6;
+        assert!(same_overview_shape(&old,&new));
+        let changes:[fn(&mut crate::core::Stats);5]=[
+            |s|s.capacity+=1,|s|s.chance-=1,|s|s.cooldown-=1,
+            |s|s.upgrades[1].0+=1,|s|{s.hits=0;s.misses=0;},
+        ];
+        for change in changes{
+            let mut changed=old.clone();change(&mut changed);
+            assert!(!same_overview_shape(&old,&changed));
+        }
+    }
     #[test]fn journal_retention_view_merges_only_equal_counts(){
         assert!(all_events_retained(108,108));assert!(all_events_retained(128,128));
         assert!(!all_events_retained(129,128));assert!(!all_events_retained(1,2));
