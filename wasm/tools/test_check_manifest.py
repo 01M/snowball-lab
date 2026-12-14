@@ -27,7 +27,7 @@ class ManifestTests(unittest.TestCase):
         self.package = {"name": "snowball-lab", "version": "2.2.1-dev.12"}
         self.manifest = {"version": self.package["version"], "author": "01M",
                          "description": DESCRIPTION, "platform": ["desktop"],
-                         "min-sunbird": "0.8.0"}
+                         "min-sunbird": "0.8.2"}
 
     def component(self, m):
         return COMPONENT + section(1, CORE + custom(NAME, json.dumps(m).encode()))
@@ -60,7 +60,7 @@ class ManifestTests(unittest.TestCase):
 
     def test_wrong_minimum(self):
         with self.assertRaisesRegex(ValueError, "Unexpected manifest"):
-            verify(self.component(dict(self.manifest, **{"min-sunbird": "0.6.9"})), self.package)
+            verify(self.component(dict(self.manifest, **{"min-sunbird": "0.8.0"})), self.package)
 
     def test_default_off(self):
         with self.assertRaisesRegex(ValueError, "Unexpected manifest"):

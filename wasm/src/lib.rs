@@ -849,10 +849,10 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.32",
+    version: "2.2.1-dev.33",
     author: "01M",
     platform: "desktop",
-    min_sunbird: "0.8.0",
+    min_sunbird: "0.8.2",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {

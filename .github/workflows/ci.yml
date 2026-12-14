@@ -82,8 +82,8 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP 'binaryen'
           New-Item -ItemType Directory -Path $dir | Out-Null
           $archive = Join-Path $dir 'binaryen.tar.gz'
-          Invoke-WebRequest 'https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-windows.tar.gz' -OutFile $archive
-          $expected = '17a2cbeac6b5693c5fbafab3838d3c65fd9c1eb38b05f5baec6c657e8c84995b'
+          Invoke-WebRequest 'https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-windows.tar.gz' -OutFile $archive
+          $expected = 'ef0abc38c2ff255e767709ee8796597bfb728f3eb5715eed9041b6398ac7ed16'
           if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Binaryen archive checksum mismatch' }
           tar -xzf $archive -C $dir
           if ($LASTEXITCODE -ne 0) { throw 'Binaryen extraction failed' }
