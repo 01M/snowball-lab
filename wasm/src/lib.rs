@@ -23,7 +23,6 @@ mod persistence;
 use locale::Language;
 use ui_state::StorageStatus;
 use crate::journal::Journal;
-use crate::history::History;
 use crate::economy::Timing;
 use crate::board::{Board,Metric,Window,utc,PlotSize};
 use crate::archive::Archive;

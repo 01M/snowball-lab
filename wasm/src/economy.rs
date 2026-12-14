@@ -5,6 +5,21 @@ pub const OBSERVED_THROW_COOLDOWN:u32=3;
 pub const HORIZON:u32=3600;
 pub const GAP:u32=2;
 pub const MAX_INTERVAL:u32=60;
+
+// Both the observed-offer model and reference progression use these same
+// action/deadline and probability rules. The two input contracts remain separate.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum GameplayAction{Throw(u32),Collect(u32)}
+pub(crate) fn next_gameplay(time:u32,throw_at:u32,collect_at:u32,balls:u32,capacity:u32,collect_threshold:u32,horizon:u32)->Option<GameplayAction>{
+    let c=if capacity.saturating_sub(balls)>=collect_threshold{time.max(collect_at)}else{u32::MAX};
+    let t=if balls>0{time.max(throw_at)}else{u32::MAX};
+    let at=c.min(t);
+    if at>=horizon{None}else if t<=c{Some(GameplayAction::Throw(at))}else{Some(GameplayAction::Collect(at))}
+}
+pub(crate) fn roll_hit(seed:&mut u32,chance:u32)->bool{
+    *seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);
+    u64::from(*seed)*100<(1u64<<32)*u64::from(chance)
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Timing { intervals:[u32;3] }
 impl Timing {
@@ -71,12 +86,11 @@ pub struct Projection{pub throws:u32,pub hits:f64,pub earned:f64}
 pub fn project(p:[u32;4],mut balls:u32,scenario:Scenario)->Projection{
     let (mut time,mut collect_at,mut throw_at,mut throws)=(0,0,0,0);
     while time<scenario.horizon{
-        let c=if balls<p[0]{time.max(collect_at)}else{u32::MAX};
-        let t=if balls>0{time.max(throw_at)}else{u32::MAX};
-        let at=c.min(t);if at>=scenario.horizon{break;}
-        if t<=c{balls-=1;throws+=1;throw_at=at+scenario.interval;}
-        else{balls+=p[1].min(p[0]-balls);collect_at=at+p[3];}
-        time=at+scenario.gap;
+        match next_gameplay(time,throw_at,collect_at,balls,p[0],1,scenario.horizon){
+            Some(GameplayAction::Throw(at))=>{balls-=1;throws+=1;throw_at=at+scenario.interval;time=at+scenario.gap;}
+            Some(GameplayAction::Collect(at))=>{balls+=p[1].min(p[0]-balls);collect_at=at+p[3];time=at+scenario.gap;}
+            None=>break,
+        }
     }
     let chance=f64::from(p[2])/100.0;
     Projection{throws,hits:f64::from(throws)*chance,earned:f64::from(throws)*(3.0+7.0*chance)}
@@ -91,16 +105,17 @@ fn trial(input:&Input,seq:&[Offer],scenario:Scenario,mut seed:u32)->Trial{
             r.coins-=u64::from(o.cost);r.spent+=u64::from(o.cost);p[o.index]=o.value;
             r.purchases+=1;time+=scenario.gap;continue;
         }
-        let c=if r.balls<p[0]{time.max(collect_at)}else{u32::MAX};
-        let t=if r.balls>0{time.max(throw_at)}else{u32::MAX};
-        let at=c.min(t);if at>=scenario.horizon{break;}
-        if t<=c{
-            r.balls-=1;seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            let hit=f64::from(seed)/4294967296.0<f64::from(p[2])/100.0;
-            let reward=if hit{r.hits+=1;10}else{r.misses+=1;3};
-            r.coins+=reward;r.earned+=reward;throw_at=at+scenario.interval;
-        }else{let add=p[1].min(p[0]-r.balls);r.balls+=add;r.gathered+=add;collect_at=at+p[3];}
-        time=at+scenario.gap;
+        match next_gameplay(time,throw_at,collect_at,r.balls,p[0],1,scenario.horizon){
+            Some(GameplayAction::Throw(at))=>{
+                r.balls-=1;
+                let reward=if roll_hit(&mut seed,p[2]){r.hits+=1;10}else{r.misses+=1;3};
+                r.coins+=reward;r.earned+=reward;throw_at=at+scenario.interval;time=at+scenario.gap;
+            }
+            Some(GameplayAction::Collect(at))=>{
+                let add=p[1].min(p[0]-r.balls);r.balls+=add;r.gathered+=add;collect_at=at+p[3];time=at+scenario.gap;
+            }
+            None=>break,
+        }
     }
     r
 }
@@ -184,12 +199,12 @@ mod tests{
     fn shop()->Shop{parse_shop(&fields(),"You have 216 coins · Buy with /upgrade item:...").unwrap()}
     fn input()->Input{shop().input(&stats()).unwrap()}
     #[test]fn quote_and_presentation_helpers(){
-        use crate::core::{Response,Tracker};
+        use crate::core::{Outcome,Response,Tracker};
         let mut t=Tracker::default();
-        assert_eq!(t.apply(1,1,Response::Stats(stats())),"stats accepted");
+        assert_eq!(t.apply(1,1,Response::Stats(stats())),Outcome::StatsAccepted);
         let q=Response::ShopQuote(shop());
-        assert_eq!(t.apply(2,2,q.clone()),"shop observed; not imported");
-        assert_eq!(t.apply(2,2,q),"duplicate");
+        assert_eq!(t.apply(2,2,q.clone()),Outcome::ShopObserved);
+        assert_eq!(t.apply(2,2,q),Outcome::Duplicate);
         assert_eq!(t.duplicates,1);assert!(t.stale.is_none());
         assert_eq!(t.state,Some(stats()));
         assert_eq!(effect(0,20),"20 max snowballs");
@@ -198,6 +213,31 @@ mod tests{
         assert_eq!(effect(3,30),"30s collect cooldown");
         let sample=Sample{hits:20,coins:100,p10:0,p90:0,completed:2,count:2};
         assert_eq!(sample.mean_hits(),10.0);assert_eq!(sample.mean_coins(),50.0);
+    }
+    #[test]fn shared_scheduler_preserves_boundaries_and_original_probability(){
+        use GameplayAction::*;
+        assert_eq!(next_gameplay(0,0,0,1,5,1,10),Some(Throw(0)));
+        assert_eq!(next_gameplay(0,0,0,0,5,1,10),Some(Collect(0)));
+        assert_eq!(next_gameplay(2,6,3,4,5,4,10),Some(Throw(6)));
+        assert_eq!(next_gameplay(2,6,3,4,5,1,10),Some(Collect(3)));
+        assert_eq!(next_gameplay(10,0,0,1,5,1,10),None);
+        // Exhaust the only potentially different RNG points: the integer
+        // seed immediately around each percent threshold, plus endpoints.
+        for chance in 0..=100{
+            let edge=((1u64<<32)*u64::from(chance))/100;
+            for x in [0,u64::from(u32::MAX),edge.saturating_sub(1),edge,edge.saturating_add(1)]{
+                let Ok(next)=u32::try_from(x) else{continue;};
+                // Modular inverse of the odd LCG multiplier.
+                let mut seed=next.wrapping_sub(1013904223).wrapping_mul(4276115653);
+                let old=f64::from(next)/4294967296.0<f64::from(chance)/100.0;
+                let hit=roll_hit(&mut seed,chance);
+                assert_eq!(seed,next);assert_eq!(hit,old);
+            }
+        }
+        let mut i=input();i.offers[0].cost=1;i.offers[0].value=27;
+        let r=trial(&i,&i.offers[..1],Timing::DEFAULT.scenarios()[0],42);
+        assert_eq!(r.purchases,1);assert_eq!(r.spent,1);
+        assert_eq!(i.balls+r.gathered,r.balls+r.hits+r.misses);
     }
     #[test]fn shop_fixture(){let s=shop();assert_eq!(s.current,[20,4,54,30]);assert_eq!(s.offers.len(),4);assert_eq!(s.coins,216);}
     #[test]fn invalid_shop(){let mut f=fields();f[3].1=f[3].1.replace("26s","35s");assert!(parse_shop(&f,"You have 216 coins").is_none());let mut f=fields();f[0].1=f[0].1.replace("152","0");assert!(parse_shop(&f,"You have 216 coins").is_none());}

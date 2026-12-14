@@ -3,7 +3,7 @@
 //! never evidence for accepting real purchases in Tracker.
 use crate::catalog::{self, CAPS, Remaining, RemainingError};
 use crate::core::Stats;
-use crate::economy::{Shop, GAP, MAX_INTERVAL, OBSERVED_THROW_COOLDOWN};
+use crate::economy::{Shop, GAP, MAX_INTERVAL, OBSERVED_THROW_COOLDOWN, GameplayAction, next_gameplay, roll_hit};
 use crate::history::Quote;
 
 pub const MAX_HORIZON: u32 = 12 * 3600;
@@ -149,35 +149,25 @@ impl State {
     }
 
     fn gameplay(&mut self, scenario: Scenario) -> bool {
-        let free=self.effects[0]-self.out.balls;
         let threshold=match scenario.collect_policy(){
             CollectPolicy::AnySpace=>1,
             // A shovel can exceed the current capacity (6 vs 5). Waiting
             // for the raw shovel yield would deadlock an empty inventory.
             CollectPolicy::FullYield=>self.effects[1].min(self.effects[0]),
         };
-        let c = if free>=threshold { self.time.max(self.collect_at) }
-            else { u32::MAX };
-        let t = if self.out.balls > 0 { self.time.max(self.throw_at) }
-            else { u32::MAX };
-        let at = c.min(t);
-        if at >= scenario.horizon { return false; }
-        // Same scheduling tie-break and RNG sequence as the 2.1 model.
-        if t <= c {
-            self.out.balls -= 1;
-            self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            let hit = u64::from(self.seed)*100 < (1u64<<32)*u64::from(self.effects[2]);
-            let reward = if hit { self.out.hits += 1; 10 } else { self.out.misses += 1; 3 };
-            self.out.coins += reward;
-            self.out.earned += reward;
-            self.throw_at = at + scenario.interval;
-        } else {
-            let add = self.effects[1].min(self.effects[0]-self.out.balls);
-            self.out.balls += add;
-            self.out.gathered += add;
-            self.out.collects += 1;
-            self.collect_at = at + self.effects[3];
-        }
+        let Some(action)=next_gameplay(self.time,self.throw_at,self.collect_at,self.out.balls,self.effects[0],threshold,scenario.horizon) else{return false;};
+        let at=match action{
+            GameplayAction::Throw(at)=>{
+                self.out.balls-=1;
+                let reward=if roll_hit(&mut self.seed,self.effects[2]){self.out.hits+=1;10}else{self.out.misses+=1;3};
+                self.out.coins+=reward;self.out.earned+=reward;self.throw_at=at+scenario.interval;at
+            }
+            GameplayAction::Collect(at)=>{
+                let add=self.effects[1].min(self.effects[0]-self.out.balls);
+                self.out.balls+=add;self.out.gathered+=add;self.out.collects+=1;
+                self.collect_at=at+self.effects[3];at
+            }
+        };
         self.time = at + GAP;
         self.out.actions += 1;
         true
