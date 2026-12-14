@@ -1,5 +1,7 @@
 # Snowball Lab — roadmap and deferred work
 
+**Current work:** [NEXT.md](NEXT.md) is the active handoff for dev.35. The entries below document past plans and deferred work, not additional immediate tasks. Do not restart completed stages.
+
 **Status: v2.2.0 — Road to MAX and Beyond published and distributed on 2026-12-06.** See [release validation](RELEASE_VALIDATION.md) for evidence and remaining limitations. The 2.1.0 milestone and its reliability and channel-support follow-ups are closed. The observer remains passive, and the automation experiment is separate from main. [Latest stable release](https://github.com/01M/snowball-lab/releases/latest) · [Release evidence](RELEASE_CHECKLIST.md) · [Architecture](../ARCHITECTURE.md).
 
 ## Active 2.2.1 integration follow-up

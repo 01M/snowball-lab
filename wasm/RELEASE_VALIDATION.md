@@ -1,5 +1,7 @@
 # 2.2.0 Road to MAX and Beyond — release validation record
 
+For current 2.2.1 development acceptance and publication decisions, see [NEXT.md](NEXT.md). This record remains historical.
+
 This is the closed 2.2.0 release record; historical candidate entries retain their contemporaneous status. Historical evidence remains in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md) and [CHANGELOG.md](../CHANGELOG.md). Do not treat implementation, native CI, guest timings and actual Phoenix acceptance as interchangeable. Published by the maintainer on 2026-12-06; see final publication entry below.
 
 ## Candidate status

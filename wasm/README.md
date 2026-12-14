@@ -7,13 +7,13 @@ The recommended installation is the ready-made [stable WASM release](https://git
 | Track | Status |
 | --- | --- |
 | Stable installation / distribution | [Latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution). |
-| Release source | 2.2.1-dev.35 — architecture simplification; v2.2.0 remains stable. See [working audit](REDESIGN_WORKING_NOTES.md). |
-| Latest CI-verified baseline | 2.2.1-dev.33, [CI #173](https://github.com/01M/snowball-lab/actions/runs/49238335400), 283 native tests, 12 manifest tests, both benches and component/checksum passed with SDK 0.8.2 and Binaryen 134.a. Final dev.35 acceptance pending. |
+| Release source | 2.2.1-dev.35 — architecture simplification; v2.2.0 remains stable. See [current development handoff](NEXT.md). |
+| Latest CI-verified candidate | 2.2.1-dev.35, [CI #180](https://github.com/01M/snowball-lab/actions/runs/49243418155), 289 native tests, 12 manifest tests, both benches and optimized component/checksum passed. [Artifact](https://github.com/01M/snowball-lab/actions/runs/49243418155/artifacts/16729524421). Host acceptance pending. |
 | Phoenix acceptance | dev.31 live updates confirmed by maintainer; earlier dev.29–30 visual evidence and dev.30 guest performance retained. Final dev.35 on latest host pending. |
 
 Road to MAX and Beyond adds the dated complete reference, remaining-cost estimate, multi-level strategy planner, MAX forecast and paired payback, independent Endgame projection and optional retained receipt comparison. AnySpace remains the default collection rule; FullYield is an explicitly selected alternative. The stable one-step simulator, observer and storage formats are retained. The candidate also includes opt-in performance measurements and isolated synthetic probes.
 
-Use [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md) for the active acceptance and publication gates, [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md) for audit history, and [CHANGELOG.md](../CHANGELOG.md) for version history. See [Planner](PLANNER.md), [Optimizer](OPTIMIZER.md), [Forecast](FORECAST.md), [Endgame](ENDGAME.md), [Performance](PERFORMANCE.md) and [Architecture](../ARCHITECTURE.md) for methodology and limits.
+Use [NEXT.md](NEXT.md) for current acceptance and publication gates, [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md) for historical 2.2.0 evidence, [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md) for audit history, and [CHANGELOG.md](../CHANGELOG.md) for version history. See [Planner](PLANNER.md), [Optimizer](OPTIMIZER.md), [Forecast](FORECAST.md), [Endgame](ENDGAME.md), [Performance](PERFORMANCE.md) and [Architecture](../ARCHITECTURE.md) for methodology and limits.
 
 Stable v2.1.2: push and tag CI passed 176/176; the user confirmed the push candidate worked in Phoenix and both channels share personal stats and public leaderboards. The same-size published WASM has a different digest; repeat live testing of that exact binary was omitted by user decision. Version-specific notices and distribution succeeded. Historical evidence, including the 2.1.0 upgrade/restart and earlier UI sampling, remains in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
@@ -23,7 +23,7 @@ Keep the existing plugin identity and update in place. Close Phoenix normally an
 
 The pinned desktop host has a process-global 1024-unique-SVG registry. Trends defaults to Wide SVG, Balance history to Text; both provide independent Wide/Compact/Text choices. If SVG becomes blank or incomplete, switch to Text or restart Phoenix. Text uses approximate resolution. dev.23 Trends uses a bounded palette of at most 581 distinct SVG bodies; the balance SVG renderer is unchanged. This mitigates, not fixes, the shared host limitation. See [CHART_RENDERING.md](CHART_RENDERING.md).
 
-See [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md) for active candidate checks and [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for historical stable release evidence. No automated game commands or outgoing requests are included in this build.
+See [NEXT.md](NEXT.md) for active candidate checks and [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for historical stable release evidence. No automated game commands or outgoing requests are included in this build.
 
 ## Prerequisites (Windows)
 
