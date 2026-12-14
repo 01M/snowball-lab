@@ -92,7 +92,7 @@ All 39 host-independent tests passed on Windows in 0.03 seconds. The WASM compon
 
 Stable 2.0.0, 2.1.0 and 2.1.1 use the same plugin identity. This does not imply backward storage compatibility. Prior beta/RC and JavaScript history is not migrated. See [architecture](../ARCHITECTURE.md), [game mechanics](../GAME_MECHANICS.md), [release notes](RELEASE_NOTES.md) and [historical benchmarks](../benchmarks/README.md) for details. Native benchmarks are not measurements of actual Phoenix runtime performance.
 
-The [experiments directory](../experiments) preserves earlier development stages; see the [changelog](../CHANGELOG.md) for milestones. Do not commit credentials, personal logs or generated binaries.
+The [historical experiments index](../experiments/README.md) links to the immutable archived source revision and separate-worktree reproduction instructions. Earlier prototypes are no longer duplicated in the active checkout; see the [changelog](../CHANGELOG.md) for milestones. Do not commit credentials, personal logs or generated binaries.
 
 ## Native performance harness
 
