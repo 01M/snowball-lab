@@ -7,9 +7,9 @@ The recommended installation is the ready-made [stable WASM release](https://git
 | Track | Status |
 | --- | --- |
 | Stable installation / distribution | [Latest published release](https://github.com/01M/snowball-lab/releases/latest) and [distribution branch](https://github.com/01M/snowball-lab/tree/distribution). |
-| Release source | 2.2.1-dev.34 — final existing-feature polish; v2.2.0 remains stable. See [working audit](REDESIGN_WORKING_NOTES.md). |
-| Latest CI-verified baseline | 2.2.1-dev.33, [CI #173](https://github.com/01M/snowball-lab/actions/runs/49238335400), 283 native tests, 12 manifest tests, both benches and component/checksum passed with SDK 0.8.2 and Binaryen 134.a. Final dev.34 acceptance pending. |
-| Phoenix acceptance | dev.31 live updates confirmed by maintainer; earlier dev.29–30 visual evidence and dev.30 guest performance retained. Final dev.34 on latest host pending. |
+| Release source | 2.2.1-dev.35 — architecture simplification; v2.2.0 remains stable. See [working audit](REDESIGN_WORKING_NOTES.md). |
+| Latest CI-verified baseline | 2.2.1-dev.33, [CI #173](https://github.com/01M/snowball-lab/actions/runs/49238335400), 283 native tests, 12 manifest tests, both benches and component/checksum passed with SDK 0.8.2 and Binaryen 134.a. Final dev.35 acceptance pending. |
+| Phoenix acceptance | dev.31 live updates confirmed by maintainer; earlier dev.29–30 visual evidence and dev.30 guest performance retained. Final dev.35 on latest host pending. |
 
 Road to MAX and Beyond adds the dated complete reference, remaining-cost estimate, multi-level strategy planner, MAX forecast and paired payback, independent Endgame projection and optional retained receipt comparison. AnySpace remains the default collection rule; FullYield is an explicitly selected alternative. The stable one-step simulator, observer and storage formats are retained. The candidate also includes opt-in performance measurements and isolated synthetic probes.
 
@@ -31,7 +31,7 @@ See [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md) for active candidate checks a
 - Rust via rustup, with the Windows MSVC linker (Visual Studio Build Tools if needed)
 - Binaryen's `wasm-opt` on PATH
 
-The development candidate pins Sunbird SDK revision `1bdb51fca03045775a9509744d8b0505ead288ba` (current main at selection on 2026-12-14, SDK 0.8.2), Rust `nightly-2026-11-20` as required by that upstream checkout, and Binaryen `version_134.a` in CI. Minimum metadata is Sunbird 0.8.2. Use current Sunbird/Phoenix desktop, with exact host compatibility subject to final smoke; obsolete hosts are not supported targets. The stable v2.2.0 build retains its original pin. Prior control experiments, source comparisons and acceptance evidence are preserved in [integration audit](SUNBIRD_INTEGRATION.md) and [working notes](REDESIGN_WORKING_NOTES.md).
+The development candidate pins Sunbird SDK revision `1bdb51fca03045775a9509744d8b0505ead288ba` (current main at selection on 2026-12-14, SDK 0.8.2), Rust `nightly-2026-11-20` as required by that upstream checkout, and Binaryen `version_134.a` in CI. Minimum metadata is Sunbird 0.8.2. Use current rolling Prerelease Sunbird/Phoenix desktop with native settings.define-shortcuts (current observed build 6e2a14fcb or newer). Published stable v0.8.2 lacks this import; metadata minimum 0.8.2 alone is not sufficient. Exact host compatibility subject to final smoke. The stable v2.2.0 build retains its original pin. Prior control experiments, source comparisons and acceptance evidence are preserved in [integration audit](SUNBIRD_INTEGRATION.md) and [working notes](REDESIGN_WORKING_NOTES.md).
 
 ## Build and test
 
