@@ -56,7 +56,7 @@ fn personal_rank_view(root:&Node,metric:Metric,latest:Option<u64>)->Result<(),St
         EXTRA_RANK.with_borrow(|h|h[metric.index()-1].as_ref().and_then(|h|h.ranks.last()).cloned())
     };
     if let Some((r,current))=display_rank(live.as_ref(),saved.as_ref(),latest){
-        let rank=format!("#{}",r.rank);let score=r.hits.to_string();
+        let rank=format!("#{}",r.rank);let score=grouped(u128::from(r.hits));
         grid(root,&[(if current{"YOUR RANK"}else{"YOUR RANK · HISTORICAL"},&rank,if current{ICE}else{GOLD}),(metric.label(),&score,if current{GREEN}else{GOLD})])?;
         let receipt=if BOARD_DETAILS.get(){receipt_label(r.time,now())}else{now().checked_sub(r.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("{} ago","{} назад",display_span(ms)))};
         text(root,&format!("{} · {}",tr(if current{"From latest observed own response"}else{"Last known own rank; not verified for current table"}),receipt),TextStyle::Muted,None)?;
@@ -129,7 +129,7 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
     let table=grid_node(4)?;
     for label in ["RANK",metric.label(),"RELATIVE SCORE","CHANGE"]{cell(&table,label,TextStyle::Label,None)?;}
     for (i,n) in last.scores.iter().enumerate(){
-        cell(&table,&format!("#{:02}",i+1),TextStyle::Body,Some(if i==0{GOLD}else{ICE}))?;
+        cell(&table,&format!("#{}",i+1),TextStyle::Body,Some(if i==0{GOLD}else{ICE}))?;
         cell(&table,&grouped(u128::from(*n)),TextStyle::Heading,None)?;
         let c=metric_column()?;fractional_bar(&c,"RELATIVE SCORE",*n,last.scores[0],5)?;table.insert(&c,None);
         let d=first.map(|p|i64::from(*n)-i64::from(p.scores[i]));

@@ -182,7 +182,7 @@ macro_rules! lf {
 fn notify(value:&str){toast(tr(value));}
 mod ui;
 use ui::components::{node, stack, compact_column, row, text, divider, button, grid};
-use ui::economy::{economy_view, endgame_press, planner_press, scenario_apply, scenario_input, segmented_input, ScenarioDraft};
+use ui::economy::{economy_view, endgame_press, planner_press, scenario_apply, scenario_input, ScenarioDraft};
 use ui::diagnostics::{DIAGNOSTIC_SECTIONS, copy_diagnostics, diagnostics_view, performance_press, performance_checked};
 use ui::overview::{overview_metrics, overview_receipt, overview_view};
 use observer::observe;
@@ -666,7 +666,7 @@ struct Preview;
     grants: [gateway],
     tags: Hook,
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.18",
+    version: "2.2.1-dev.19",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",
@@ -709,7 +709,6 @@ impl Plugin for Preview {
         }else{false};
         let result = if account_changed{update(Hook::Overview)}else{match (tag, event) {
             (Hook::PlannerIntervalSlider|Hook::EndgameIntervalSlider|Hook::EndgameBallsSlider|Hook::PlannerHorizonSelect|Hook::EndgameHorizonSelect,Event::Input(raw))=>scenario_input(tag,&raw),
-            (Hook::PlannerGoalSegment|Hook::PlannerPolicySegment|Hook::EndgamePolicySegment,Event::Input(raw))=>segmented_input(tag,&raw),
             (Hook::LanguageRadio,Event::Input(raw))=>match ui_state::segmented_index(&raw,2){
                 Some(0)=>select_language(Language::English),
                 Some(1)=>select_language(Language::Russian),

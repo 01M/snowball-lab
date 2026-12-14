@@ -36,7 +36,7 @@ pub(crate) fn overview_metrics(root:&Node,s:&Stats)->Result<(),String>{
     if let Some(fill)=ui_state::accuracy_fill(s.hits,s.misses){
         inventory_bar(&acc,"ACCURACY",fill,1000)?;
     }else{text(&acc,"No recorded throws",TextStyle::Muted,None)?;}
-    text(&acc,&lf!("Misses: {} · Listed chance: {}%","Промахи: {} · Заявленный шанс: {}%",s.misses,s.chance),TextStyle::Muted,None)?;
+    text(&acc,&lf!("Misses: {} · Listed chance: {}%","Промахи: {} · Заявленный шанс: {}%",grouped(u128::from(s.misses)),s.chance),TextStyle::Muted,None)?;
     indicators.insert(&acc,None);root.insert(&indicators,None);
     text(root,&lf!("Collected: {} · Times hit by others: {}","Собрано: {} · Попадания по вам: {}",grouped(u128::from(s.collected)),grouped(u128::from(s.times_hit))),TextStyle::Muted,None)?;
     Ok(())

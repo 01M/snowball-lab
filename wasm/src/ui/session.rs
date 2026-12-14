@@ -196,7 +196,7 @@ pub(crate) fn archive_view(root:&Node,archive:Option<&Archive>,save_status:&str)
             }
             for r in p.newest_matching(&a.records,|r|!only||r.has_throws()){
                 let accuracy=ui_state::accuracy(r.hits,r.misses).map_or("—".to_owned(),|v|decimal_ui(format!("{v:.1}%")));
-                for value in [utc(r.time),(u64::from(r.hits)+u64::from(r.misses)).to_string(),r.hits.to_string(),accuracy,r.earned.to_string()]{
+                for value in [utc(r.time),grouped(u128::from(r.hits)+u128::from(r.misses)),grouped(u128::from(r.hits)),accuracy,grouped(u128::from(r.earned))]{
                     let c=column()?;text(&c,&value,TextStyle::Body,None)?;history.insert(&c,None);
                 }
             }

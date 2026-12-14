@@ -26,13 +26,13 @@ pub(crate) fn text(parent: &Node, value: &str, style: TextStyle, color: Option<u
     parent.insert(&node(Hook::Static, Component::Text(Text { value: tr(value).to_owned(), style, color }))?, None);
     Ok(())
 }
-/// Short, read-only status. Native badge color is a background, not
-/// the text foreground used by the legacy label. Let Discord choose its
-/// themed fill; the wording remains the status signal on every host.
-pub(crate) fn status_badge(parent:&Node,label:&str,fallback_style:TextStyle,fallback_color:u32)->Result<(),String>{
-    match Node::create_badge(Hook::Static.into(),&Badge{text:tr(label).to_owned(),color:None}){
+/// Positive, read-only status. The host default badge is red on the
+/// dev.18 reference build; use a dark green background, not pale text GREEN.
+/// White on #166534 has approximately 7.13:1 contrast; verify actual host text.
+pub(crate) fn success_badge(parent:&Node,label:&str,fallback_style:TextStyle)->Result<(),String>{
+    match Node::create_badge(Hook::Static.into(),&Badge{text:tr(label).to_owned(),color:Some(0x166534)}){
         Ok(badge)=>{parent.insert(&badge,None);Ok(())},
-        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>text(parent,label,fallback_style,Some(fallback_color)),
+        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>text(parent,label,fallback_style,Some(crate::GREEN)),
         Err(e)=>Err(e.name().to_owned()),
     }
 }
@@ -46,6 +46,16 @@ pub(crate) fn button(label: &str, active: bool) -> Component {
         style: if active { ButtonStyle::Primary } else { ButtonStyle::Secondary },
         active, disabled: false,
     })
+}
+/// Compact, single-level choice row. Native segmented controls on the
+/// reference host overlap siblings and wrap short labels.
+pub(crate) fn choice_buttons(parent:&Node,choices:&[(Hook,&str)],selected:Hook)->Result<(),String>{
+    let controls=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
+    for &(tag,label) in choices{
+        controls.insert(&node(tag,button(label,tag==selected))?,None);
+    }
+    parent.insert(&controls,None);
+    Ok(())
 }
 pub(crate) fn grid(parent: &Node, values: &[(&str, &str, u32)]) -> Result<(), String> {
     grid_metrics(parent,2,values)

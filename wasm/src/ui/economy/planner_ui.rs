@@ -8,7 +8,7 @@ use crate::{
 };
 use crate::core::{NAMES, TrackerView};
 use crate::sunbird::plugin::{log::{Level, write}, ui::{Node, TextStyle}};
-use super::{collect_policy_controls, collect_policy_summary, planner_active, planner_button, scenario_controls, segmented_buttons, PLANNER_GOALS, ScenarioDraft};
+use super::{collect_policy_controls, collect_policy_summary, planner_active, planner_button, scenario_controls, scenario_choice_buttons, ScenarioDraft};
 use super::sliders::require_applied;
 use crate::ui::components::{cell, divider, grid, grid_node, row, text};
 
@@ -223,7 +223,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             Objective::Coins=>Hook::PlannerCoins,
             Objective::FastestMax=>Hook::PlannerMax,
         };
-        segmented_buttons(root,Hook::PlannerGoalSegment,&PLANNER_GOALS,selected)?;
+        scenario_choice_buttons(root,Hook::PlannerGoalSegment,selected)?;
         text(root,planner_goal_description(objective),TextStyle::Muted,None)?;
     }
     let s=PLANNER_SETTINGS.get();

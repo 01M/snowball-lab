@@ -152,7 +152,7 @@
 | Порядок | Задача | Выход и критерий |
 |---|---|---|
 | R0 [x] | Audit & research | этот файл, источники и ограничения; no code changes |
-| R1 [ ] | Shared visual foundation + безопасные дефекты | компактные общие helpers/форматирование; theme contrast badge, segmented fallback, disabled-state explanation. Не менять модели. Проверить Shop/Planner/Performance сразу. |
+| R1 [~] | Shared visual foundation + безопасные дефекты (dev.19, CI/host pending) | компактные общие helpers/форматирование; theme contrast badge, segmented fallback, disabled-state explanation. Не менять модели. Проверить Shop/Planner/Performance сразу. |
 | R2 [ ] | Общая навигация / структура | разделить actions/filters/views, сократить Economy chrome, проверить 520 и narrow/short; каждый прежний раздел достижим, top-level recovery и EN/RU. |
 | R3 [ ] | Economy scenario UX (раньше косметики остальных экранов) | контракт раздела 3, clean/dirty, точные пресеты, no lost edits, explicit Planner calculations, Endgame projection. Визуально form/results. |
 | R4 [ ] | Overview + Shop | единое представление улучшений, KPI, MAX/partial/empty/stale. Catalog/Comparison/Simulation/Timing — проверить весь набор, не только Shop. |
@@ -181,3 +181,9 @@ Host track (параллельная зависимость, не обещани
 - 2026-12-14: dev.18 принят только как CI baseline и визуальный референс; функциональная приёмка неполна. Семь типов реализованы, не семь принятых. Native radio не отображается, segmented требует замены/исправления, badge default red, slider clipping открыт.
 - Предложение: сначала общая основа и безопасные исправления, затем навигация и единая форма Economy; порядок отличается от первоначального, потому что исправление потери draft важнее независимой косметики Overview. Это рабочий план, не уже реализованный функционал.
 - Ограничения: не проверены runtime logs, keyboard interactions, RU layout, non-MAX screenshots, exact SDK minimum, фактическое измерение производительности и upstream geometry patch. В рамках R0 не запускались новые сборки, не изменены исходники и версия. Все последующие выводы ссылаются на конкретный commit/build и evidence.
+
+### 2026-12-14 — R1 / dev.19 (implementation, not acceptance)
+
+- C01: removed native segmented construction and Input dispatch; compact shared choice_buttons renders the original actions in a single wrapping row. Existing scope guards retained. C03: success_badge uses explicit #166534 and original green foreground fallback; completed Road to MAX uses MAX + 30/30, no full bar. C05: probes hidden when off, localized reason, guard unchanged. C06: compact exact horizon labels, one select title with Applied only if dirty, one slider title/value label; selected/applied semantics unchanged. Formatting: grouped_fixed with sign/precision tests, grouped visible Shop prices/balance, Overview misses, personal rank score/rank notation, archive counts and Endgame decimals. Offer-only caveat hidden with no offers.
+- R1 scope intentionally does not alter model, persistence, SDK, nav hierarchy, max_height=520 or draft loss semantics; R2/R3 remain separate. Slider clipping and radio locator availability open. Other table styling/metric colors and screen-level compactness remain R4–R7. No upstream writes.
+- Acceptance pending: CI, Shop green badges / MAX summary, Planner/Endgame choice row without overlap and compact labels with selected/applied behavior, Performance off/on, EN/RU and narrow window. Non-MAX offers still require fixture/live evidence. Keep R1 in progress until evidence. No stable release.

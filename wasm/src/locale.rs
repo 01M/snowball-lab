@@ -14,6 +14,7 @@ pub fn text(language:Language,value:&str)->&str{
         "Opt-in local measurements; cleared on account change or reload."=>"Локальные замеры по запросу; сбрасываются при смене аккаунта или перезагрузке.",
         "Disable measurements"=>"Отключить замеры",
         "Enable measurements"=>"Включить замеры",
+        "Enable measurements to run synthetic probes."=>"Включите замеры для запуска синтетических тестов.",
         "Reset measurements"=>"Сбросить замеры",
         "Guest timings only; host clock has millisecond resolution and may jump."=>"Только время выполнения плагина; часы хоста имеют точность в миллисекундах и могут скакать.",
         "Zero means below clock resolution; backward samples and unsuccessful requests are counted separately."=>"Ноль — ниже разрешения часов; обратные скачки и неуспешные запросы учитываются отдельно.",
@@ -662,6 +663,37 @@ pub fn signed_integer(language:Language,value:i64)->String{
 pub fn decimal(language:Language,value:String)->String{
     if language==Language::Russian{value.replace('.',",")}else{value}
 }
+/// Group a preformatted fixed-point number without parsing it as a float
+/// or changing its precision. Only plain ASCII decimal numbers are accepted.
+pub fn grouped_fixed(language:Language,raw:&str)->String{
+    let (sign,digits)=if let Some(rest)=raw.strip_prefix('-'){("−",rest)}
+        else if let Some(rest)=raw.strip_prefix('+'){("+",rest)}else{("",raw)};
+    let (whole,fraction)=digits.split_once('.').map_or((digits,None),|(a,b)|(a,Some(b)));
+    if whole.is_empty()||!whole.bytes().all(|c|c.is_ascii_digit())
+        ||fraction.is_some_and(|s|s.is_empty()||!s.bytes().all(|c|c.is_ascii_digit())){
+        return raw.to_owned();
+    }
+    let Ok(value)=whole.parse::<u128>() else{return raw.to_owned();};
+    let mut out=format!("{sign}{}",grouped(language,value));
+    if let Some(fraction)=fraction{
+        out.push(if language==Language::Russian{','}else{'.'});
+        out.push_str(fraction);
+    }
+    out
+}
+/// Only for exact horizon presets. Keep general receipt/forecast durations
+/// unchanged; unknown or non-round values use the existing formatter.
+pub fn horizon_label(language:Language,seconds:u32)->String{
+    if seconds>=3600&&seconds%3600==0{
+        let n=seconds/3600;
+        return match language{Language::English=>format!("{n}h"),Language::Russian=>format!("{n} ч")};
+    }
+    if seconds>=60&&seconds%60==0{
+        let n=seconds/60;
+        return match language{Language::English=>format!("{n}m"),Language::Russian=>format!("{n} мин")};
+    }
+    duration(language,u64::from(seconds)*1000)
+}
 /// Compact quantile cell. A missing rank is not a zero-second outcome;
 /// callers display an explicit legend for the dash.
 pub fn forecast_quantile(language:Language,seconds:Option<u32>)->String{
@@ -717,6 +749,37 @@ mod tests{
         assert_eq!(signed_integer(Language::English,0),"0");
         assert_eq!(signed_integer(Language::English,873),"+873");
         assert_eq!(signed_integer(Language::English,i64::MIN),"−9,223,372,036,854,775,808");
+    }
+    #[test]fn grouped_fixed_preserves_sign_precision_and_locale(){
+        use Language::{English as En,Russian as Ru};
+        for (raw,en,ru) in [
+            ("0.0","0.0","0,0"),("999.9","999.9","999,9"),
+            ("1000.0","1,000.0","1\u{202f}000,0"),
+            ("-1234.050","−1,234.050","−1\u{202f}234,050"),
+            ("+1000000.00","+1,000,000.00","+1\u{202f}000\u{202f}000,00"),
+            ("-0.0","−0.0","−0,0"),
+            ("—","—","—"),("1.2.3","1.2.3","1.2.3"),
+        ]{
+            assert_eq!(grouped_fixed(En,raw),en);
+            assert_eq!(grouped_fixed(Ru,raw),ru);
+        }
+        assert_eq!(grouped_fixed(En,&format!("{:.1}",999.99)),"1,000.0");
+        let huge=format!("{}.00",u128::MAX);
+        assert_eq!(grouped_fixed(En,&huge),format!("{}.00",grouped(En,u128::MAX)));
+    }
+    #[test]fn horizon_labels_keep_exact_presets_without_zero_units(){
+        use Language::{English as En,Russian as Ru};
+        for (seconds,en,ru) in [
+            (900,"15m","15 мин"),(1800,"30m","30 мин"),
+            (3600,"1h","1 ч"),(10800,"3h","3 ч"),
+            (21600,"6h","6 ч"),(43200,"12h","12 ч"),
+        ]{
+            assert_eq!(horizon_label(En,seconds),en);
+            assert_eq!(horizon_label(Ru,seconds),ru);
+        }
+        assert_eq!(horizon_label(En,901),duration(En,901000));
+        assert_eq!(horizon_label(Ru,901),duration(Ru,901000));
+        assert_eq!(duration(En,3600000),"1h 0m");
     }
     #[test]fn presentation_translation_and_unknown_fallback(){
         assert_eq!(text(Language::Russian,"Overview"),"Обзор");
@@ -943,6 +1006,7 @@ mod tests{
             "Opt-in local measurements; cleared on account change or reload.",
             "Disable measurements",
             "Enable measurements",
+            "Enable measurements to run synthetic probes.",
             "Reset measurements",
             "Guest timings only; host clock has millisecond resolution and may jump.",
             "Zero means below clock resolution; backward samples and unsuccessful requests are counted separately.",

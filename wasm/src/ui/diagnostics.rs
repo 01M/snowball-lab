@@ -218,11 +218,15 @@ fn performance_view(root:&Node)->Result<(),String>{
     text(root,"Isolated synthetic probes",TextStyle::Heading,Some(ICE))?;
     text(root,"One task per press; may briefly block UI. No live account or game actions.",TextStyle::Muted,None)?;
     text(root,"Fixed new-player fixture; strategy = Fastest MAX; 1h at 5s or 12h at 3s. MAX uses a fixed full plan, not a search.",TextStyle::Muted,None)?;
-    let controls=row()?;
-    for (tag,label) in [(Hook::PerfHour,"Strategy 1h"),(Hook::PerfLong,"Strategy 12h"),(Hook::PerfForecast,"Fixed MAX 12h"),(Hook::PerfPayback,"Payback 12h")]{
-        planner_button(&controls,tag,label,false,!enabled)?;
+    if enabled{
+        let controls=row()?;
+        for (tag,label) in [(Hook::PerfHour,"Strategy 1h"),(Hook::PerfLong,"Strategy 12h"),(Hook::PerfForecast,"Fixed MAX 12h"),(Hook::PerfPayback,"Payback 12h")]{
+            planner_button(&controls,tag,label,false,false)?;
+        }
+        root.insert(&controls,None);
+    }else{
+        text(root,"Enable measurements to run synthetic probes.",TextStyle::Body,None)?;
     }
-    root.insert(&controls,None);
     divider(root)?;
     PERF.with_borrow(|report|{
         if !performance::Metric::ALL.into_iter().any(|m|report.sample(m).present()){

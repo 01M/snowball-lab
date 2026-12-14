@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.1-dev.19 — redesign R1: visual foundation and control defects (development)
+
+- Replace overlapping native segmented strategy and policy controls with compact native buttons. Keep existing action semantics; unified scenario drafts are a separate R3 change.
+- Use explicit dark green success badges, simplify completed Road to MAX, and hide offer-only caveat when no offers remain.
+- Hide synthetic probe actions while measurements are disabled, with localized explanation. Preserve handler guards and opt-in behavior.
+- Add tested display-only fixed-point grouping and compact horizon labels. Combine slider labels with numeric values; dropdowns display their selected value once and applied value when pending. Group visible Shop, Overview, leaderboard and archive numbers consistently; Endgame decimal precision unchanged.
+- dev.18 CI #157 passed 264 native and 12 manifest tests, both benches and WASM. See temporary [redesign audit](wasm/REDESIGN_WORKING_NOTES.md) for visual evidence. dev.19 CI/host acceptance pending; slider clipping and radio availability remain unresolved. No model, SDK, grant or storage changes.
+
 ## 2.2.1-dev.18 — native status badges (development)
 
 - Use native theme-colored badges for completed Road to MAX, affordable offers and maxed upgrade cards in Economy. Preserve exact effects, prices and missing-coin amounts; keep warnings, long explanations and catalog sources as text.

@@ -3,7 +3,7 @@ use crate::{
     Hook, EconomySection, ACCOUNT, ECONOMY_DETAILS, ENDGAME_SETTINGS, HISTORY,
     JOURNAL, JOURNAL_COVERAGE, JOURNAL_STATUS, PREFERENCES, SHOP, SHOP_EVIDENCE,
     TRACKER, ICE, GOLD, GREEN, catalog, endgame, locale, performance, planner,
-    progression, ui_state, decimal_ui, display_span, grouped, perf_begin,
+    progression, ui_state, display_span, grouped, perf_begin,
     perf_end, planner_context, receipt_label, russian, tr, update,
 };
 use crate::board::utc;
@@ -40,7 +40,7 @@ fn endgame_reason(e:endgame::ObservationError)->String{
         InvalidInterval=>tr("Invalid throw interval.").to_owned(),
     }
 }
-fn endgame_number(value:f64)->String{decimal_ui(format!("{value:.1}"))}
+fn endgame_number(value:f64)->String{locale::grouped_fixed(PREFERENCES.get().language,&format!("{value:.1}"))}
 fn endgame_comparison(root:&Node,c:endgame::Comparison)->Result<(),String>{
     let o=c.observed;let p=c.reference;
     text(root,"Observed MAX activity",TextStyle::Heading,Some(ICE))?;

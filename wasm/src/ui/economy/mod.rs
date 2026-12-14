@@ -16,10 +16,10 @@ use crate::{
 use crate::board::utc;
 use crate::core::{NAMES, TrackerView};
 use crate::economy::{GAP, HORIZON, MAX_INTERVAL, OBSERVED_THROW_COOLDOWN, ModelCache, project};
-use crate::sunbird::plugin::ui::{Align, Component, Node, Select, SelectEntry, Space, TextStyle, UiError};
+use crate::sunbird::plugin::ui::{Align, Component, Node, Space, TextStyle};
 use super::components::{
     AIM_ICON, MITTEN_ICON, POCKET_ICON, SHOVEL_ICON, button, cell, compact_column,
-    divider, grid_metrics, grid_node, icon, node, row, segments, stack, status_badge, text,
+    choice_buttons, divider, grid_metrics, grid_node, icon, node, row, segments, stack, success_badge, text,
 };
 
 fn remaining_view(root:&Node,t:&TrackerView)->Result<(),String>{
@@ -52,12 +52,15 @@ fn remaining_view(root:&Node,t:&TrackerView)->Result<(),String>{
         }
     };
     let count=r.count();
-    text(root,&lf!("{} / 30 levels completed","{} / 30 уровней куплено",30-count),TextStyle::Label,Some(ICE))?;
-    segments(root,"Road to MAX",30-count,30,10)?;
     if count==0{
-        status_badge(root,"All upgrades maxed.",TextStyle::Body,GREEN)?;
+        let complete=row()?;
+        success_badge(&complete,"MAX",TextStyle::Label)?;
+        text(&complete,&lf!("{} / 30 levels completed","{} / 30 уровней куплено",30-count),TextStyle::Body,None)?;
+        root.insert(&complete,None);
         return Ok(());
     }
+    text(root,&lf!("{} / 30 levels completed","{} / 30 уровней куплено",30-count),TextStyle::Label,Some(ICE))?;
+    segments(root,"Road to MAX",30-count,30,10)?;
     let table=grid_node(3)?;
     for label in ["UPGRADE","LEVELS LEFT","PRICE (COINS)"]{cell(&table,label,TextStyle::Label,None)?;}
     for i in 0..4{
@@ -155,8 +158,8 @@ fn collect_policy_label(policy:progression::CollectPolicy)->&'static str{
 fn collect_policy_summary(root:&Node,policy:progression::CollectPolicy)->Result<(),String>{
     text(root,&lf!("Collect policy: {}","Правило сбора: {}",tr(collect_policy_label(policy))),TextStyle::Muted,None)
 }
-// Each native option and its legacy fallback share the same action and label.
-// Only explicit option indices are accepted from the host.
+// Keep the existing action tags and selection semantics. The native
+// segmented renderer is intentionally not used until its layout is fixed.
 const PLANNER_GOALS:[(Hook,&str);3]=[
     (Hook::PlannerHits,"Maximum hits"),(Hook::PlannerCoins,"Maximum coins"),(Hook::PlannerMax,"Fastest MAX"),
 ];
@@ -166,39 +169,14 @@ const PLANNER_POLICIES:[(Hook,&str);2]=[
 const ENDGAME_POLICIES:[(Hook,&str);2]=[
     (Hook::EndgameCollectAny,"Any space"),(Hook::EndgameCollectFull,"Full yield"),
 ];
-fn segmented_buttons(root:&Node,tag:Hook,choices:&[(Hook,&str)],selected:Hook)->Result<(),String>{
-    let entries=choices.iter().enumerate().map(|(i,(_,label))|SelectEntry{
-        value:i.to_string(),label:tr(label).to_owned(),
-    }).collect();
-    let selected_id=choices.iter().position(|(action,_)|*action==selected).map(|i|i.to_string());
-    match Node::create_segmented(tag.into(),&Select{entries,selected:selected_id}){
-        Ok(control)=>{root.insert(&control,None);return Ok(());}
-        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>{},
-        Err(e)=>return Err(e.name().to_owned()),
-    }
-    let controls=row()?;
-    for &(action,label) in choices{
-        planner_button(&controls,action,label,action==selected,false)?;
-    }
-    root.insert(&controls,None);
-    Ok(())
-}
-pub(crate) fn segmented_input(tag:Hook,raw:&str)->Result<(),String>{
-    let choices:&[(Hook,&str)]=match tag{
+fn scenario_choice_buttons(root:&Node,group:Hook,selected:Hook)->Result<(),String>{
+    let choices:&[(Hook,&str)]=match group{
         Hook::PlannerGoalSegment=>&PLANNER_GOALS,
         Hook::PlannerPolicySegment=>&PLANNER_POLICIES,
         Hook::EndgamePolicySegment=>&ENDGAME_POLICIES,
-        _=>return Ok(()),
+        _=>return Err("Invalid scenario choice group".to_owned()),
     };
-    let Some(index)=ui_state::segmented_index(raw,choices.len()) else{return Ok(());};
-    let action=choices[index].0;
-    // The existing handlers enforce section/pane/account guards and retain
-    // the same immediate-change semantics as the original buttons.
-    match tag{
-        Hook::PlannerGoalSegment|Hook::PlannerPolicySegment=>planner_press(action),
-        Hook::EndgamePolicySegment=>endgame_press(action),
-        _=>Ok(()),
-    }
+    choice_buttons(root,choices,selected)
 }
 fn collect_policy_controls(root:&Node,policy:progression::CollectPolicy,tag:Hook)->Result<(),String>{
     use progression::CollectPolicy;
@@ -209,7 +187,7 @@ fn collect_policy_controls(root:&Node,policy:progression::CollectPolicy,tag:Hook
     };
     let selected=choices[if policy==CollectPolicy::AnySpace{0}else{1}].0;
     text(root,"Collect policy",TextStyle::Label,None)?;
-    segmented_buttons(root,tag,choices,selected)?;
+    scenario_choice_buttons(root,tag,selected)?;
     text(root,match policy{
         CollectPolicy::AnySpace=>"Collect whenever any space is available (legacy).",
         CollectPolicy::FullYield=>"Collect when the full available shovel yield fits.",
@@ -295,7 +273,7 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     let Some(i)=q.input(s) else{text(root,"Shop no longer matches stats. Refresh both.",TextStyle::Body,Some(GOLD))?;return Ok(());};
     if section==EconomySection::Shop{
         text(root,"Your upgrades",TextStyle::Heading,Some(ICE))?;
-    text(root,&lf!("Balance: {} coins","Баланс: {} монет",s.coins),TextStyle::Body,Some(GOLD))?;
+    text(root,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Body,Some(GOLD))?;
     let cards=grid_node(2)?;
     for (j,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){
         let c=compact_column()?;let heading=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;icon(&heading,path);text(&heading,NAMES[j],TextStyle::Body,None)?;c.insert(&heading,None);
@@ -305,15 +283,15 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             let effect=effect_change(j,q.current[j],o.value);
             text(&c,&match j{0=>lf!("Capacity: {effect}","Вместимость: {effect}"),3=>lf!("Collect cooldown: {effect}","Задержка сбора: {effect}"),_=>effect},TextStyle::Body,Some(ICE))?;
             let price=row()?;
-            text(&price,&lf!("Price: {} coins","Цена: {} монет",o.cost),TextStyle::Body,Some(GOLD))?;
-            if s.coins>=o.cost{status_badge(&price,"Affordable",TextStyle::Label,GREEN)?;}
-            else{text(&price,&lf!("Need {} more coins","Не хватает {} монет",o.cost-s.coins),TextStyle::Label,Some(GOLD))?;}
+            text(&price,&lf!("Price: {} coins","Цена: {} монет",grouped(u128::from(o.cost))),TextStyle::Body,Some(GOLD))?;
+            if s.coins>=o.cost{success_badge(&price,"Affordable",TextStyle::Label)?;}
+            else{text(&price,&lf!("Need {} more coins","Не хватает {} монет",grouped(u128::from(o.cost-s.coins))),TextStyle::Label,Some(GOLD))?;}
             c.insert(&price,None);
         }else{
             // The matching shop has no next-level offer for this maxed upgrade.
             // Keep the exact effect alongside a short, language-independent MAX badge.
             let status=row()?;
-            status_badge(&status,"MAX",TextStyle::Label,GREEN)?;
+            success_badge(&status,"MAX",TextStyle::Label)?;
             text(&status,&display_effect(j,q.current[j]),TextStyle::Body,Some(GREEN))?;
             c.insert(&status,None);
         }
@@ -322,11 +300,11 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     root.insert(&cards,None);
     let total=q.offers.iter().map(|o|u64::from(o.cost)).sum::<u64>();
     if !q.offers.is_empty(){
-        text(root,&lf!("All listed offers: {total} coins","Все указанные предложения: {total} монет"),TextStyle::Body,Some(GOLD))?;
+        text(root,&lf!("All listed offers: {} coins","Все указанные предложения: {} монет",grouped(u128::from(total))),TextStyle::Body,Some(GOLD))?;
         let missing=total.saturating_sub(u64::from(s.coins));
-        if missing>0{text(root,&lf!("{} more coins for all at listed prices","Для всех по указанным ценам не хватает {} монет",missing),TextStyle::Muted,None)?;}
+        if missing>0{text(root,&lf!("{} more coins for all at listed prices","Для всех по указанным ценам не хватает {} монет",grouped(u128::from(missing))),TextStyle::Muted,None)?;}
+        text(root,"Affordability is per offer. Observed prices may change.",TextStyle::Muted,None)?;
     }
-    text(root,"Affordability is per offer. Observed prices may change.",TextStyle::Muted,None)?;
     if ECONOMY_DETAILS.get(){text(root,"Prices and effects are observed offers, not purchase actions. Refresh redraws local state only.",TextStyle::Muted,None)?;}
 
         return Ok(());

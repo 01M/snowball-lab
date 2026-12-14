@@ -1,7 +1,7 @@
 //! Page-owned, local scenario drafts. Control input never runs a model.
 use crate::{
     Hook, EconomySection, ECONOMY_SECTION, ENDGAME_SETTINGS, PLANNER_SETTINGS,
-    PAGE, ICE, display_span, notify, russian, ui_state, update,
+    PAGE, ICE, PREFERENCES, locale, notify, russian, tr, ui_state, update,
 };
 use crate::sunbird::plugin::ui::{Component, Node, Select, SelectEntry, Slider, SliderMark, Text, TextStyle, UiError};
 use crate::ui::components::{node, text};
@@ -14,20 +14,26 @@ enum DraftOptions {
 struct DraftControl {
     tag: Hook,
     options: DraftOptions,
+    title: &'static str,
     applied: u32,
     selected: u32,
     label: Node,
 }
-fn label(tag:Hook,options:&DraftOptions,selected:u32,applied:u32)->Component{
+fn label(tag:Hook,title:&str,options:&DraftOptions,selected:u32,applied:u32)->Component{
     let format_value=|n|match options{
-        DraftOptions::Horizon(_)=>display_span(u64::from(n)*1000),
+        DraftOptions::Horizon(_)=>locale::horizon_label(PREFERENCES.get().language,n),
         DraftOptions::Slider{max,..} if tag==Hook::EndgameBallsSlider=>format!("{n} / {max}"),
         DraftOptions::Slider{..}=>lf!("{n}s","{n} с"),
     };
-    let value=if selected==applied{format_value(applied)}else{
-        lf!("Selected: {} · Applied: {}","Выбрано: {} · Применено: {}",format_value(selected),format_value(applied))
+    // A select already displays its selected entry. Show applied value only
+    // while dirty. Sliders still need a numeric value next to their title.
+    let value=match options{
+        DraftOptions::Horizon(_) if selected==applied=>tr(title).to_owned(),
+        DraftOptions::Horizon(_)=>lf!("{} · Applied: {}","{} · Применено: {}",tr(title),format_value(applied)),
+        _ if selected==applied=>format!("{} · {}",tr(title),format_value(applied)),
+        _=>lf!("{} · Selected: {} · Applied: {}","{} · Выбрано: {} · Применено: {}",tr(title),format_value(selected),format_value(applied)),
     };
-    Component::Text(Text{value,style:TextStyle::Body,color:Some(ICE)})
+    Component::Text(Text{value,style:TextStyle::Label,color:if selected==applied{None}else{Some(ICE)}})
 }
 #[derive(Default)]
 pub(crate) struct ScenarioDraft {
@@ -36,7 +42,7 @@ pub(crate) struct ScenarioDraft {
 impl ScenarioDraft {
     /// Build the native control before inserting anything. A refused control
     /// leaves the original stepper available with unchanged semantics.
-    pub(super) fn slider(&mut self,parent:&Node,tag:Hook,title:&str,min:u32,max:u32,value:u32)->Result<bool,String>{
+    pub(super) fn slider(&mut self,parent:&Node,tag:Hook,title:&'static str,min:u32,max:u32,value:u32)->Result<bool,String>{
         let marks=[min,max].into_iter().map(|n|SliderMark{value:n as f32,label:Some(n.to_string())}).collect();
         let slider=match Node::create_slider(tag.into(),&Slider{min:min as f32,max:max as f32,step:1.0,value:value as f32,marks}){
             Ok(n)=>n,
@@ -47,7 +53,7 @@ impl ScenarioDraft {
     }
     pub(super) fn horizon(&mut self,parent:&Node,tag:Hook,options:&'static [u32],value:u32)->Result<bool,String>{
         let entries=options.iter().map(|&seconds|SelectEntry{
-            value:seconds.to_string(),label:display_span(u64::from(seconds)*1000),
+            value:seconds.to_string(),label:locale::horizon_label(PREFERENCES.get().language,seconds),
         }).collect();
         let select=match Node::create_select(tag.into(),&Select{entries,selected:Some(value.to_string())}){
             Ok(n)=>n,
@@ -56,12 +62,11 @@ impl ScenarioDraft {
         };
         self.add_control(parent,tag,"Planning horizon",DraftOptions::Horizon(options),value,select)
     }
-    fn add_control(&mut self,parent:&Node,tag:Hook,title:&str,options:DraftOptions,value:u32,control:Node)->Result<bool,String>{
-        let label=node(Hook::Static,label(tag,&options,value,value))?;
-        text(parent,title,TextStyle::Label,None)?;
+    fn add_control(&mut self,parent:&Node,tag:Hook,title:&'static str,options:DraftOptions,value:u32,control:Node)->Result<bool,String>{
+        let label=node(Hook::Static,label(tag,title,&options,value,value))?;
         parent.insert(&label,None);
         parent.insert(&control,None);
-        self.controls.push(DraftControl{tag,options,applied:value,selected:value,label});
+        self.controls.push(DraftControl{tag,options,title,applied:value,selected:value,label});
         Ok(true)
     }
     pub(super) fn finish(&self,root:&Node)->Result<(),String>{
@@ -83,7 +88,7 @@ impl ScenarioDraft {
         if value==s.selected{return Ok(());}
         // Only the adjacent text node changes. Do not write applied settings,
         // rebuild the body, or calculate here.
-        s.label.update(&label(tag,&s.options,value,s.applied)).map_err(|e|e.name().to_owned())?;
+        s.label.update(&label(tag,s.title,&s.options,value,s.applied)).map_err(|e|e.name().to_owned())?;
         s.selected=value;
         Ok(())
     }
