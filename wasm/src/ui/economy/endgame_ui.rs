@@ -80,8 +80,7 @@ fn endgame_comparison(root:&Node,c:endgame::Comparison)->Result<(),String>{
 }
 pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->Result<(),String>{
     text(root,"Endgame analytics",TextStyle::Heading,Some(ICE))?;
-    text(root,"Hypothetical scheduling rule; does not control game actions.",TextStyle::Muted,None)?;
-    text(root,&lf!("Hypothetical reference MAX · {}","Справочный сценарий MAX · {}",catalog::REFERENCE_DATE),TextStyle::Label,None)?;
+    text(root,&lf!("Reference MAX · {} · offline model, no game actions.","Справочный MAX · {} · локальная модель, без игровых действий.",catalog::REFERENCE_DATE),TextStyle::Muted,None)?;
     let effects:[u32;4]=std::array::from_fn(|i|catalog::reference_effect(i,catalog::CAPS[i]).expect("reference MAX"));
     let reference=row()?;
     for (label,value) in [("Capacity",effects[0].to_string()),("Per collect",effects[1].to_string()),
@@ -102,8 +101,7 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         ("Collects",&grouped(u128::from(p.collects)),ICE)])?;
     text(root,&lf!("Gathered: {} · Ending snowballs: {}","Собрано: {} · Снежков в конце: {}",grouped(u128::from(p.gathered)),grouped(u128::from(p.ending_balls))),TextStyle::Body,None)?;
     if p.horizon!=3600{text(root,&lf!("Per hour: {} throws · {} hits · {} coins","За час: {} бросков · {} попад. · {} монет",endgame_number(p.throws_per_hour()),endgame_number(p.hits_per_hour()),endgame_number(p.coins_per_hour())),TextStyle::Muted,None)?;}
-    text(root,"Both cooldowns initially ready; network delay excluded.",TextStyle::Muted,None)?;
-    text(root,"Expected rewards, not guaranteed results.",TextStyle::Muted,None)?;
+    text(root,&lf!("Expected, not guaranteed rewards · both cooldowns initially ready; network delay excluded.","Ожидаемые, не гарантированные награды · в начале оба кулдауна готовы; сетевые задержки не учитываются."),TextStyle::Muted,None)?;
     if ECONOMY_DETAILS.get(){text(root,&lf!("Modeled actions: {} · No purchases","Действий модели: {} · Без покупок",p.actions),TextStyle::Muted,None)?;}
     divider(root)?;
     text(root,"Scenario settings",TextStyle::Heading,Some(ICE))?;

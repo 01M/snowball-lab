@@ -316,12 +316,18 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     };
     PLANNER.with_borrow(|w|{
         match w.view(Some(&current)){
-            planner::View::Empty=>{text(root,"Planner reference snapshot",TextStyle::Label,None)?;planner_snapshot(root,current)?;text(root,match pane{
-                PlannerPane::Strategy=>"Planner has no calculation for this goal.",
-                PlannerPane::Forecast if current.remaining().count()==0=>"Current account already MAX.",
-                PlannerPane::Forecast=>"No MAX forecast for this snapshot.",
-                PlannerPane::Payback=>"No payback calculation for this upgrade in this snapshot.",
-            },TextStyle::Muted,None)?;},
+            planner::View::Empty=>{
+                text(root,"Planner reference snapshot",TextStyle::Label,None)?;
+                planner_snapshot(root,current)?;
+                // The forecast controls already explain why MAX needs no calculation.
+                if pane!=PlannerPane::Forecast||current.remaining().count()!=0{
+                    text(root,match pane{
+                        PlannerPane::Strategy=>"Planner has no calculation for this goal.",
+                        PlannerPane::Forecast=>"No MAX forecast for this snapshot.",
+                        PlannerPane::Payback=>"No payback calculation for this upgrade in this snapshot.",
+                    },TextStyle::Muted,None)?;
+                }
+            },
             planner::View::Current(r)=>{
                 text(root,"Planner snapshot · matches at last redraw",TextStyle::Label,Some(ICE))?;
                 planner_snapshot(root,current)?;

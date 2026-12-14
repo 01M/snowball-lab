@@ -62,33 +62,6 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
         return Ok(());
     }
     if ui_state::storage_display(status).1{text(root,status,TextStyle::Muted,Some(GOLD))?;}
-    let all_retained=ui_state::all_events_retained(total.observations,s.observations);
-    text(root,if all_retained{"Journal analytics"}else{"Cumulative journal analytics"},TextStyle::Heading,Some(ICE))?;
-    // earned is at most 13 × u64::MAX, within i128.
-    let earned=flow(total.earned() as i128);let spent=flow(-i128::from(total.spent));let net=flow(total.net());
-    let purchases=grouped(u128::from(total.purchases));
-    grid_metrics(root,4,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
-    let throws=u128::from(total.hits)+u128::from(total.misses);
-    let accuracy=if throws==0{"—".to_owned()}else{decimal_ui(format!("{:.1}%",100.0*total.hits as f64/throws as f64))};
-    let throw_count=grouped(throws);let hits=grouped(u128::from(total.hits));let collected=grouped(u128::from(total.collected));
-    grid_metrics(root,4,&[("THROWS",&throw_count,ICE),("HITS",&hits,GREEN),("ACCURACY",&accuracy,VIOLET),("COLLECTED",&collected,GREEN)])?;
-    text(root,&lf!("{} recorded observations","Записано наблюдений: {}",grouped(u128::from(total.observations))),TextStyle::Muted,None)?;
-    text(root,"Accepted journal events only · not lifetime history.",TextStyle::Muted,None)?;
-    if details{text(root,"Cumulative from accepted events in the new journal generation. Older journals are not imported. Missing observations and gaps cannot be reconstructed. This is not lifetime account history.",TextStyle::Muted,None)?;}
-    if !all_retained{
-        divider(root)?;
-        text(root,"Retained journal analytics",TextStyle::Heading,Some(ICE))?;
-        let earned=flow(i128::from(s.earned));let spent=flow(-i128::from(s.spent));let net=flow(s.net());
-        let purchases=grouped(u128::from(s.purchases));
-        grid_metrics(root,4,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
-        let throws=grouped(u128::from(s.hits)+u128::from(s.misses));
-        let hits=grouped(u128::from(s.hits));let accuracy=ui_state::accuracy(s.hits,s.misses).map_or("—".to_owned(),|v|decimal_ui(format!("{v:.1}%")));let collected=grouped(u128::from(s.collected));
-        grid_metrics(root,4,&[("THROWS",&throws,ICE),("HITS",&hits,GREEN),("ACCURACY",&accuracy,VIOLET),("COLLECTED",&collected,GREEN)])?;
-        text(root,&lf!("{} retained events · {} evicted","Сохранено событий: {} · вытеснено: {}",grouped(s.observations as u128),grouped(u128::from(total.observations.saturating_sub(s.observations as u64)))),TextStyle::Body,None)?;
-    }
-    text(root,&lf!("{} retained segments · net flow excludes unobserved changes","Сохранено сегментов: {} · поток не учитывает ненаблюдаемые изменения",grouped(s.segments as u128)),TextStyle::Muted,None)?;
-    if details{text(root,"Retained totals exclude evicted entries. Cumulative totals include recorded evictions, not unobserved activity. Net flow is not the difference between arbitrary balance snapshots.",TextStyle::Muted,None)?;}
-    divider(root)?;
     text(root,"Balance history",TextStyle::Heading,Some(ICE))?;
     let scopes=row()?;
     for (tag,label) in BALANCE_SCOPES{scopes.insert(&node(tag,button(label,BALANCE_SCOPE.get()==tag))?,None);}
@@ -128,6 +101,33 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
             _=>"Balance graph needs two distinct receipt times.",
         },TextStyle::Muted,None)?;
     }
+    divider(root)?;
+    let all_retained=ui_state::all_events_retained(total.observations,s.observations);
+    text(root,if all_retained{"Journal analytics"}else{"Cumulative journal analytics"},TextStyle::Heading,Some(ICE))?;
+    // earned is at most 13 × u64::MAX, within i128.
+    let earned=flow(total.earned() as i128);let spent=flow(-i128::from(total.spent));let net=flow(total.net());
+    let purchases=grouped(u128::from(total.purchases));
+    grid_metrics(root,4,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
+    let throws=u128::from(total.hits)+u128::from(total.misses);
+    let accuracy=if throws==0{"—".to_owned()}else{decimal_ui(format!("{:.1}%",100.0*total.hits as f64/throws as f64))};
+    let throw_count=grouped(throws);let hits=grouped(u128::from(total.hits));let collected=grouped(u128::from(total.collected));
+    grid_metrics(root,4,&[("THROWS",&throw_count,ICE),("HITS",&hits,GREEN),("ACCURACY",&accuracy,VIOLET),("COLLECTED",&collected,GREEN)])?;
+    text(root,&lf!("{} recorded observations","Записано наблюдений: {}",grouped(u128::from(total.observations))),TextStyle::Muted,None)?;
+    text(root,"Accepted journal events only · not lifetime history.",TextStyle::Muted,None)?;
+    if details{text(root,"Cumulative from accepted events in the new journal generation. Older journals are not imported. Missing observations and gaps cannot be reconstructed. This is not lifetime account history.",TextStyle::Muted,None)?;}
+    if !all_retained{
+        divider(root)?;
+        text(root,"Retained journal analytics",TextStyle::Heading,Some(ICE))?;
+        let earned=flow(i128::from(s.earned));let spent=flow(-i128::from(s.spent));let net=flow(s.net());
+        let purchases=grouped(u128::from(s.purchases));
+        grid_metrics(root,4,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
+        let throws=grouped(u128::from(s.hits)+u128::from(s.misses));
+        let hits=grouped(u128::from(s.hits));let accuracy=ui_state::accuracy(s.hits,s.misses).map_or("—".to_owned(),|v|decimal_ui(format!("{v:.1}%")));let collected=grouped(u128::from(s.collected));
+        grid_metrics(root,4,&[("THROWS",&throws,ICE),("HITS",&hits,GREEN),("ACCURACY",&accuracy,VIOLET),("COLLECTED",&collected,GREEN)])?;
+        text(root,&lf!("{} retained events · {} evicted","Сохранено событий: {} · вытеснено: {}",grouped(s.observations as u128),grouped(u128::from(total.observations.saturating_sub(s.observations as u64)))),TextStyle::Body,None)?;
+    }
+    text(root,&lf!("{} retained segments · net flow excludes unobserved changes","Сохранено сегментов: {} · поток не учитывает ненаблюдаемые изменения",grouped(s.segments as u128)),TextStyle::Muted,None)?;
+    if details{text(root,"Retained totals exclude evicted entries. Cumulative totals include recorded evictions, not unobserved activity. Net flow is not the difference between arbitrary balance snapshots.",TextStyle::Muted,None)?;}
     divider(root)?;
     text(root,"Retained accuracy by listed chance",TextStyle::Heading,Some(ICE))?;
     if !s.chance_groups.is_empty(){
