@@ -98,7 +98,7 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     planner_button(&controls,Hook::EndgameCopyInventory,"Copy MAX inventory",false,endgame_inventory(t).is_none())?;
     planner_button(&controls,Hook::EndgameReset,"Reset endgame",false,s==endgame::Settings::DEFAULT)?;
     root.insert(&controls,None);
-    collect_policy_controls(root,s.collect_policy(),Hook::EndgameCollectAny,Hook::EndgameCollectFull)?;
+    collect_policy_controls(root,s.collect_policy(),Hook::EndgamePolicySegment)?;
     let ticket=perf_begin();
     let p=s.project();
     perf_end(ticket,performance::Metric::EndgameProjection,true,u64::from(p.actions));

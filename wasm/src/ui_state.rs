@@ -53,6 +53,11 @@ pub fn slider_integer(raw:&str,min:u32,max:u32)->Option<u32>{
     if !n.is_finite()||rounded<f64::from(min)||rounded>f64::from(max)||(n-rounded).abs()>1e-4{return None;}
     Some(rounded as u32)
 }
+/// A segmented control reports its canonical zero-based option ID.
+pub fn segmented_index(raw:&str,count:usize)->Option<usize>{
+    let index=raw.parse::<usize>().ok()?;
+    (index<count&&raw==index.to_string()).then_some(index)
+}
 /// Select sends the exact option ID, not its localized display label.
 pub fn horizon_option(raw:&str,options:&[u32])->Option<u32>{
     if raw.is_empty()||raw.starts_with('0')||!raw.bytes().all(|b|b.is_ascii_digit()){return None;}
@@ -505,6 +510,16 @@ mod tests{
         }
         assert_eq!(slider_integer("36",0,35),None);
         assert_eq!(slider_integer("0",35,0),None);
+    }
+    #[test]fn segmented_choice_accepts_only_existing_canonical_ids(){
+        for count in [2,3]{
+            for i in 0..count{assert_eq!(segmented_index(&i.to_string(),count),Some(i));}
+            assert_eq!(segmented_index(&count.to_string(),count),None);
+            for raw in ["","00","01","+1","-1","1.0","1 "," 1","Any space","99999999999999999999999999"]{
+                assert_eq!(segmented_index(raw,count),None,"{raw}");
+            }
+        }
+        assert_eq!(segmented_index("0",0),None);
     }
     #[test]fn horizon_select_preserves_exact_planner_and_endgame_presets(){
         let planner_options=&crate::planner::Settings::HORIZONS;

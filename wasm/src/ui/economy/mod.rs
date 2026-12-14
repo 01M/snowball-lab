@@ -16,7 +16,7 @@ use crate::{
 use crate::board::utc;
 use crate::core::{NAMES, TrackerView};
 use crate::economy::{GAP, HORIZON, MAX_INTERVAL, OBSERVED_THROW_COOLDOWN, ModelCache, project};
-use crate::sunbird::plugin::ui::{Align, Component, Node, Space, TextStyle};
+use crate::sunbird::plugin::ui::{Align, Component, Node, Select, SelectEntry, Space, TextStyle, UiError};
 use super::components::{
     AIM_ICON, MITTEN_ICON, POCKET_ICON, SHOVEL_ICON, button, cell, compact_column,
     divider, grid_metrics, grid_node, icon, node, row, segments, stack, text,
@@ -155,13 +155,61 @@ fn collect_policy_label(policy:progression::CollectPolicy)->&'static str{
 fn collect_policy_summary(root:&Node,policy:progression::CollectPolicy)->Result<(),String>{
     text(root,&lf!("Collect policy: {}","Правило сбора: {}",tr(collect_policy_label(policy))),TextStyle::Muted,None)
 }
-fn collect_policy_controls(root:&Node,policy:progression::CollectPolicy,any:Hook,full:Hook)->Result<(),String>{
-    use progression::CollectPolicy;
+// Each native option and its legacy fallback share the same action and label.
+// Only explicit option indices are accepted from the host.
+const PLANNER_GOALS:[(Hook,&str);3]=[
+    (Hook::PlannerHits,"Maximum hits"),(Hook::PlannerCoins,"Maximum coins"),(Hook::PlannerMax,"Fastest MAX"),
+];
+const PLANNER_POLICIES:[(Hook,&str);2]=[
+    (Hook::PlannerCollectAny,"Any space"),(Hook::PlannerCollectFull,"Full yield"),
+];
+const ENDGAME_POLICIES:[(Hook,&str);2]=[
+    (Hook::EndgameCollectAny,"Any space"),(Hook::EndgameCollectFull,"Full yield"),
+];
+fn segmented_buttons(root:&Node,tag:Hook,choices:&[(Hook,&str)],selected:Hook)->Result<(),String>{
+    let entries=choices.iter().enumerate().map(|(i,(_,label))|SelectEntry{
+        value:i.to_string(),label:tr(label).to_owned(),
+    }).collect();
+    let selected_id=choices.iter().position(|(action,_)|*action==selected).map(|i|i.to_string());
+    match Node::create_segmented(tag.into(),&Select{entries,selected:selected_id}){
+        Ok(control)=>{root.insert(&control,None);return Ok(());}
+        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>{},
+        Err(e)=>return Err(e.name().to_owned()),
+    }
     let controls=row()?;
-    text(&controls,"Collect policy",TextStyle::Label,None)?;
-    planner_button(&controls,any,"Any space",policy==CollectPolicy::AnySpace,false)?;
-    planner_button(&controls,full,"Full yield",policy==CollectPolicy::FullYield,false)?;
+    for &(action,label) in choices{
+        planner_button(&controls,action,label,action==selected,false)?;
+    }
     root.insert(&controls,None);
+    Ok(())
+}
+pub(crate) fn segmented_input(tag:Hook,raw:&str)->Result<(),String>{
+    let choices:&[(Hook,&str)]=match tag{
+        Hook::PlannerGoalSegment=>&PLANNER_GOALS,
+        Hook::PlannerPolicySegment=>&PLANNER_POLICIES,
+        Hook::EndgamePolicySegment=>&ENDGAME_POLICIES,
+        _=>return Ok(()),
+    };
+    let Some(index)=ui_state::segmented_index(raw,choices.len()) else{return Ok(());};
+    let action=choices[index].0;
+    // The existing handlers enforce section/pane/account guards and retain
+    // the same immediate-change semantics as the original buttons.
+    match tag{
+        Hook::PlannerGoalSegment|Hook::PlannerPolicySegment=>planner_press(action),
+        Hook::EndgamePolicySegment=>endgame_press(action),
+        _=>Ok(()),
+    }
+}
+fn collect_policy_controls(root:&Node,policy:progression::CollectPolicy,tag:Hook)->Result<(),String>{
+    use progression::CollectPolicy;
+    let choices=match tag{
+        Hook::PlannerPolicySegment=>&PLANNER_POLICIES,
+        Hook::EndgamePolicySegment=>&ENDGAME_POLICIES,
+        _=>return Err("Invalid collect policy control".to_owned()),
+    };
+    let selected=choices[if policy==CollectPolicy::AnySpace{0}else{1}].0;
+    text(root,"Collect policy",TextStyle::Label,None)?;
+    segmented_buttons(root,tag,choices,selected)?;
     text(root,match policy{
         CollectPolicy::AnySpace=>"Collect whenever any space is available (legacy).",
         CollectPolicy::FullYield=>"Collect when the full available shovel yield fits.",

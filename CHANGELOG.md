@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.1-dev.16 — native segmented choices (development)
+
+- Planner strategy goal and Planner/Endgame collect policy use Discord's native segmented control, with localized entries and the original buttons as a fallback on unsupported builds.
+- Validated Input events use the existing scoped selection handlers. Immediate choices retain the previous behavior (including discarding unapplied scenario drafts); Planner calculations remain explicit. No model, SDK, storage, grant or stable-distribution changes.
+- dev.14 host screenshots confirm all three native sliders render and report selected endpoints while the applied values stay unchanged. Thumbs clip at the endpoints; host layout defect suspected, not fixed here. Apply and calculations not verified. dev.15 [CI #154](https://github.com/01M/snowball-lab/actions/runs/49057317120) passed 263 native tests and full build; dropdown host validation pending. dev.16 CI and host validation pending.
+
 ## 2.2.1-dev.15 — native horizon select (development)
 
 - Planner and Endgame use a native dropdown for all six existing horizon presets, with localized labels and a stepper fallback when the host refuses the control.

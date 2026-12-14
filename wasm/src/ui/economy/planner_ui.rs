@@ -8,7 +8,7 @@ use crate::{
 };
 use crate::core::{NAMES, TrackerView};
 use crate::sunbird::plugin::{log::{Level, write}, ui::{Node, TextStyle}};
-use super::{collect_policy_controls, collect_policy_summary, planner_active, planner_button, scenario_controls, ScenarioDraft};
+use super::{collect_policy_controls, collect_policy_summary, planner_active, planner_button, scenario_controls, segmented_buttons, PLANNER_GOALS, ScenarioDraft};
 use super::sliders::require_applied;
 use crate::ui::components::{cell, divider, grid, grid_node, row, text};
 
@@ -218,19 +218,19 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     root.insert(&nav,None);
     let objective=PLANNER_OBJECTIVE.get();
     if pane==PlannerPane::Strategy{
-        let controls=row()?;
-        for (tag,label,o) in [(Hook::PlannerHits,"Maximum hits",Objective::Hits),
-            (Hook::PlannerCoins,"Maximum coins",Objective::Coins),(Hook::PlannerMax,"Fastest MAX",Objective::FastestMax)]{
-            planner_button(&controls,tag,label,objective==o,false)?;
-        }
-        root.insert(&controls,None);
+        let selected=match objective{
+            Objective::Hits=>Hook::PlannerHits,
+            Objective::Coins=>Hook::PlannerCoins,
+            Objective::FastestMax=>Hook::PlannerMax,
+        };
+        segmented_buttons(root,Hook::PlannerGoalSegment,&PLANNER_GOALS,selected)?;
         text(root,planner_goal_description(objective),TextStyle::Muted,None)?;
     }
     let s=PLANNER_SETTINGS.get();
     scenario_controls(root,draft,s.interval(),s.horizon(),Hook::PlannerIntervalSlider,Hook::PlannerIntervalDown,Hook::PlannerIntervalUp,
         Hook::PlannerHorizonSelect,Hook::PlannerHorizonDown,Hook::PlannerHorizonUp,&planner::Settings::HORIZONS)?;
     draft.finish(root)?;
-    collect_policy_controls(root,s.collect_policy(),Hook::PlannerCollectAny,Hook::PlannerCollectFull)?;
+    collect_policy_controls(root,s.collect_policy(),Hook::PlannerPolicySegment)?;
     planner_button(root,Hook::PlannerReset,"Reset planner",false,s==planner::Settings::DEFAULT&&objective==Objective::Hits)?;
     text(root,"Offline model · Refresh does not calculate.",TextStyle::Muted,None)?;
     let current=match planner_context(t){
