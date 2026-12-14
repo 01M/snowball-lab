@@ -1,6 +1,6 @@
 # 2.1 release evidence ledger
 
-**Historical stable release evidence.** v2.1.2 was published as Latest on 2026-12-03; see section 30. The current 2.2.0 candidate and all active gates are in [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md). Earlier unchecked items describe their named development iteration; later evidence may supersede them, but genuinely untested cases remain untested.
+**Historical stable release evidence.** v2.1.2 was published as Latest on 2026-12-03; see section 30. The closed 2.2.0 release record is in [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md); active 2.2.1 acceptance is in [NEXT.md](NEXT.md). Earlier unchecked items describe their named development iteration; later evidence may supersede them, but genuinely untested cases remain untested.
 
 | Stable v2.1.2 gate | Recorded evidence (section 30) |
 | --- | --- |

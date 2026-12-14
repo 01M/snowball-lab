@@ -10,7 +10,7 @@ body:
     id: problem
     attributes:
       label: What would you like to improve?
-      description: Describe the problem or missing capability and why it matters during normal use.
+      description: Describe the concrete problem or missing capability, why it matters during normal use, and any existing workflow that is insufficient.
     validations:
       required: true
   - type: textarea

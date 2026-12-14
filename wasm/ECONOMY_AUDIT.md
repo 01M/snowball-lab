@@ -2,7 +2,7 @@
 
 Audit date: 2026-12-04. Reviewed runtime baseline: main `4a7f2ccf8f6f9470c9790d3434ef78112ecf66e4` (2.2.0-dev.10), compared with tag v2.1.2. This is a source review and independent model cross-check, not a Phoenix acceptance test. Audit-only commit does not change runtime version or publish anything.
 
-For current resolution and host gates use [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md). The baseline and findings below are historical audit evidence, not an assertion that all issues remain present.
+For current dev.35 acceptance use [NEXT.md](NEXT.md). The closed 2.2.0 milestone evidence is in [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md). The baseline and findings below are historical audit evidence, not an assertion that all issues remain present.
 
 ## Verified baseline
 

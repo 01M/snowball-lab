@@ -1,4 +1,6 @@
-# Snowball Lab — refactoring and performance audit
+# Snowball Lab — historical refactoring and performance audit
+
+**Archive, not an active task queue.** Earlier proposals, source inventories and measurements are retained below at their original baselines. Current dev.35 architecture is in [ARCHITECTURE.md](../ARCHITECTURE.md); active acceptance is in [NEXT.md](NEXT.md). Do not restart decomposition or historical performance gates solely because they appear below.
 
 Date: 2026-12-07. Baseline: [dff5d1c](https://github.com/01M/snowball-lab/tree/dff5d1cdd55ce9780ee1d8fcad173eac9dbbc694), candidate 2.2.1-dev.1. Stable v2.2.0 is unchanged. This is a static source review and prioritization, not exhaustive profiling or a guarantee of no defects. Do not prepare a stable release as part of this work.
 

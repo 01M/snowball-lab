@@ -1,6 +1,6 @@
 # Storage investigation — roadmap 1.1
 
-Historical static investigation of the pinned host. The plugin-side retention and first-write safeguards have since changed; consult [current architecture](../ARCHITECTURE.md) for current behavior. No newer host research or durability guarantee is implied.
+Historical static investigation of the pinned host. The plugin-side retention and first-write safeguards have since changed; consult [current architecture](../ARCHITECTURE.md) for current behavior. Current dev.35 source review confirms host caching, queued/coalesced writes and atomic backing-file replacement, but no guest durability acknowledgment. See [current storage contract](../ARCHITECTURE.md#storage); the historical investigation below remains pinned to its original revision.
 
 2026-12-02. Snowball Lab dev.43, source baseline db1ff2b; documentation baseline 8b3ef9b. Sunbird source pinned by build.ps1: 3c0869fec4353e1dd46355c78f9b515c9eb0ffda. This is a static source investigation, not a disk benchmark or a guarantee about the exact installed host binary.
 

@@ -1,6 +1,8 @@
 # 2.2.1 — Sunbird integration audit
 
-Stable v2.2.0 remains published and unchanged. Candidate: 2.2.1-dev.1.
+**Current integration status:** stable v2.2.0 remains published and unchanged. The dev.35 candidate uses SDK 0.8.2 at `1bdb51fca03045775a9509744d8b0505ead288ba`, desktop platform and minimum metadata 0.8.2. Native `settings.define-shortcuts` is absent from the published Sunbird v0.8.2 WIT but present in the selected rolling Prerelease. This is a source-contract distinction, not an exact runtime link test. [CI #180](https://github.com/01M/snowball-lab/actions/runs/49243418155) passed; exact host acceptance and release compatibility are still open. See [NEXT.md](NEXT.md), [architecture](../ARCHITECTURE.md), and the [pinned SDK settings interface](https://github.com/sunbird-tools/sunbird/blob/1bdb51fca03045775a9509744d8b0505ead288ba/wit/settings.wit).
+
+**Historical integration audit:** the following entries retain their original baselines beginning with 2.2.1-dev.1. Old pins, minimum-version hypotheses and native-control rollout tasks are superseded by the current contract. Do not infer current compatibility from old tests.
 
 ## Findings and choices
 

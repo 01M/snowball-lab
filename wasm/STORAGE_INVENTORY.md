@@ -1,6 +1,6 @@
 # Storage inventory and dependency audit — roadmap 1.2
 
-Historical pre-migration inventory (dev.43), not the current storage contract. The 2.1 releases use 1,024 journal rows (schema 4, reads 3) and 256 archive segments. See [current architecture](../ARCHITECTURE.md#wasm-storage-211-unchanged-from-210) and [release evidence](RELEASE_CHECKLIST.md).
+Historical pre-migration inventory (dev.43), not the current storage contract. The 2.1 releases use 1,024 journal rows (schema 4, reads 3) and 256 archive segments. See [current storage contract](../ARCHITECTURE.md#storage) and [release evidence](RELEASE_CHECKLIST.md).
 
 2026-12-02. Reviewed main 8d7a0852db25ff32a1e4fbe332c38ff7e985b696 (dev.43 code). Static review, not a native/WASM execution. See [STORAGE_RESEARCH.md](STORAGE_RESEARCH.md) for host contract.
 

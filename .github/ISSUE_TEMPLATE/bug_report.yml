@@ -11,14 +11,14 @@ body:
     id: version
     attributes:
       label: Snowball Lab version
-      placeholder: "e.g. 2.2.0 (exact installed version)"
+      placeholder: "e.g. 2.2.0 or 2.2.1-dev.35 (exact installed version)"
     validations:
       required: true
   - type: input
     id: host
     attributes:
       label: Discord Phoenix / Sunbird version
-      description: Include the client and Sunbird build if available.
+      description: Include the client, exact Sunbird build and Stable/Prerelease channel if available.
   - type: dropdown
     id: platform
     attributes:
