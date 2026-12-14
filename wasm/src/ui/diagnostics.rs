@@ -13,7 +13,7 @@ use crate::{
 use crate::board::Metric;
 use crate::core::TrackerView;
 use crate::locale::Language;
-use crate::sunbird::plugin::{host::{now, sunbird_version}, ui::{Component, Node, TextStyle, copy}};
+use crate::sunbird::plugin::{host::{now, sunbird_version}, ui::{Checkbox, Component, Node, Select, SelectEntry, TextStyle, UiError, copy}};
 use super::components::{button, cell, divider, grid_metrics, grid_node, metric_column, node, row, text};
 use super::economy::planner_button;
 use super::overview::freshness_details;
@@ -137,18 +137,43 @@ fn diagnostics_storage_view(root:&Node)->Result<(),String>{
     text(root,SHOP_STATUS.with_borrow(|s|*s),TextStyle::Body,None)?;
     Ok(())
 }
+// Use the requested checkbox state, not an inverted state on each event.
+fn checkbox(parent:&Node,tag:Hook,label:&str,checked:bool)->Result<bool,String>{
+    match Node::create_checkbox(tag.into(),&Checkbox{label:tr(label).to_owned(),checked}){
+        Ok(control)=>{parent.insert(&control,None);Ok(true)},
+        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>Ok(false),
+        Err(e)=>Err(e.name().to_owned()),
+    }
+}
+fn language_radio(root:&Node,language:Language)->Result<(),String>{
+    let entries=[("0","English"),("1","Русский")].into_iter().map(|(value,label)|SelectEntry{
+        value:value.to_owned(),label:label.to_owned(),
+    }).collect();
+    let selected=Some(if language==Language::English{"0"}else{"1"}.to_owned());
+    match Node::create_radio(Hook::LanguageRadio.into(),&Select{entries,selected}){
+        Ok(control)=>{root.insert(&control,None);Ok(())},
+        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>{
+            let languages=row()?;
+            languages.insert(&node(Hook::LanguageEnglish,button("English",language==Language::English))?,None);
+            languages.insert(&node(Hook::LanguageRussian,button("Русский",language==Language::Russian))?,None);
+            root.insert(&languages,None);
+            Ok(())
+        },
+        Err(e)=>Err(e.name().to_owned()),
+    }
+}
 fn settings_view(root:&Node)->Result<(),String>{
         let p=PREFERENCES.get();
         text(root,"Interface language",TextStyle::Heading,None)?;
-        let languages=row()?;
-        languages.insert(&node(Hook::LanguageEnglish,button("English",p.language==Language::English))?,None);
-        languages.insert(&node(Hook::LanguageRussian,button("Русский",p.language==Language::Russian))?,None);
-        root.insert(&languages,None);
+        language_radio(root,p.language)?;
         text(root,"Language applies to the interface only; commands and exports stay English.",TextStyle::Muted,None)?;
         divider(root)?;text(root,"Composer button",TextStyle::Heading,None)?;
+        let native=checkbox(root,Hook::ComposerCheckbox,"Enable Composer button",p.composer)?;
         let composer=row()?;
         text(&composer,QUICK_STATUS.with_borrow(|s|*s),TextStyle::Body,Some(if p.composer&&!QUICK_ENTRY.with_borrow(|q|q.is_some()){GOLD}else{ICE}))?;
-        composer.insert(&node(Hook::ComposerToggle,button(if p.composer{"Disable Composer button"}else{"Enable Composer button"},p.composer))?,None);
+        if !native{
+            composer.insert(&node(Hook::ComposerToggle,button(if p.composer{"Disable Composer button"}else{"Enable Composer button"},p.composer))?,None);
+        }
         if p.composer&&!QUICK_ENTRY.with_borrow(|q|q.is_some()){
             composer.insert(&node(Hook::ComposerRetry,button("Retry Composer",false))?,None);
         }
@@ -178,8 +203,11 @@ fn performance_view(root:&Node)->Result<(),String>{
     let enabled=PERF_ENABLED.get();
     text(root,"Economy performance",TextStyle::Heading,Some(ICE))?;
     text(root,"Opt-in local measurements; cleared on account change or reload.",TextStyle::Muted,None)?;
+    let native=checkbox(root,Hook::PerfCheckbox,"Enable measurements",enabled)?;
     let controls=row()?;
-    planner_button(&controls,Hook::PerfToggle,if enabled{"Disable measurements"}else{"Enable measurements"},enabled,false)?;
+    if !native{
+        planner_button(&controls,Hook::PerfToggle,if enabled{"Disable measurements"}else{"Enable measurements"},enabled,false)?;
+    }
     planner_button(&controls,Hook::PerfReset,"Reset measurements",false,false)?;
     root.insert(&controls,None);
     text(root,"Guest timings only; host clock has millisecond resolution and may jump.",TextStyle::Muted,None)?;
@@ -214,6 +242,12 @@ fn performance_view(root:&Node)->Result<(),String>{
     })?;
     text(root,"Copy diagnostics exports timing aggregates, not account values.",TextStyle::Muted,None)?;
     Ok(())
+}
+pub(crate) fn performance_checked(checked:bool)->Result<(),String>{
+    if !diagnostics_active()||DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticPerformance{return Ok(());}
+    if PERF_ENABLED.get()==checked{return Ok(());}
+    PERF_ENABLED.set(checked);
+    update(Hook::Diagnostics)
 }
 pub(crate) fn performance_press(tag:Hook)->Result<(),String>{
     if !diagnostics_active()||DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticPerformance{return Ok(());}

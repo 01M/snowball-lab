@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.1-dev.17 — native radios and checkboxes (development)
+
+- Diagnostics Settings uses native radio choices for interface language and a checkbox for the desired Composer entry. Actual registration status and Retry remain separate. Diagnostics Performance uses a native checkbox for opt-in measurements; Reset and probes stay explicit buttons.
+- Handle Toggled with existing body/account guards and explicit desired booleans; repeated identical checkbox events do not invert state. Preserve localized labels, old button fallback, preferences format, shortcut registration semantics, measurement lifetime, and history.
+- dev.16 [CI #155](https://github.com/01M/snowball-lab/actions/runs/49193204599) passed 264 native tests, 12 manifest tests, both benchmarks and WASM build. Live select/segmented acceptance still pending. dev.17 CI and host checks pending.
+
 ## 2.2.1-dev.16 — native segmented choices (development)
 
 - Planner strategy goal and Planner/Endgame collect policy use Discord's native segmented control, with localized entries and the original buttons as a fallback on unsupported builds.
