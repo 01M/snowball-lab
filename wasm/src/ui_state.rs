@@ -1,4 +1,5 @@
 //! Host-independent redraw and navigation recovery state.
+use crate::core::Outcome;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct ViewState{body_valid:bool,nav_dirty:bool}
 impl Default for ViewState{
@@ -33,9 +34,9 @@ impl LiveRefresh{
 }
 /// Redraw only on visible state changes, not unrelated messages or ordinary
 /// duplicate/cooldown replies. A duplicate that invalidates state must redraw.
-pub fn live_observation(outcome:&str,stale_changed:bool,had_quote:bool)->bool{
-    stale_changed||matches!(outcome,"stats accepted"|"event accepted")
-        ||(had_quote&&outcome=="shop observed; not imported")
+pub fn live_observation(outcome:Outcome,stale_changed:bool,had_quote:bool)->bool{
+    stale_changed||outcome.accepted()
+        ||(had_quote&&outcome==Outcome::ShopObserved)
 }
 /// Account epoch also detects an observed A -> B -> A transition.
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
@@ -49,10 +50,10 @@ impl ActionEpoch{
 #[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
 pub struct Freshness{pub accepted:Option<u64>,pub stats:Option<u64>}
 impl Freshness{
-    pub fn observe(&mut self,outcome:&str,time:u64){
-        if matches!(outcome,"stats accepted"|"event accepted"){
+    pub fn observe(&mut self,outcome:Outcome,time:u64){
+        if outcome.accepted(){
             self.accepted=Some(time);
-            if outcome=="stats accepted"{self.stats=Some(time);}
+            if outcome==Outcome::StatsAccepted{self.stats=Some(time);}
         }
     }
 }
@@ -117,8 +118,8 @@ pub struct ObservationSpan{
     segment:u64,first:Option<u64>,last:Option<u64>,clock_reversed:bool,
 }
 impl ObservationSpan{
-    pub fn observe(&mut self,segment:u64,outcome:&str,time:u64){
-        if segment==0||!matches!(outcome,"stats accepted"|"event accepted"){return;}
+    pub fn observe(&mut self,segment:u64,outcome:Outcome,time:u64){
+        if segment==0||!outcome.accepted(){return;}
         if self.segment!=segment||self.first.is_none(){
             *self=Self{segment,first:Some(time),last:Some(time),clock_reversed:false};
         }else{
@@ -503,24 +504,24 @@ mod tests{
     #[test]fn segment_span_uses_only_accepted_observations(){
         let mut s=ObservationSpan::default();
         assert_eq!(s.elapsed(),None);
-        s.observe(1,"waiting for fresh stats",1);assert_eq!(s.bounds(),None);
-        s.observe(10,"stats accepted",1000);assert_eq!(s.elapsed(),Some(0));
-        s.observe(10,"event accepted",6000);
-        for outcome in ["duplicate","cooldown; unchanged","empty; unchanged","invalid","shop observed; not imported"]{
+        s.observe(1,Outcome::NeedsStats,1);assert_eq!(s.bounds(),None);
+        s.observe(10,Outcome::StatsAccepted,1000);assert_eq!(s.elapsed(),Some(0));
+        s.observe(10,Outcome::EventAccepted,6000);
+        for outcome in [Outcome::Duplicate,Outcome::Cooldown,Outcome::Empty,Outcome::Rejected("invalid"),Outcome::ShopObserved]{
             s.observe(10,outcome,9000);
         }
         assert_eq!(s.bounds(),Some((1000,6000)));assert_eq!(s.elapsed(),Some(5000));
-        s.observe(10,"stats accepted",11000);assert_eq!(s.elapsed(),Some(10000));
+        s.observe(10,Outcome::StatsAccepted,11000);assert_eq!(s.elapsed(),Some(10000));
     }
     #[test]fn segment_span_clock_reversal_is_sticky_until_reset(){
         let mut s=ObservationSpan::default();
-        s.observe(1,"stats accepted",1000);
-        s.observe(1,"event accepted",2000);s.observe(1,"event accepted",1500);
+        s.observe(1,Outcome::StatsAccepted,1000);
+        s.observe(1,Outcome::EventAccepted,2000);s.observe(1,Outcome::EventAccepted,1500);
         assert_eq!(s.elapsed(),None);
-        s.observe(1,"stats accepted",3000);assert_eq!(s.elapsed(),None);
-        s.observe(2,"stats accepted",4000);assert_eq!(s.elapsed(),Some(0));
-        s.observe(2,"event accepted",4000);assert_eq!(s.elapsed(),Some(0));
-        s.observe(2,"event accepted",5000);assert_eq!(s.elapsed(),Some(1000));
+        s.observe(1,Outcome::StatsAccepted,3000);assert_eq!(s.elapsed(),None);
+        s.observe(2,Outcome::StatsAccepted,4000);assert_eq!(s.elapsed(),Some(0));
+        s.observe(2,Outcome::EventAccepted,4000);assert_eq!(s.elapsed(),Some(0));
+        s.observe(2,Outcome::EventAccepted,5000);assert_eq!(s.elapsed(),Some(1000));
         s=ObservationSpan::default();assert_eq!(s.bounds(),None);
     }
     #[test]fn wilson_matches_reference_small_samples(){
@@ -581,17 +582,17 @@ mod tests{
     }
     #[test]fn freshness_only_moves_on_accepted_state(){
         let mut f=Freshness::default();
-        for outcome in ["duplicate","shop observed; not imported","cooldown; unchanged","empty; unchanged","ignored old response","waiting for fresh stats","invalid"]{f.observe(outcome,10);}
+        for outcome in [Outcome::Duplicate,Outcome::ShopObserved,Outcome::Cooldown,Outcome::Empty,Outcome::IgnoredOld,Outcome::NeedsStats,Outcome::Rejected("invalid")]{f.observe(outcome,10);}
         assert_eq!(f,Freshness::default());
-        f.observe("stats accepted",20);f.observe("event accepted",30);
-        f.observe("duplicate",40);f.observe("cooldown; unchanged",50);
+        f.observe(Outcome::StatsAccepted,20);f.observe(Outcome::EventAccepted,30);
+        f.observe(Outcome::Duplicate,40);f.observe(Outcome::Cooldown,50);
         assert_eq!(f,Freshness{accepted:Some(30),stats:Some(20)});
-        f.observe("stats accepted",60);
+        f.observe(Outcome::StatsAccepted,60);
         assert_eq!(f,Freshness{accepted:Some(60),stats:Some(60)});
     }
     #[test]fn freshness_uses_actual_receipt_clock_and_resets(){
         let mut f=Freshness::default();
-        f.observe("stats accepted",100);f.observe("event accepted",90);
+        f.observe(Outcome::StatsAccepted,100);f.observe(Outcome::EventAccepted,90);
         assert_eq!(f.accepted,Some(90));assert_eq!(f.stats,Some(100));
         assert_eq!(80u64.checked_sub(f.accepted.unwrap()),None);
         f=Freshness::default();assert_eq!((f.accepted,f.stats),(None,None));
@@ -759,14 +760,14 @@ mod tests{
         live=LiveRefresh::new();assert!(!live.can_queue());
     }
     #[test]fn live_refresh_ignores_unchanged_events_but_not_invalidations(){
-        for outcome in ["duplicate","cooldown; unchanged","empty; unchanged","rejected","self target; unchanged","shop observed; not imported"]{
+        for outcome in [Outcome::Duplicate,Outcome::Cooldown,Outcome::Empty,Outcome::Rejected("rejected"),Outcome::SelfTarget,Outcome::ShopObserved]{
             assert!(!live_observation(outcome,false,false));
             assert!(live_observation(outcome,true,false));
         }
-        assert!(live_observation("stats accepted",false,false));
-        assert!(live_observation("event accepted",false,false));
-        assert!(live_observation("shop observed; not imported",false,true));
-        assert!(!live_observation("duplicate",false,true));
+        assert!(live_observation(Outcome::StatsAccepted,false,false));
+        assert!(live_observation(Outcome::EventAccepted,false,false));
+        assert!(live_observation(Outcome::ShopObserved,false,true));
+        assert!(!live_observation(Outcome::Duplicate,false,true));
     }
     #[test]fn same_screen_skips_clean_nav(){
         let s=ViewState::default();

@@ -1,5 +1,5 @@
 //! Bounded journal and cumulative totals of accepted incoming observations.
-use crate::core::{Response,Tracker};
+use crate::core::{Outcome,Response,Tracker};
 pub const LIMIT:usize=1024;
 const V3_LIMIT:usize=128;
 const V3_MAX_BYTES:usize=32_768;
@@ -38,12 +38,12 @@ impl Event{
             _=>None,
         }
     }
-    fn outcome(self)->&'static str{
+    fn outcome(self)->Outcome{
         match self{
-            Self::Snapshot=>"stats accepted",
-            Self::Collect(_)|Self::Hit|Self::Miss|Self::Purchase{..}=>"event accepted",
-            Self::CollectCooldown|Self::ThrowCooldown=>"cooldown; unchanged",
-            Self::Empty=>"empty; unchanged",
+            Self::Snapshot=>Outcome::StatsAccepted,
+            Self::Collect(_)|Self::Hit|Self::Miss|Self::Purchase{..}=>Outcome::EventAccepted,
+            Self::CollectCooldown|Self::ThrowCooldown=>Outcome::Cooldown,
+            Self::Empty=>Outcome::Empty,
         }
     }
     fn numbers(self)->(u64,u64){
@@ -97,7 +97,7 @@ impl Entry{
         &&self.balls<=self.capacity&&self.chance<=100
         &&match self.event{Event::Collect(n)=>n>0&&n<=self.balls,Event::Empty=>self.balls==0,Event::Purchase{index,cost}=>index<4&&cost>0,_=>true}
     }
-    pub fn accepted(t:&Tracker,event:Event,outcome:&str,message:u64,time:u64)->Option<Self>{
+    pub fn accepted(t:&Tracker,event:Event,outcome:Outcome,message:u64,time:u64)->Option<Self>{
         if t.stale.is_some()||outcome!=event.outcome(){return None;}
         let s=t.state.as_ref()?;
         let e=Self{message,time,segment:t.segment,event,balls:s.balls,capacity:s.capacity,coins:s.coins,chance:s.chance};

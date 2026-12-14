@@ -1,4 +1,5 @@
 //! Passive Gateway event validation and observation. No outgoing game requests.
+use crate::core::Outcome;
 use crate::{
     Hook, VERSION, BOARD, BOARD_REJECTED, BOARD_STATUS, FRESHNESS, MODEL_CACHE,
     OBSERVATION_SPAN, OWNER_FOREIGN, OWNER_UNVERIFIED, OWNER_VERIFIED, PERSONAL,
@@ -260,10 +261,10 @@ pub(super) fn observe(tag:Hook,payload:&Payload){
         if needs_quote{SHOP.with_borrow(|q|t.apply_with_shop(message,key,result,q.as_ref()))}
         else{t.apply(message,key,result)}
     });
-    if is_purchase&&outcome=="event accepted"{
+    if is_purchase&&outcome==Outcome::EventAccepted{
         SHOP.set(None);MODEL_CACHE.set(None);SHOP_STATUS.set("Purchase verified; refresh shop for next quote");
     }
-    if outcome=="shop observed; not imported" {
+    if outcome==Outcome::ShopObserved {
         if let Some(q)=quote{
             // The legacy quote slot still follows the original validation
             // rules. The reference models retain a separate conflict latch.
@@ -281,12 +282,12 @@ pub(super) fn observe(tag:Hook,payload:&Payload){
     }
     if TRACKER.with_borrow(|t|t.stale.is_some()) {
         SHOP.set(None);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());SHOP_STATUS.set("State stale; refresh stats and shop");
-    }else if outcome=="stats accepted"{
+    }else if outcome==Outcome::StatsAccepted{
         let valid=SHOP.with_borrow(|q|q.as_ref().is_some_and(|q|TRACKER.with_borrow(|t|t.state.as_ref().is_some_and(|s|q.input(s).is_some()))));
         if !valid{SHOP.set(None);MODEL_CACHE.set(None);SHOP_STATUS.set("Waiting for fresh shop");}
     }
     let receipt=now();
-    if matches!(outcome,"stats accepted"|"event accepted"){
+    if outcome.accepted(){
         let mut freshness=FRESHNESS.get();freshness.observe(outcome,receipt);FRESHNESS.set(freshness);
         let mut span=OBSERVATION_SPAN.get();
         span.observe(TRACKER.with_borrow(|t|t.segment),outcome,receipt);
@@ -297,5 +298,5 @@ pub(super) fn observe(tag:Hook,payload:&Payload){
     planner_observe();
     let stale_changed=TRACKER.with_borrow(|t|t.stale)!=stale_before;
     if ui_state::live_observation(outcome,stale_changed,had_quote){request_live_refresh();}
-    if outcome!="duplicate" {write(Level::Info,&format!("Snowball {VERSION}: {command}: {outcome}"));}
+    if outcome!=Outcome::Duplicate {write(Level::Info,&format!("Snowball {VERSION}: {command}: {}",outcome.label()));}
 }

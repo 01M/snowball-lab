@@ -74,10 +74,10 @@ fn load_journal(me:u64){
         None=>{JOURNAL.set(Some(Journal::new(me)));JOURNAL_STATUS.set("Journal v3 not returned (absent or read error)");}
     }
 }
-pub(super) fn persist_journal(me:u64,event:journal::Event,outcome:&str,message:u64,time:u64){
+pub(super) fn persist_journal(me:u64,event:journal::Event,outcome:crate::core::Outcome,message:u64,time:u64){
     let (entry,segment)=TRACKER.with_borrow(|t|(journal::Entry::accepted(t,event,outcome,message,time),t.segment));
     let Some(entry)=entry else{
-        if matches!(outcome,"stats accepted"|"event accepted"|"cooldown; unchanged"|"empty; unchanged"){
+        if outcome.journal_candidate(){
             note_journal_retention(segment,false);
         }
         return;

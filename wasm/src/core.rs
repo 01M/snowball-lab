@@ -319,22 +319,22 @@ impl Tracker {
             reconciliation:self.reconciliation,accepted:self.accepted,duplicates:self.duplicates,
             rejected:self.rejected,cooldowns:self.cooldowns,seen_len:self.seen.len() }
     }
-    fn reject(&mut self,reason:&'static str)->&'static str {
-        self.stale=Some(reason);self.last_rejection=Some(reason);self.rejected=self.rejected.saturating_add(1);reason
+    fn reject(&mut self,reason:&'static str)->Outcome {
+        self.stale=Some(reason);self.last_rejection=Some(reason);self.rejected=self.rejected.saturating_add(1);Outcome::Rejected(reason)
     }
-    pub fn apply(&mut self,id:u64,key:u64,response:Response)->&'static str {
+    pub fn apply(&mut self,id:u64,key:u64,response:Response)->Outcome {
         self.apply_with_shop(id,key,response,None)
     }
     /// Caller supplies an already validated observed quote. Duplicate detection precedes quote checking.
-    pub fn apply_with_shop(&mut self,id:u64,key:u64,response:Response,shop:Option<&crate::economy::Shop>)->&'static str {
-        if id==0||key==0||self.predates_saved(id)||id<self.checkpoint{return "ignored old response";}
+    pub fn apply_with_shop(&mut self,id:u64,key:u64,response:Response,shop:Option<&crate::economy::Shop>)->Outcome {
+        if id==0||key==0||self.predates_saved(id)||id<self.checkpoint{return Outcome::IgnoredOld;}
         let previous_latest=self.latest;
         let previous_highest_key=self.highest_key;
         self.latest=self.latest.max(id);
         self.highest_key=self.highest_key.max(key);
         if let Some((old_id,old))=self.seen.get(&key){
             if *old_id==id && *old==response {
-                self.duplicates=self.duplicates.saturating_add(1);return "duplicate";
+                self.duplicates=self.duplicates.saturating_add(1);return Outcome::Duplicate;
             }
             return self.reject("changed response; refresh stats");
         }
@@ -357,27 +357,27 @@ impl Tracker {
                 else if matched{"matched"}else{"snapshot differs"};
             if !matched||self.stale.is_some(){self.review=Review{opening_balance:fresh.coins,..Review::default()};self.segment=id;}
             self.state=Some(fresh);self.stale=None;
-            self.accepted=self.accepted.saturating_add(1);return "stats accepted";
+            self.accepted=self.accepted.saturating_add(1);return Outcome::StatsAccepted;
         }
         if let Response::Invalid(reason)=response {return self.reject(reason);}
         #[cfg(test)]
-        if matches!(response,Response::Shop){return "shop observed; not imported";}
-        if matches!(response,Response::ShopQuote(_)){return "shop observed; not imported";}
-        if self.stale.is_some()||self.state.is_none(){return "waiting for fresh stats";}
+        if matches!(response,Response::Shop){return Outcome::ShopObserved;}
+        if matches!(response,Response::ShopQuote(_)){return Outcome::ShopObserved;}
+        if self.stale.is_some()||self.state.is_none(){return Outcome::NeedsStats;}
         let mut s=self.state.clone().expect("checked above");
         let mut review=self.review.clone();
         match response {
-            Response::Cooldown=>{self.cooldowns=self.cooldowns.saturating_add(1);return "cooldown; unchanged";}
-            Response::Empty if s.balls==0=>return "empty; unchanged",
-            Response::SelfTarget=>return "self target; unchanged",
-            Response::ImmuneTarget=>return "immune target; unchanged",
+            Response::Cooldown=>{self.cooldowns=self.cooldowns.saturating_add(1);return Outcome::Cooldown;}
+            Response::Empty if s.balls==0=>return Outcome::Empty,
+            Response::SelfTarget=>return Outcome::SelfTarget,
+            Response::ImmuneTarget=>return Outcome::ImmuneTarget,
             Response::InventoryFull{balls,capacity}=>{
                 if balls!=capacity||s.balls!=balls||s.capacity!=capacity{return self.reject("full inventory mismatch; refresh stats");}
-                return "inventory full; unchanged";
+                return Outcome::InventoryFull;
             }
             Response::UpgradeMaxed{index}=>{
                 if !s.upgrades.get(index).is_some_and(|(level,max)|*max>0&&level==max){return self.reject("maxed upgrade mismatch; refresh stats");}
-                return "upgrade maxed; unchanged";
+                return Outcome::UpgradeMaxed;
             }
             Response::InsufficientCoins{index,cost,balance,missing}=>{
                 if balance!=s.coins||missing==0||cost.checked_sub(balance)!=Some(missing)
@@ -390,7 +390,7 @@ impl Tracker {
                         return self.reject("insufficient coins quote mismatch; refresh stats and shop");
                     }
                 }
-                return "insufficient coins; unchanged";
+                return Outcome::InsufficientCoins;
             }
             Response::Collect{gained,left,capacity}=>{
                 if gained==0||capacity!=s.capacity||left>capacity||s.balls.checked_add(gained)!=Some(left){return self.reject("collection inventory mismatch");}
@@ -434,10 +434,38 @@ impl Tracker {
             _=>return self.reject("unexpected response; refresh stats"),
         }
         self.state=Some(s);self.review=review;self.accepted=self.accepted.saturating_add(1);
-        "event accepted"
+        Outcome::EventAccepted
     }
     #[cfg(test)]
     pub fn seen_len(&self)->usize {self.seen.len()}
+}
+
+/// Machine-readable reconciliation result; text is presentation only.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Outcome {
+    IgnoredOld, Duplicate, StatsAccepted, EventAccepted, ShopObserved, NeedsStats, Cooldown, Empty, SelfTarget, ImmuneTarget, InventoryFull, UpgradeMaxed, InsufficientCoins, Rejected(&'static str),
+}
+impl Outcome {
+    pub fn label(self)->&'static str{
+        match self{
+            Self::IgnoredOld=>"ignored old response",
+            Self::Duplicate=>"duplicate",
+            Self::StatsAccepted=>"stats accepted",
+            Self::EventAccepted=>"event accepted",
+            Self::ShopObserved=>"shop observed; not imported",
+            Self::NeedsStats=>"waiting for fresh stats",
+            Self::Cooldown=>"cooldown; unchanged",
+            Self::Empty=>"empty; unchanged",
+            Self::SelfTarget=>"self target; unchanged",
+            Self::ImmuneTarget=>"immune target; unchanged",
+            Self::InventoryFull=>"inventory full; unchanged",
+            Self::UpgradeMaxed=>"upgrade maxed; unchanged",
+            Self::InsufficientCoins=>"insufficient coins; unchanged",
+            Self::Rejected(reason)=>reason,
+        }
+    }
+    pub fn accepted(self)->bool{matches!(self,Self::StatsAccepted|Self::EventAccepted)}
+    pub fn journal_candidate(self)->bool{self.accepted()||matches!(self,Self::Cooldown|Self::Empty)}
 }
 
 #[cfg(test)]
@@ -530,7 +558,7 @@ mod tests {
          ("Collect cooldown","30s"),("Upgrades","Bigger Pockets: Lv 1/10\nSnow Shovel: Lv 3/5\nAim Training: Lv 1/10\nWarm Mittens: Lv 0/5")]
         .into_iter().map(|(k,v)|(k.into(),v.into())).collect()
     }
-    fn seeded()->Tracker {let mut t=Tracker::default();t.apply(1,1,Response::Stats(parse_stats(&fields()).unwrap()));t}
+    fn seeded()->Tracker {let mut t=Tracker::default();t.apply(1,1,Response::Stats(parse_stats(&fields()).unwrap())).label();t}
     #[test]fn game_channel_allowlist_is_exact(){
         assert_ne!(GAME_CHANNELS[0],GAME_CHANNELS[1]);
         assert!(game_channel(Some(1575194420809048094)));
@@ -543,7 +571,7 @@ mod tests {
     // the existing author, caller, message and response validation.
     fn route_game(t:&mut Tracker,channel:u64,id:u64,key:u64,r:Response)->&'static str{
         if !game_channel(Some(channel)){return "ignored channel";}
-        t.apply(id,key,r)
+        t.apply(id,key,r).label()
     }
     #[test]fn alternating_channels_share_one_tracker_and_dedup(){
         let [a,b]=GAME_CHANNELS;let mut t=Tracker::default();
@@ -602,7 +630,7 @@ mod tests {
         let mut s=parse_stats(&fields()).unwrap();
         s.balls=20;s.capacity=20;s.coins=318;s.chance=74;s.cooldown=18;
         s.upgrades=[(5,10),(5,5),(6,10),(3,5)];
-        t.apply(1,1,Response::Stats(s));t
+        t.apply(1,1,Response::Stats(s)).label();t
     }
     #[test]fn known_refusals_preserve_state_and_deduplicate(){
         let mut t=refusal_tracker();
@@ -616,15 +644,15 @@ mod tests {
         ];
         for (i,(r,expected)) in cases.into_iter().enumerate(){
             let id=i as u64+2;
-            assert_eq!(t.apply(id,id,r.clone()),expected);
-            assert_eq!(t.apply(id,id,r),"duplicate");
+            assert_eq!(t.apply(id,id,r.clone()).label(),expected);
+            assert_eq!(t.apply(id,id,r).label(),"duplicate");
             assert_eq!(t.state,before);
             assert!(t.stale.is_none());
             assert_eq!((t.accepted,t.rejected,t.cooldowns,t.segment),(1,0,0,1));
             assert_eq!((t.review.throws(),t.review.coins,t.review.spent,t.review.collections,t.review.purchases),(0,0,0,0,0));
         }
         assert_eq!(t.duplicates,5);
-        assert_eq!(t.apply(7,7,Response::Throw{hit:true,reward:10,left:19}),"event accepted");
+        assert_eq!(t.apply(7,7,Response::Throw{hit:true,reward:10,left:19}).label(),"event accepted");
         assert_eq!(t.state.as_ref().unwrap().coins,328);
         assert_eq!(t.review.throws(),1);
     }
@@ -635,7 +663,7 @@ mod tests {
             Response::InsufficientCoins{index:2,cost:419,balance:318,missing:100},
             Response::InsufficientCoins{index:1,cost:419,balance:318,missing:101}]{
             let mut t=refusal_tracker();let before=t.state.clone();
-            t.apply(2,2,r);
+            t.apply(2,2,r).label();
             assert_eq!(t.state,before);assert!(t.stale.is_some());assert_eq!(t.rejected,1);
             assert_eq!(t.accepted,1);
         }
@@ -645,27 +673,27 @@ mod tests {
         let mut t=refusal_tracker();let s=t.state.as_ref().unwrap();
         let mut q=Shop{coins:s.coins,levels:s.upgrades,current:[20,6,74,18],offers:vec![Offer{index:2,value:78,cost:419}]};
         let r=Response::InsufficientCoins{index:2,cost:419,balance:318,missing:101};
-        assert_eq!(t.apply_with_shop(2,2,r.clone(),Some(&q)),"insufficient coins; unchanged");
+        assert_eq!(t.apply_with_shop(2,2,r.clone(),Some(&q)).label(),"insufficient coins; unchanged");
         q.offers[0].cost=420;
-        assert_eq!(t.apply_with_shop(3,3,r,Some(&q)),"insufficient coins quote mismatch; refresh stats and shop");
+        assert_eq!(t.apply_with_shop(3,3,r,Some(&q)).label(),"insufficient coins quote mismatch; refresh stats and shop");
         assert!(t.stale.is_some());
     }
     #[test]fn refusals_do_not_recover_stale_or_hide_changed_responses(){
         let mut t=Tracker::default();
-        assert_eq!(t.apply(1,1,Response::SelfTarget),"waiting for fresh stats");
+        assert_eq!(t.apply(1,1,Response::SelfTarget).label(),"waiting for fresh stats");
         assert!(t.state.is_none());
         let mut t=refusal_tracker();
-        t.apply(2,2,Response::Invalid("unknown"));
-        assert_eq!(t.apply(3,3,Response::ImmuneTarget),"waiting for fresh stats");
+        t.apply(2,2,Response::Invalid("unknown")).label();
+        assert_eq!(t.apply(3,3,Response::ImmuneTarget).label(),"waiting for fresh stats");
         assert!(t.stale.is_some());
         let mut t=refusal_tracker();
-        t.apply(2,2,Response::SelfTarget);
-        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:19}),"changed response; refresh stats");
+        t.apply(2,2,Response::SelfTarget).label();
+        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:19}).label(),"changed response; refresh stats");
         assert!(t.stale.is_some());assert_eq!(t.state.as_ref().unwrap().balls,20);
     }
     #[test]fn view_is_independent_and_bounded(){
         let mut t=seeded();
-        for i in 2..=4096 {t.apply(i,i,Response::Shop);}
+        for i in 2..=4096 {t.apply(i,i,Response::Shop).label();}
         let v=t.view();
         assert_eq!(v.seen_len(),4096);
         assert_eq!(v.state,t.state);
@@ -676,9 +704,9 @@ mod tests {
         assert_eq!(v.cooldowns,t.cooldowns);
         assert_eq!(v.review.coins,t.review.coins);
         assert!(std::mem::size_of::<TrackerView>()<256);
-        t.apply(4097,4097,Response::Shop);
+        t.apply(4097,4097,Response::Shop).label();
         assert!(t.stale.is_some());assert!(v.stale.is_none());
-        t.apply(4098,4098,Response::Stats(parse_stats(&fields()).unwrap()));
+        t.apply(4098,4098,Response::Stats(parse_stats(&fields()).unwrap())).label();
         assert_eq!(t.view().seen_len(),1);assert_eq!(v.seen_len(),4096);
     }
     #[test]fn stats_valid(){let s=parse_stats(&fields()).unwrap();assert_eq!((s.coins,s.balls,s.chance),(254,2,54));}
@@ -694,28 +722,34 @@ mod tests {
         ("throw","# 💨 Miss...\n-# +3 🪙 coins · 5 snowballs left"),
         ("throw","# 🎯 HIT!\n-# +10 🪙 coins · 4 snowballs left"),
         ("throw","# 🎯 HIT!\n-# +10 🪙 coins · 3 snowballs left")];
-        for (i,(c,b)) in events.into_iter().enumerate(){t.apply(i as u64+2,i as u64+2,parse_content(c,b));assert!(t.stale.is_none());}
+        for (i,(c,b)) in events.into_iter().enumerate(){t.apply(i as u64+2,i as u64+2,parse_content(c,b)).label();assert!(t.stale.is_none());}
         let s=t.state.clone().unwrap();assert_eq!((s.balls,s.coins,s.hits,s.misses,s.collected),(3,289,38,45,83));
         assert_eq!((t.review.hits,t.review.misses,t.review.coins,t.cooldowns),(2,5,35,1));
-        t.apply(12,12,Response::Stats(s));assert_eq!(t.reconciliation,"matched");
+        t.apply(12,12,Response::Stats(s)).label();assert_eq!(t.reconciliation,"matched");
     }
-    #[test]fn duplicates_and_edits(){let mut t=seeded();let r=Response::Throw{hit:true,reward:10,left:1};t.apply(2,2,r.clone());t.apply(2,2,r);assert_eq!(t.state.as_ref().unwrap().coins,264);assert_eq!(t.duplicates,1);t.apply(2,2,Response::Cooldown);assert!(t.stale.is_some());}
-    #[test]fn mismatch_recovery(){let mut t=seeded();t.apply(2,2,Response::Throw{hit:true,reward:3,left:1});assert_eq!(t.state.as_ref().unwrap().coins,254);assert!(t.stale.is_some());t.apply(3,3,Response::Stats(parse_stats(&fields()).unwrap()));assert!(t.stale.is_none());assert_eq!(t.reconciliation,"recovered from stale");}
+    #[test]fn typed_outcomes_distinguish_rejected_text_from_control_states(){
+        let mut t=seeded();
+        assert_eq!(t.apply(2,2,Response::Invalid("event accepted")),Outcome::Rejected("event accepted"));
+        assert!(!Outcome::Rejected("event accepted").accepted());
+        assert!(!Outcome::Rejected("cooldown; unchanged").journal_candidate());
+    }
+    #[test]fn duplicates_and_edits(){let mut t=seeded();let r=Response::Throw{hit:true,reward:10,left:1};t.apply(2,2,r.clone()).label();t.apply(2,2,r).label();assert_eq!(t.state.as_ref().unwrap().coins,264);assert_eq!(t.duplicates,1);t.apply(2,2,Response::Cooldown).label();assert!(t.stale.is_some());}
+    #[test]fn mismatch_recovery(){let mut t=seeded();t.apply(2,2,Response::Throw{hit:true,reward:3,left:1}).label();assert_eq!(t.state.as_ref().unwrap().coins,254);assert!(t.stale.is_some());t.apply(3,3,Response::Stats(parse_stats(&fields()).unwrap())).label();assert!(t.stale.is_none());assert_eq!(t.reconciliation,"recovered from stale");}
     #[test]fn malformed(){assert!(matches!(parse_content("throw","# 🎯 HIT!\n-# +10 🪙 coins / 4 snowballs left"),Response::Invalid(_)));assert!(matches!(parse_content("collect","unknown"),Response::Invalid(_)));}
-    #[test]fn bounded(){let mut t=seeded();for i in 2..=4096{t.apply(i,i,Response::Shop);}assert_eq!(t.seen_len(),4096);t.apply(4097,4097,Response::Shop);assert!(t.stale.is_some());t.apply(4098,4098,Response::Stats(parse_stats(&fields()).unwrap()));assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());t.apply(2,2,Response::Shop);assert_eq!(t.seen_len(),1);}
+    #[test]fn bounded(){let mut t=seeded();for i in 2..=4096{t.apply(i,i,Response::Shop).label();}assert_eq!(t.seen_len(),4096);t.apply(4097,4097,Response::Shop).label();assert!(t.stale.is_some());t.apply(4098,4098,Response::Stats(parse_stats(&fields()).unwrap())).label();assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());t.apply(2,2,Response::Shop).label();assert_eq!(t.seen_len(),1);}
     fn full_window()->Tracker{
         let mut t=seeded();
-        for id in 2..=MAX_SEEN as u64{assert_eq!(t.apply(id,id,Response::Shop),"shop observed; not imported");}
+        for id in 2..=MAX_SEEN as u64{assert_eq!(t.apply(id,id,Response::Shop).label(),"shop observed; not imported");}
         assert_eq!(t.seen_len(),MAX_SEEN);t
     }
     #[test]fn full_window_recovery_must_follow_rejected_observation(){
         let mut t=full_window();let n=MAX_SEEN as u64;let before=t.state.clone().unwrap();
-        assert_eq!(t.apply(n+3,n+3,Response::Throw{hit:true,reward:10,left:1}),"window full; refresh stats");
-        assert_eq!(t.apply(n+2,n+2,Response::Stats(before.clone())),"out of order; refresh stats");
+        assert_eq!(t.apply(n+3,n+3,Response::Throw{hit:true,reward:10,left:1}).label(),"window full; refresh stats");
+        assert_eq!(t.apply(n+2,n+2,Response::Stats(before.clone())).label(),"out of order; refresh stats");
         assert_eq!(t.state,Some(before.clone()));assert!(t.stale.is_some());
         assert_eq!(t.seen_len(),MAX_SEEN);assert_eq!(t.review.coins,0);
         let mut fresh=before;fresh.balls=1;fresh.hits+=1;fresh.coins+=10;
-        assert_eq!(t.apply(n+4,n+4,Response::Stats(fresh.clone())),"stats accepted");
+        assert_eq!(t.apply(n+4,n+4,Response::Stats(fresh.clone())).label(),"stats accepted");
         assert_eq!(t.state,Some(fresh));assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());
         assert_eq!(t.reconciliation,"recovered from stale");assert_eq!(t.review.coins,0);
     }
@@ -723,43 +757,43 @@ mod tests {
         for old_key in [2,MAX_SEEN as u64+1]{
             let mut t=full_window();let n=MAX_SEEN as u64;
             let fresh=t.state.clone().unwrap();
-            assert_eq!(t.apply(n+1,n+1,Response::Shop),"window full; refresh stats");
-            assert_eq!(t.apply(n+2,n+2,Response::Stats(fresh.clone())),"stats accepted");
+            assert_eq!(t.apply(n+1,n+1,Response::Shop).label(),"window full; refresh stats");
+            assert_eq!(t.apply(n+2,n+2,Response::Stats(fresh.clone())).label(),"stats accepted");
             let r=Response::Throw{hit:true,reward:10,left:1};
-            assert_eq!(t.apply(2,2,r.clone()),"ignored old response");assert!(t.stale.is_none());
-            assert_eq!(t.apply(n+3,old_key,r),"interaction key predates retired window; refresh stats");
+            assert_eq!(t.apply(2,2,r.clone()).label(),"ignored old response");assert!(t.stale.is_none());
+            assert_eq!(t.apply(n+3,old_key,r).label(),"interaction key predates retired window; refresh stats");
             assert_eq!(t.state,Some(fresh.clone()));assert_eq!(t.review.coins,0);assert!(t.stale.is_some());
-            assert_eq!(t.apply(n+4,n+4,Response::Stats(fresh)),"stats accepted");
-            assert_eq!(t.apply(n+5,n+5,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
+            assert_eq!(t.apply(n+4,n+4,Response::Stats(fresh)).label(),"stats accepted");
+            assert_eq!(t.apply(n+5,n+5,Response::Throw{hit:true,reward:10,left:1}).label(),"event accepted");
             assert_eq!(t.review.coins,10);assert_eq!(t.state.as_ref().unwrap().coins,264);
         }
     }
     #[test]fn changed_key_advances_recovery_boundary(){
         let mut t=seeded();let r=Response::Throw{hit:true,reward:10,left:1};
-        assert_eq!(t.apply(3,2,r.clone()),"event accepted");
-        assert_eq!(t.apply(6,2,r.clone()),"changed response; refresh stats");
+        assert_eq!(t.apply(3,2,r.clone()).label(),"event accepted");
+        assert_eq!(t.apply(6,2,r.clone()).label(),"changed response; refresh stats");
         let s=t.state.clone().unwrap();
-        assert_eq!(t.apply(5,5,Response::Stats(s.clone())),"out of order; refresh stats");
-        assert_eq!(t.apply(3,2,r),"duplicate");assert!(t.stale.is_some());
-        assert_eq!(t.apply(7,7,Response::Stats(s)),"stats accepted");assert!(t.stale.is_none());
+        assert_eq!(t.apply(5,5,Response::Stats(s.clone())).label(),"out of order; refresh stats");
+        assert_eq!(t.apply(3,2,r).label(),"duplicate");assert!(t.stale.is_some());
+        assert_eq!(t.apply(7,7,Response::Stats(s)).label(),"stats accepted");assert!(t.stale.is_none());
         assert_eq!(t.review.coins,0);
     }
     #[test]fn normal_rotation_preserves_review_and_current_key(){
         let mut t=seeded();
-        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
-        for id in 3..=MAX_SEEN as u64{t.apply(id,id,Response::Shop);}
+        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:1}).label(),"event accepted");
+        for id in 3..=MAX_SEEN as u64{t.apply(id,id,Response::Shop).label();}
         let n=MAX_SEEN as u64;let s=t.state.clone().unwrap();
         // A delayed but unseen stats key may be below the previous maximum
         // at the moment of rotation. Its exact duplicate is still recognized.
         let key=n-1;
         // Use a gap in interaction keys by rebuilding with larger message IDs.
         let mut delayed=seeded();
-        for id in 2..=n{delayed.apply(id*2,id*2,Response::Shop);}
+        for id in 2..=n{delayed.apply(id*2,id*2,Response::Shop).label();}
         let old=delayed.state.clone().unwrap();
-        assert_eq!(delayed.apply(n*2+1,n*2-1,Response::Stats(old.clone())),"stats accepted");
-        assert_eq!(delayed.apply(n*2+1,n*2-1,Response::Stats(old)),"duplicate");
+        assert_eq!(delayed.apply(n*2+1,n*2-1,Response::Stats(old.clone())).label(),"stats accepted");
+        assert_eq!(delayed.apply(n*2+1,n*2-1,Response::Stats(old)).label(),"duplicate");
         assert_eq!(delayed.seen_len(),1);assert!(delayed.stale.is_none());
-        assert_eq!(t.apply(n+1,n+1,Response::Stats(s)),"stats accepted");
+        assert_eq!(t.apply(n+1,n+1,Response::Stats(s)).label(),"stats accepted");
         assert_eq!(t.reconciliation,"matched");assert_eq!(t.review.coins,10);
         assert_eq!(t.seen_len(),1);assert!(t.stale.is_none());
         assert!(key<t.retired_key_max);
@@ -778,7 +812,7 @@ mod tests {
     #[test]fn partial_known_update_preserves_accounting(){
         let mut t=seeded();
         let r=Response::Throw{hit:true,reward:10,left:1};
-        assert_eq!(t.apply(3,2,r.clone()),"event accepted");
+        assert_eq!(t.apply(3,2,r.clone()).label(),"event accepted");
         assert!(t.knows_message(3));assert!(!t.knows_message(2));
         let s=t.state.clone().unwrap();
         assert!(!t.note_partial_update(999));assert!(!t.note_partial_update(0));
@@ -786,48 +820,48 @@ mod tests {
         assert!(t.note_partial_update(3));
         assert_eq!(t.state,Some(s.clone()));assert_eq!(t.review.coins,10);
         assert_eq!(t.accepted,2);assert_eq!(t.rejected,1);
-        assert_eq!(t.apply(3,2,r),"duplicate");assert!(t.stale.is_some());
-        assert_eq!(t.apply(4,4,Response::Stats(s)),"stats accepted");
+        assert_eq!(t.apply(3,2,r).label(),"duplicate");assert!(t.stale.is_some());
+        assert_eq!(t.apply(4,4,Response::Stats(s)).label(),"stats accepted");
         assert!(t.stale.is_none());assert_eq!(t.review.coins,0);
         assert_eq!(t.last_rejection,Some("incomplete update to known response; refresh stats"));
     }
     #[test]fn complete_update_is_deduplicated_and_changed_result_is_not_reapplied(){
         let mut t=seeded();
         let r=Response::Throw{hit:true,reward:10,left:1};
-        assert_eq!(t.apply(3,2,r.clone()),"event accepted");
-        assert_eq!(t.apply(3,2,r),"duplicate");
+        assert_eq!(t.apply(3,2,r.clone()).label(),"event accepted");
+        assert_eq!(t.apply(3,2,r).label(),"duplicate");
         let s=t.state.clone();
-        assert_eq!(t.apply(3,2,Response::Throw{hit:false,reward:3,left:1}),"changed response; refresh stats");
+        assert_eq!(t.apply(3,2,Response::Throw{hit:false,reward:3,left:1}).label(),"changed response; refresh stats");
         assert_eq!(t.state,s);assert_eq!(t.review.coins,10);
     }
     #[test]fn retired_messages_are_not_treated_as_known_partial_updates(){
         let mut t=full_window();let n=MAX_SEEN as u64;
         let s=t.state.clone().unwrap();
-        assert_eq!(t.apply(n+1,n+1,Response::Stats(s)),"stats accepted");
+        assert_eq!(t.apply(n+1,n+1,Response::Stats(s)).label(),"stats accepted");
         assert!(!t.knows_message(2));assert!(!t.note_partial_update(2));
         assert!(t.knows_message(n+1));assert!(t.stale.is_none());assert_eq!(t.rejected,0);
     }
     #[test]fn restored_boundary_uses_newer_journal(){
         let mut t=Tracker::with_saved_boundary(Some(10),Some(12));
         let s=parse_stats(&fields()).unwrap();
-        assert_eq!(t.apply(11,11,Response::Stats(s.clone())),"ignored old response");
-        assert_eq!(t.apply(12,12,Response::Stats(s.clone())),"ignored old response");
+        assert_eq!(t.apply(11,11,Response::Stats(s.clone())).label(),"ignored old response");
+        assert_eq!(t.apply(12,12,Response::Stats(s.clone())).label(),"ignored old response");
         assert!(t.state.is_none());assert_eq!(t.seen_len(),0);assert!(t.stale.is_none());
-        assert_eq!(t.apply(13,13,Response::Stats(s)),"stats accepted");assert_eq!(t.segment,13);
+        assert_eq!(t.apply(13,13,Response::Stats(s)).label(),"stats accepted");assert_eq!(t.segment,13);
     }
     #[test]fn restored_boundary_uses_newer_archive(){
         let mut t=Tracker::with_saved_boundary(Some(20),Some(18));
         assert!(t.predates_saved(19));assert!(t.predates_saved(20));assert!(!t.predates_saved(21));
-        assert_eq!(t.apply(20,20,Response::Invalid("old")),"ignored old response");
+        assert_eq!(t.apply(20,20,Response::Invalid("old")).label(),"ignored old response");
         assert_eq!(t.rejected,0);assert!(t.stale.is_none());assert!(t.state.is_none());
     }
     #[test]fn restored_boundary_survives_fresh_stats(){
         let mut t=Tracker::with_saved_boundary(Some(10),Some(12));
         let s=parse_stats(&fields()).unwrap();
-        assert_eq!(t.apply(13,13,Response::Stats(s.clone())),"stats accepted");
-        assert_eq!(t.apply(12,12,Response::Throw{hit:true,reward:10,left:1}),"ignored old response");
+        assert_eq!(t.apply(13,13,Response::Stats(s.clone())).label(),"stats accepted");
+        assert_eq!(t.apply(12,12,Response::Throw{hit:true,reward:10,left:1}).label(),"ignored old response");
         assert_eq!(t.state,Some(s));assert_eq!(t.accepted,1);assert_eq!(t.rejected,0);assert!(t.stale.is_none());
-        assert_eq!(t.apply(14,14,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
+        assert_eq!(t.apply(14,14,Response::Throw{hit:true,reward:10,left:1}).label(),"event accepted");
     }
     #[test]fn restored_boundary_missing_store_and_account_reset(){
         for (a,j) in [(Some(8),None),(None,Some(8)),(Some(8),Some(8))]{
@@ -836,7 +870,7 @@ mod tests {
         }
         let t=Tracker::with_saved_boundary(None,None);assert!(!t.predates_saved(8));assert!(t.state.is_none());
         let mut t=Tracker::with_saved_boundary(Some(u64::MAX),None);
-        assert_eq!(t.apply(u64::MAX,u64::MAX,Response::Invalid("old")),"ignored old response");assert_eq!(t.rejected,0);
+        assert_eq!(t.apply(u64::MAX,u64::MAX,Response::Invalid("old")).label(),"ignored old response");assert_eq!(t.rejected,0);
     }
     #[test]fn stats_owner_requires_exact_subject(){
         use StatsOwner::*;
@@ -874,7 +908,7 @@ mod tests {
         assert_eq!(t.accepted,1);assert_eq!(t.rejected,1);
         assert_eq!(t.last_rejection,Some("owner of known stats response no longer verified; refresh stats"));
         let fresh=before.unwrap();
-        assert_eq!(t.apply(2,2,Response::Stats(fresh)),"stats accepted");assert!(t.stale.is_none());
+        assert_eq!(t.apply(2,2,Response::Stats(fresh)).label(),"stats accepted");assert!(t.stale.is_none());
     }
     #[test]fn formatted_upgrades(){
         let mut f=fields();
@@ -908,13 +942,13 @@ mod tests {
         for (index,level,from,to,balance) in [(0,2,8,11,224),(1,4,4,5,79),(2,2,54,58,214),(3,1,30,26,214)]{
             let mut t=seeded();let q=purchase_shop(&t);let before=t.state.clone().unwrap();
             let r=Response::Purchase(Purchase{index,level,from,to,balance});
-            assert_eq!(t.apply_with_shop(2,2,r.clone(),Some(&q)),"event accepted");
+            assert_eq!(t.apply_with_shop(2,2,r.clone(),Some(&q)).label(),"event accepted");
             let mut expected=before.clone();expected.coins=balance;expected.upgrades[index].0=level;
             match index{0=>expected.capacity=to,2=>expected.chance=to,3=>expected.cooldown=to,_=>{}}
             assert_eq!(t.state,Some(expected.clone()));
             assert_eq!(t.review.spent,u64::from(before.coins-balance));assert_eq!(t.review.coins,0);
-            assert_eq!(t.apply(2,2,r),"duplicate");
-            assert_eq!(t.apply(3,3,Response::Stats(expected)),"stats accepted");assert_eq!(t.reconciliation,"matched");
+            assert_eq!(t.apply(2,2,r).label(),"duplicate");
+            assert_eq!(t.apply(3,3,Response::Stats(expected)).label(),"stats accepted");assert_eq!(t.reconciliation,"matched");
             assert_eq!(t.review.spent,u64::from(before.coins-balance));
         }
     }
@@ -923,41 +957,41 @@ mod tests {
         for p in [Purchase{level:3,..good},Purchase{from:50,..good},Purchase{to:62,..good},
                   Purchase{balance:215,..good},Purchase{index:9,..good}]{
             let mut t=seeded();let q=purchase_shop(&t);let before=t.state.clone();
-            assert_ne!(t.apply_with_shop(2,2,Response::Purchase(p),Some(&q)),"event accepted");
+            assert_ne!(t.apply_with_shop(2,2,Response::Purchase(p),Some(&q)).label(),"event accepted");
             assert_eq!(t.state,before);assert_eq!(t.review.spent,0);assert!(t.stale.is_some());
         }
         let mut t=seeded();let before=t.state.clone();
-        assert_ne!(t.apply(2,2,Response::Purchase(good)),"event accepted");assert_eq!(t.state,before);
-        let mut t=seeded();let q=purchase_shop(&t);t.apply(2,2,Response::Invalid("unknown"));
-        assert_ne!(t.apply_with_shop(3,3,Response::Purchase(good),Some(&q)),"event accepted");
+        assert_ne!(t.apply(2,2,Response::Purchase(good)).label(),"event accepted");assert_eq!(t.state,before);
+        let mut t=seeded();let q=purchase_shop(&t);t.apply(2,2,Response::Invalid("unknown")).label();
+        assert_ne!(t.apply_with_shop(3,3,Response::Purchase(good),Some(&q)).label(),"event accepted");
     }
     #[test]fn purchase_balance_after_throw_and_mixed_chance(){
         let mut t=seeded();let q=purchase_shop(&t);
-        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
-        assert_eq!(t.apply_with_shop(3,3,Response::Purchase(Purchase{index:2,level:2,from:54,to:58,balance:224}),Some(&q)),"event accepted");
-        assert_eq!(t.apply(4,4,Response::Throw{hit:false,reward:3,left:0}),"event accepted");
+        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:1}).label(),"event accepted");
+        assert_eq!(t.apply_with_shop(3,3,Response::Purchase(Purchase{index:2,level:2,from:54,to:58,balance:224}),Some(&q)).label(),"event accepted");
+        assert_eq!(t.apply(4,4,Response::Throw{hit:false,reward:3,left:0}).label(),"event accepted");
         assert_eq!(t.state.as_ref().unwrap().coins,227);assert_eq!(t.review.coins,13);assert_eq!(t.review.spent,40);
         assert_eq!(t.review.throw_chance,Some(54));assert!(t.review.mixed_chance);
     }
     #[test]fn segment_counts_non_throw_actions_and_flow(){
         let mut t=seeded();
         assert_eq!(t.review.opening_balance,254);
-        assert_eq!(t.apply(2,2,Response::Collect{gained:4,left:6,capacity:8}),"event accepted");
-        assert_eq!(t.apply(3,3,Response::Cooldown),"cooldown; unchanged");
+        assert_eq!(t.apply(2,2,Response::Collect{gained:4,left:6,capacity:8}).label(),"event accepted");
+        assert_eq!(t.apply(3,3,Response::Cooldown).label(),"cooldown; unchanged");
         let q=purchase_shop(&t);
         let purchase=Response::Purchase(Purchase{index:2,level:2,from:54,to:58,balance:214});
-        assert_eq!(t.apply_with_shop(4,4,purchase.clone(),Some(&q)),"event accepted");
-        assert_eq!(t.apply(4,4,purchase),"duplicate");
+        assert_eq!(t.apply_with_shop(4,4,purchase.clone(),Some(&q)).label(),"event accepted");
+        assert_eq!(t.apply(4,4,purchase).label(),"duplicate");
         assert_eq!((t.review.collections,t.review.collected,t.review.purchases,t.review.throws()),(1,4,1,0));
         assert_eq!(t.review.net(),-40);assert_eq!(t.review.mean_listed_chance(),None);
         assert_eq!(i128::from(t.state.as_ref().unwrap().coins)-i128::from(t.review.opening_balance),t.review.net());
     }
     #[test]fn segment_matching_stats_preserves_counters(){
         let mut t=seeded();
-        assert_eq!(t.apply(2,2,Response::Collect{gained:4,left:6,capacity:8}),"event accepted");
-        assert_eq!(t.apply(3,3,Response::Throw{hit:true,reward:10,left:5}),"event accepted");
+        assert_eq!(t.apply(2,2,Response::Collect{gained:4,left:6,capacity:8}).label(),"event accepted");
+        assert_eq!(t.apply(3,3,Response::Throw{hit:true,reward:10,left:5}).label(),"event accepted");
         let mut fresh=t.state.clone().unwrap();fresh.times_hit+=1;
-        assert_eq!(t.apply(4,4,Response::Stats(fresh)),"stats accepted");
+        assert_eq!(t.apply(4,4,Response::Stats(fresh)).label(),"stats accepted");
         assert_eq!(t.segment,1);assert_eq!(t.review.collected,4);assert_eq!(t.review.throws(),1);
         assert_eq!(t.review.opening_balance,254);assert_eq!(t.review.net(),10);
         assert_eq!(t.review.mean_listed_chance(),Some(54.0));
@@ -965,11 +999,11 @@ mod tests {
     #[test]fn segment_recovery_and_mismatch_reset_all_counters(){
         for stale in [false,true]{
             let mut t=seeded();
-            assert_eq!(t.apply(2,2,Response::Collect{gained:4,left:6,capacity:8}),"event accepted");
+            assert_eq!(t.apply(2,2,Response::Collect{gained:4,left:6,capacity:8}).label(),"event accepted");
             let mut fresh=t.state.clone().unwrap();
-            if stale{t.apply(3,3,Response::Invalid("unknown"));}else{fresh.coins+=1;}
+            if stale{t.apply(3,3,Response::Invalid("unknown")).label();}else{fresh.coins+=1;}
             let opening=fresh.coins;
-            assert_eq!(t.apply(4,4,Response::Stats(fresh)),"stats accepted");
+            assert_eq!(t.apply(4,4,Response::Stats(fresh)).label(),"stats accepted");
             assert_eq!(t.segment,4);assert_eq!(t.review.opening_balance,opening);
             assert_eq!((t.review.collections,t.review.collected,t.review.purchases,t.review.throws(),t.review.net()),(0,0,0,0,0));
             assert_eq!(t.review.mean_listed_chance(),None);
@@ -977,21 +1011,21 @@ mod tests {
     }
     #[test]fn segment_mean_chance_weights_actual_throws_not_upgrades(){
         let mut t=seeded();let q=purchase_shop(&t);
-        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:1}),"event accepted");
-        assert_eq!(t.apply_with_shop(3,3,Response::Purchase(Purchase{index:2,level:2,from:54,to:58,balance:224}),Some(&q)),"event accepted");
+        assert_eq!(t.apply(2,2,Response::Throw{hit:true,reward:10,left:1}).label(),"event accepted");
+        assert_eq!(t.apply_with_shop(3,3,Response::Purchase(Purchase{index:2,level:2,from:54,to:58,balance:224}),Some(&q)).label(),"event accepted");
         assert_eq!(t.review.mean_listed_chance(),Some(54.0));
-        assert_eq!(t.apply(4,4,Response::Throw{hit:false,reward:3,left:0}),"event accepted");
+        assert_eq!(t.apply(4,4,Response::Throw{hit:false,reward:3,left:0}).label(),"event accepted");
         assert_eq!(t.review.mean_listed_chance(),Some(56.0));assert!(t.review.mixed_chance);
         assert_eq!(t.review.net(),-27);assert_eq!(t.review.purchases,1);
     }
     #[test]fn last_rejection_survives_recovery(){
         let mut t=seeded();
         assert_eq!(t.last_rejection,None);
-        t.apply(2,2,Response::Invalid("first rejection"));
-        t.apply(3,3,Response::Stats(parse_stats(&fields()).unwrap()));
+        t.apply(2,2,Response::Invalid("first rejection")).label();
+        t.apply(3,3,Response::Stats(parse_stats(&fields()).unwrap())).label();
         assert!(t.stale.is_none());
         assert_eq!(t.view().last_rejection,Some("first rejection"));
-        t.apply(4,4,Response::Invalid("second rejection"));
+        t.apply(4,4,Response::Invalid("second rejection")).label();
         assert_eq!(t.view().last_rejection,Some("second rejection"));
         assert_eq!(Tracker::default().last_rejection,None);
     }
