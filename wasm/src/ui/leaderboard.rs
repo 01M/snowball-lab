@@ -59,7 +59,7 @@ fn personal_rank_view(root:&Node,metric:Metric,latest:Option<u64>)->Result<(),St
         grid(root,&[(if current{"YOUR RANK"}else{"YOUR RANK · HISTORICAL"},&rank,if current{ICE}else{GOLD}),(metric.label(),&score,if current{GREEN}else{GOLD})])?;
         let receipt=if account_state(|owned|owned.board_details.get()){receipt_label(r.time,now())}else{now().checked_sub(r.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("{} ago","{} назад",display_span(ms)))};
         text(root,&format!("{} · {}",tr(if current{"From latest observed own response"}else{"Last known own rank; not verified for current table"}),receipt),
-            if current{TextStyle::Muted}else{TextStyle::Body},if current{None}else{Some(GOLD)})?;
+            TextStyle::Muted,if current{None}else{Some(GOLD)})?;
     }else{text(root,"Your rank unavailable until an own leaderboard response in this category is observed.",TextStyle::Muted,None)?;}
     Ok(())
 }
@@ -99,10 +99,10 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
         let range=if coverage==Coverage::All{
             lf!("All retained · actual {}","Все сохранённые · фактически {}",duration)
         }else{lf!("Requested: {} · Actual: {}","Запрошено: {} · Фактически: {}",tr(window.label()),duration)};
-        text(root,&range,if warning{TextStyle::Heading}else{TextStyle::Body},if warning{Some(GOLD)}else{None})?;
+        text(root,&range,TextStyle::Body,if warning{Some(GOLD)}else{None})?;
         match coverage{
-            Coverage::Partial=>text(root,"Partial coverage. Change uses only available observations.",TextStyle::Body,Some(GOLD))?,
-            Coverage::OlderBaseline=>text(root,"Baseline older than requested. Change covers the longer observed span.",TextStyle::Body,Some(GOLD))?,
+            Coverage::Partial=>text(root,"Partial coverage. Change uses only available observations.",TextStyle::Muted,None)?,
+            Coverage::OlderBaseline=>text(root,"Baseline older than requested. Change covers the longer observed span.",TextStyle::Muted,None)?,
             _=>{},
         }
         if details{text(root,&lf!("Baseline: {}","База: {}",utc(first.time)),TextStyle::Muted,None)?;}

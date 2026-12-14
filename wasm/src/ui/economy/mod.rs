@@ -207,19 +207,22 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         text(root,if account_state(|owned|owned.data.user.is_some()){"Run /stats for yourself, then Refresh."}else{"Waiting for account"},TextStyle::Body,Some(GOLD))?;return Ok(());
     };
     if section==EconomySection::Shop{
-        text(root,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Heading,Some(GOLD))?;
+        let balance=metric_column()?;
+        text(&balance,"BALANCE",TextStyle::Label,None)?;
+        text(&balance,&lf!("{} coins","{} монет",grouped(u128::from(s.coins))),TextStyle::Heading,Some(GOLD))?;
+        root.insert(&balance,None);
     }
     let q=account_state(|owned|read_field(&owned.data.shop,Clone::clone));
     let input=q.as_ref().and_then(|q|q.input(s));
     if input.is_none()&&section==EconomySection::Shop{
         super::overview::stats_upgrades(root,t,s)?;
-        divider(root)?;
         if q.is_some(){
             text(root,"Shop no longer matches stats. Refresh both.",TextStyle::Body,Some(GOLD))?;
         }
         if s.upgrades.iter().all(|(level,cap)|level==cap){
             text(root,"All upgrades maxed.",TextStyle::Heading,Some(GREEN))?;
         }else{
+            divider(root)?;
             if q.is_none(){text(root,"Run /upgrade, then Refresh.",TextStyle::Body,Some(GOLD))?;}
             remaining_view(root,t,false)?;
         }
@@ -248,7 +251,7 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             c.insert(&price,None);
         }else{
             // The shared header already reports MAX from the observed level.
-            text(&c,&display_effect(j,q.current[j]),TextStyle::Body,None)?;
+            text(&c,&display_effect(j,q.current[j]),TextStyle::Muted,None)?;
         }
         cards.insert(&c,None);
     }
@@ -260,7 +263,7 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         if missing>0{text(root,&lf!("{} more coins for all at listed prices","Для всех по указанным ценам не хватает {} монет",grouped(u128::from(missing))),TextStyle::Muted,None)?;}
         text(root,"Affordability is per offer. Observed prices may change.",TextStyle::Muted,None)?;
     }
-    divider(root)?;
+    if !q.offers.is_empty(){divider(root)?;}
     remaining_view(root,t,false)?;
     if account_state(|owned|owned.economy_details.get()){text(root,"Prices and effects are observed offers, not purchase actions. Refresh redraws local state only.",TextStyle::Muted,None)?;}
 

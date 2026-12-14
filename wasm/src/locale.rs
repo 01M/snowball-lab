@@ -5,6 +5,35 @@ impl Language{
     pub fn code(self)->u64{match self{Self::English=>0,Self::Russian=>1}}
     pub fn from_code(code:u64)->Option<Self>{match code{0=>Some(Self::English),1=>Some(Self::Russian),_=>None}}
 }
+/// Compact labels only for native segmented controls. Phoenix owns their
+/// dimensions; multiword labels have wrapped and overlapped adjacent rows.
+/// Keep full terminology in ordinary buttons, headings and descriptions.
+pub fn segment_label(language:Language,value:&str)->&str{
+    let (en,ru)=match value{
+        "My rank"=>("Rank","Место"),
+        "Local time"=>("Local","Местное"),
+        "With throws"=>("Throws","Броски"),
+        "Current segment"=>("Segment","Сегмент"),
+        "MAX forecast"=>("Forecast","Прогноз"),
+        "Maximum hits"=>("Hits","Попадания"),
+        "Maximum coins"=>("Coins","Монеты"),
+        "Fastest MAX"=>("MAX","MAX"),
+        "Any space"=>("Any","Любой"),
+        "Full yield"=>("Full","Полный"),
+        "Bigger Pockets"=>("Pockets","Карманы"),
+        "Snow Shovel"=>("Shovel","Лопата"),
+        "Aim Training"=>("Aim","Меткость"),
+        "Warm Mittens"=>("Mittens","Варежки"),
+        "Pelted"=>("Pelted","Получено"),
+        "Performance"=>("Performance","Замеры"),
+        "15m"=>("15m","15мин"),
+        "1h"=>("1h","1ч"),
+        "6h"=>("6h","6ч"),
+        "24h"=>("24h","24ч"),
+        _=>return text(language,value),
+    };
+    match language{Language::English=>en,Language::Russian=>ru}
+}
 pub fn text(language:Language,value:&str)->&str{
     if language==Language::English{return value;}
     match value{
@@ -362,6 +391,7 @@ pub fn text(language:Language,value:&str)->&str{
         "Trends"=>"Динамика",
         "My rank history"=>"История моего места",
         "My rank"=>"Моё место",
+        "Goal"=>"Цель",
         "Analytics"=>"Аналитика",
         "Journal"=>"Журнал",
         "Current segment"=>"Текущий сегмент",
@@ -844,6 +874,18 @@ mod tests{
         assert_eq!(horizon_label(Ru,901),duration(Ru,901000));
         assert_eq!(duration(En,3600000),"1h 0m");
     }
+    #[test]fn native_segment_labels_are_single_words_in_both_languages(){
+        // Actual primary/secondary, filter, chart and scenario group labels.
+        for value in ["Overview","Leaderboard","Session","Economy","Diagnostics","Scores","Trends","My rank","Segments","Analytics","Journal","Shop","Planner","Endgame","Catalog","Comparison","Simulation","Timing","Status","Storage","Performance","Settings","Hits","Coins","Pelted","15m","1h","6h","24h","All","UTC","Local time","Current segment","Time","Observations","Wide","Compact","Text","Throws","Collects","Purchases","Stats","With throws","Strategy","MAX forecast","Payback","Maximum hits","Maximum coins","Fastest MAX","Any space","Full yield","Bigger Pockets","Snow Shovel","Aim Training","Warm Mittens"]{
+            for language in [Language::English,Language::Russian]{
+                let label=segment_label(language,value);
+                assert!(!label.is_empty()&&!label.chars().any(char::is_whitespace),"{value}: {label}");
+            }
+        }
+        assert_eq!(segment_label(Language::English,"My rank"),"Rank");
+        assert_eq!(segment_label(Language::Russian,"Full yield"),"Полный");
+        assert_eq!(text(Language::Russian,"Full yield"),"Полная лопата");
+    }
     #[test]fn presentation_translation_and_unknown_fallback(){
         assert_eq!(text(Language::Russian,"Overview"),"Обзор");
         assert_eq!(text(Language::English,"Overview"),"Overview");
@@ -939,6 +981,7 @@ mod tests{
             "Most Pelted",
             "My rank history",
             "My rank",
+            "Goal",
             "Analytics",
             "Journal",
             "Newest first · receipt times · history may be incomplete.",

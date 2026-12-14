@@ -197,6 +197,7 @@ impl ScenarioDraft{
     pub(super) fn planner_form(&mut self,root:&Node,show_goal:bool)->Result<(),String>{
         let Some(Values::Planner(_,objective))=self.selected else{return Err("Missing planner draft".to_owned());};
         if show_goal{
+            text(root,"Goal",TextStyle::Label,None)?;
             self.choices(root,Hook::PlannerGoalSegment,&[(Hook::PlannerHits,"Maximum hits"),(Hook::PlannerCoins,"Maximum coins"),(Hook::PlannerMax,"Fastest MAX")])?;
             let n=node(Hook::Static,muted(planner_goal_description(objective)))?;
             root.insert(&n,None);self.goal_description=Some(n);

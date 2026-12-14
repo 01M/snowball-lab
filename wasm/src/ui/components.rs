@@ -52,7 +52,7 @@ pub(crate) fn button(label: &str, active: bool) -> Component {
 pub(crate) fn choice_spec(items:&[(Hook,&str,bool)])->Select{
     Select{
         entries:items.iter().map(|(tag,label,_)|SelectEntry{
-            value:u32::from(*tag).to_string(),label:tr(label).to_owned(),
+            value:u32::from(*tag).to_string(),label:crate::locale::segment_label(crate::preferences().language,label).to_owned(),
         }).collect(),
         selected:items.iter().find(|(_,_,active)|*active).map(|(tag,_,_)|u32::from(*tag).to_string()),
     }

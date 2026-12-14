@@ -21,16 +21,17 @@ pub(crate) fn session_time(ms:u64,in_table:bool)->String{
     else if in_table{utc_cell(ms)}else{utc(ms)}
 }
 pub(crate) fn session_time_controls(root:&Node)->Result<(),String>{
-    let controls=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
+    let section=node(Hook::Static,Component::Column(stack(Space::Md,Align::Stretch,false)))?;
+    let controls=row()?;
     text(&controls,"Time zone",TextStyle::Label,None)?;
     let local=account_state(|owned|owned.session_local_time.get());
     choice_group(&controls,Hook::SessionClockTabs,&[(Hook::SessionUtc,"UTC",!local),(Hook::SessionLocal,"Local time",local)])?;
-    root.insert(&controls,None);
-    if local{text(root,"Local timestamps include their UTC offset; unavailable offsets use UTC.",TextStyle::Muted,None)?;}
-    if account_state(|owned|read_field(&owned.session_section,|section|*section==SessionSection::Review)){
-        crate::live_control(root,Hook::Session)?;
-        divider(root)?;
-    }
+    section.insert(&controls,None);
+    if local{text(&section,"Local timestamps include their UTC offset; unavailable offsets use UTC.",TextStyle::Muted,None)?;}
+    let review=account_state(|owned|read_field(&owned.session_section,|section|*section==SessionSection::Review));
+    if review{crate::live_control(&section,Hook::Session)?;}
+    root.insert(&section,None);
+    if review{divider(root)?;}
     Ok(())
 }
 fn flow(value:i128)->String{locale::signed_wide(preferences().language,value)}
@@ -77,13 +78,18 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     }
     root.insert(&summary,None);
     text(root,"Balance history",TextStyle::Heading,Some(ICE))?;
+    let controls=node(Hook::Static,Component::Row(stack(Space::Lg,Align::Center,true)))?;
     let scopes=row()?;
     let scope=account_state(|owned|owned.balance_scope.get());
+    text(&scopes,"Chart scope",TextStyle::Label,None)?;
     choice_group(&scopes,Hook::BalanceScopeTabs,&BALANCE_SCOPES.map(|(tag,label)|(tag,label,scope==tag)))?;
-    text(&scopes,"X axis",TextStyle::Label,None)?;
-    choice_group(&scopes,Hook::BalanceAxisTabs,&[(Hook::BalanceTimeAxis,"Time",axis==BalanceAxis::Time),
+    controls.insert(&scopes,None);
+    let axis_group=row()?;
+    text(&axis_group,"X axis",TextStyle::Label,None)?;
+    choice_group(&axis_group,Hook::BalanceAxisTabs,&[(Hook::BalanceTimeAxis,"Time",axis==BalanceAxis::Time),
         (Hook::BalanceObservationAxis,"Observations",axis==BalanceAxis::Observations)])?;
-    root.insert(&scopes,None);
+    controls.insert(&axis_group,None);
+    root.insert(&controls,None);
     text(root,"Chart periods end at last receipt; totals unchanged.",TextStyle::Muted,None)?;
     if matches!(window,BalanceWindow::Current(_))&&account_state(|owned|read_field(&owned.data.tracker,|t|t.stale.is_some())){
         text(root,"Current segment paused; saved observations only.",TextStyle::Muted,Some(GOLD))?;
@@ -241,11 +247,13 @@ pub(crate) fn archive_view(root:&Node,archive:Option<&Archive>,save_status:ui_st
     if a.records.is_empty(){
         return text(root,if ui_state::storage_count_known(save_status){"No saved observation segments yet."}else{"Saved observation segments unavailable."},TextStyle::Muted,None);
     }
+    let filter_section=node(Hook::Static,Component::Column(stack(Space::Md,Align::Start,false)))?;
     let filters=row()?;
     choice_group(&filters,Hook::ArchiveFilterTabs,&[(Hook::ArchiveFilterAll,"All",!only),(Hook::ArchiveFilterThrows,"With throws",only)])?;
     text(&filters,&lf!("{} of {} saved segments","{} из {} сохранённых сегментов",grouped(p.total as u128),grouped(a.records.len() as u128)),TextStyle::Label,None)?;
-    root.insert(&filters,None);
-    text(root,"Newest first · includes current if saved.",TextStyle::Muted,None)?;
+    filter_section.insert(&filters,None);
+    text(&filter_section,"Newest first · includes current if saved.",TextStyle::Muted,None)?;
+    root.insert(&filter_section,None);
     if p.total==0{text(root,"No saved segments with throws.",TextStyle::Muted,None)?;}
     else{
         history_controls(root,kind,p)?;

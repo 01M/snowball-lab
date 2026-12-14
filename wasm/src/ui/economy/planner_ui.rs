@@ -305,6 +305,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         PlannerPane::Payback=>{
             let tags=[Hook::PlannerPayback0,Hook::PlannerPayback1,Hook::PlannerPayback2,Hook::PlannerPayback3];
             let choices:[(Hook,&str,bool);4]=std::array::from_fn(|i|(tags[i],NAMES[i],index==i));
+            text(root,"Upgrade",TextStyle::Label,None)?;
             choice_group(root,Hook::PlannerUpgradeTabs,&choices)?;
             let maxed=current.remaining().levels[index]==0;
             if maxed{

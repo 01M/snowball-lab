@@ -55,7 +55,7 @@ pub(crate) struct OverviewMetrics{
     accuracy:LiveText,accuracy_detail:LiveText,times_hit:LiveText,
     inventory_bar:Option<Node>,accuracy_bar:Option<Node>,
 }
-/// Identical layout to the accepted RC.1; retain only the dynamic handles.
+/// Keep the accepted two-column layout and retain only the dynamic handles.
 pub(crate) fn overview_metrics(root:&Node,s:&Stats)->Result<OverviewMetrics,String>{
     let labels=MetricLabels::new(s);
     let totals=grid_node(2)?;
@@ -81,7 +81,7 @@ pub(crate) fn overview_metrics(root:&Node,s:&Stats)->Result<OverviewMetrics,Stri
     let accuracy_bar=if let Some(fill)=ui_state::accuracy_fill(s.hits,s.misses){
         inventory_bar_handle(&acc,"ACCURACY",fill,1000)?
     }else{text(&acc,"No recorded throws",TextStyle::Muted,None)?;None};
-    let accuracy_detail=LiveText::new(&acc,&labels.accuracy_detail,TextStyle::Body,None)?;
+    let accuracy_detail=LiveText::new(&acc,&labels.accuracy_detail,TextStyle::Muted,None)?;
     indicators.insert(&acc,None);root.insert(&indicators,None);
     let times_hit=LiveText::new(root,&labels.times_hit,TextStyle::Muted,None)?;
     Ok(OverviewMetrics{balance,hits,inventory,collected,accuracy,accuracy_detail,times_hit,inventory_bar,accuracy_bar})
@@ -157,7 +157,7 @@ fn render_upgrades(root:&Node,t:&TrackerView,s:&Stats,effects:&[String;4])->Resu
     let ups=grid_node(2)?;
     for (i,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){
         let card=upgrade_card(NAMES[i],s.upgrades[i].0,s.upgrades[i].1,path,t.stale.is_none())?;
-        text(&card,&effects[i],TextStyle::Body,None)?;
+        text(&card,&effects[i],TextStyle::Muted,None)?;
         ups.insert(&card,None);
     }
     root.insert(&ups,None);Ok(())

@@ -405,7 +405,6 @@ fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
     // Separate the secondary navigation from the primary tabs and body.
     // Native segmented geometry is host-owned; keep labels short and single-line.
     let nav=node(Hook::Static,Component::Column(stack(Space::Sm,Align::Stretch,false)))?;
-    divider(&nav)?;
     let tabs=row()?;
     choice_group(&tabs,group,&items)?;
     nav.insert(&tabs,None);
@@ -451,7 +450,7 @@ fn content_actions(root:&Node,screen:Hook)->Result<(),String>{
 }
 fn content(screen: Hook,scenario:&mut ScenarioDraft,overview_live:&mut Option<OverviewLive>) -> Result<Node,String>{
     let t=account_state(|owned|read_field(&owned.data.tracker,|t|t.view()));
-    let root=compact_column()?;
+    let root=if screen==Hook::Overview{node(Hook::Static,Component::Column(stack(Space::Sm,Align::Start,false)))?}else{compact_column()?};
     let save_status=account_state(|owned|read_field(&owned.data.save_status,|s|*s));
     // The modal title carries the version; all screens start with their
     // own navigation/content, not a duplicate build label.
@@ -514,7 +513,6 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft,overview_live:&mut Option<Ov
             *overview_live=overview_view(&root,&t,s,receipt)?;
             // Mana Switch is a settings row, not a compact inline element.
             // Keep it a direct column child below the uninterrupted dashboard.
-            divider(&root)?;
             live_control(&root,screen)?;
         },
         Hook::Session=>session_review(&root,&t,s,archive.as_ref(),save_status)?,
@@ -548,7 +546,7 @@ fn body_tag(tag:Hook)->Result<u32,String>{
 fn main_tab_selection(screen:Hook)->Select{
     Select{
         entries:TABS.iter().enumerate().map(|(i,(_,label))|SelectEntry{
-            value:i.to_string(),label:tr(label).to_owned(),
+            value:i.to_string(),label:locale::segment_label(preferences().language,label).to_owned(),
         }).collect(),
         selected:TABS.iter().position(|(tag,_)|*tag==screen).map(|i|i.to_string()),
     }
@@ -563,7 +561,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
         .map_err(|e|e.name().to_owned())?;
     // Segmented takes intrinsic width on Phoenix. Refresh is its sibling;
     // wrapping permits narrower hosts to put Refresh on the next line.
-    let tabs=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
+    let tabs=node(Hook::Static,Component::Row(stack(Space::Md,Align::Center,true)))?;
     let main_tabs=match Node::create_segmented(scoped_tag(root_generation,Hook::MainTabs)?,&main_tab_selection(screen)){
         Ok(control)=>{tabs.insert(&control,None);Some(control)},
         Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>None,
