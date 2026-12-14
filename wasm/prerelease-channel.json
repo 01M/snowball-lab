@@ -1,0 +1,6 @@
+{
+  "tag": "v2.2.1-rc.1",
+  "source_commit": "f030ba39ae956c41c4441f9777062dbead0a248b",
+  "wasm_sha256": "57e0df272f91fc77726976d4ad4e073fb45ad37d13f3e15186592d96896df002",
+  "notices_sha256": "7adb651b931a01bc5d522a2623db2b1c2a578a8d8db3529ab686edae6ea37066"
+}

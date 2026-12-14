@@ -67,6 +67,27 @@ class BundleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "matching prerelease draft"):
             self.check(release)
 
+    def test_published_rc_requires_explicit_mode_and_matching_channel(self):
+        self.manifest["tag"] = "v2.2.1-rc.1"
+        self.write_zip()
+        release = self.release()
+        release.update(tag_name=self.manifest["tag"], draft=False, prerelease=True)
+        verify_bundle(self.folder, self.manifest, release, published_rc=True)
+        with self.assertRaisesRegex(ValueError, "matching prerelease draft"):
+            self.check(release)
+        release["draft"] = True
+        with self.assertRaisesRegex(ValueError, "matching published prerelease"):
+            verify_bundle(self.folder, self.manifest, release, published_rc=True)
+        release.update(draft=False, prerelease=False)
+        with self.assertRaisesRegex(ValueError, "matching published prerelease"):
+            verify_bundle(self.folder, self.manifest, release, published_rc=True)
+
+    def test_rc_distribution_rejects_stable(self):
+        release = self.release()
+        release["draft"] = False
+        with self.assertRaisesRegex(ValueError, "Expected RC tag"):
+            verify_bundle(self.folder, self.manifest, release, published_rc=True)
+
     def test_stable_cannot_be_prerelease(self):
         release = self.release()
         release["prerelease"] = True

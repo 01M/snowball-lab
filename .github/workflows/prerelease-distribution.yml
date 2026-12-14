@@ -1,0 +1,33 @@
+name: Prerelease distribution
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'wasm/prerelease-channel.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prerelease-distribution
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 wasm/tools/test_verify_release.py -v
+      - name: Verify published RC and mirror exact binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 wasm/tools/sync_prerelease.py

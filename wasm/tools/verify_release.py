@@ -37,6 +37,12 @@ def draft_channel(tag, release):
             and release["prerelease"] is pre, f"Expected matching {kind} draft")
 
 
+def published_rc_channel(tag, release):
+    require(prerelease_tag(tag), "Expected RC tag")
+    require(release["tag_name"] == tag and release["draft"] is False
+            and release["prerelease"] is True, "Expected matching published prerelease")
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -49,9 +55,12 @@ def package_keys(items):
     return sorted((p["name"], p["version"]) for p in items)
 
 
-def verify_bundle(folder, manifest, release):
+def verify_bundle(folder, manifest, release, *, published_rc=False):
     require(manifest["repository"] == REPO, "Unexpected repository")
-    draft_channel(manifest["tag"], release)
+    if published_rc:
+        published_rc_channel(manifest["tag"], release)
+    else:
+        draft_channel(manifest["tag"], release)
     expected = manifest["wasm_sha256"]
     require(re.fullmatch(r"[a-f0-9]{64}", expected), "Invalid manifest digest")
     for name in FILES:
