@@ -3,6 +3,7 @@
 #[path="src/core.rs"] mod core;
 #[path="src/archive.rs"] mod archive;
 #[path="src/board.rs"] mod board;
+#[path="src/chart_text.rs"] mod chart_text;
 #[path="src/economy.rs"] mod economy;
 #[path="src/history.rs"] mod history;
 #[path="src/journal.rs"] mod journal;
@@ -69,6 +70,13 @@ fn main(){
             let mut bytes=0;
             for rank in ranks{let points=board::trend_coords(black_box(&board.rows),rank,lo,hi,size);
                 for y in 0..size.rows(){for x in 0..size.columns(){bytes+=board::tile_path(&points,size,x,y).len();}}
+            }
+            bytes
+        });
+        measure(&format!("five bounded trends {size:?}"),50,||{
+            let mut bytes=0;
+            for rank in ranks{let points=board::trend_coords(black_box(&board.rows),rank,lo,hi,size);
+                bytes+=chart_text::bounded_svg_tiles(&points,size).iter().map(String::len).sum::<usize>();
             }
             bytes
         });

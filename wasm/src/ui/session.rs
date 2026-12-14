@@ -76,7 +76,7 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     }
     if let Some(p)=plot{
         text(root,&lf!("{} observations · {} plotted segments","Наблюдений: {} · сегментов на графике: {}",p.count,p.segment_count()),TextStyle::Body,None)?;
-        chart_size_button(root,size,is_text)?;
+        chart_size_button(root,size,is_text,false)?;
         text(root,&lf!("Upper bound: {} coins","Верхняя граница: {} монет",p.max),TextStyle::Label,Some(ICE))?;
         if is_text{
             let (cols,lines)=match size{PlotSize::Compact=>(42,4),PlotSize::Wide=>(72,8)};

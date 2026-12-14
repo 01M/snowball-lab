@@ -6,13 +6,13 @@ use crate::{
     TREND_CHART, ICE, GREEN, GOLD, display_span, grouped, history_controls,
     receipt_label, russian, signed_ui, tr,
 };
-use crate::board::{Metric, PlotSize, trend_range, utc, window_rows};
+use crate::board::{Coverage, Metric, PlotSize, trend_range, utc, window_rows};
 use crate::history::display_rank;
 use crate::sunbird::plugin::{host::now, ui::{Node, TextStyle}};
 use std::rc::Rc;
 use super::components::{
     cell, chart_size_button, compact_column, divider, fractional_bar, grid,
-    grid_metrics, grid_node, metric_column, text, trend,
+    grid_metrics, grid_node, metric_column, row, text, trend,
 };
 
 fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
@@ -31,7 +31,7 @@ fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
     }
     if let Some(s)=history::rank_summary(&rows){
         let last=format!("#{}",s.last);let best=format!("#{}",s.best);let worst=format!("#{}",s.worst);
-        let change=s.change.map_or("—".to_owned(),|v|if v==0{"0".into()}else{format!("{v:+}")});
+        let change=s.change.map_or("—".to_owned(),signed_ui);
         grid_metrics(root,4,&[("LAST OBSERVED",&last,ICE),("BEST OBSERVED",&best,GREEN),("WORST OBSERVED",&worst,GOLD),("RANK CHANGE",&change,match s.change{Some(v) if v>0=>GREEN,Some(v) if v<0=>GOLD,_=>ICE})])?;
         text(root,&lf!("{} retained observations · + means improved rank","Сохранено наблюдений: {} · плюс означает улучшение места",rows.len()),TextStyle::Muted,None)?;
     }
@@ -42,8 +42,8 @@ fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
         let change=index.checked_sub(1).map(|k|i64::from(rows[k].rank)-i64::from(r.rank));
         cell(&table,&utc(r.time),TextStyle::Body,None)?;
         cell(&table,&format!("#{}",r.rank),TextStyle::Body,Some(ICE))?;
-        cell(&table,&r.hits.to_string(),TextStyle::Body,None)?;
-        cell(&table,&change.map_or("—".to_owned(),|v|if v==0{"0".into()}else{format!("{v:+}")}),TextStyle::Body,match change{Some(v) if v>0=>Some(GREEN),Some(v) if v<0=>Some(GOLD),_=>None})?;
+        cell(&table,&grouped(u128::from(r.hits)),TextStyle::Body,None)?;
+        cell(&table,&change.map_or("—".to_owned(),signed_ui),TextStyle::Body,match change{Some(v) if v>0=>Some(GREEN),Some(v) if v<0=>Some(GOLD),_=>None})?;
     }
     history_controls(root,kind,p)?;
     root.insert(&table,None);text(root,"Historical personal responses · newest first. Refresh may shift rows as new observations arrive.",TextStyle::Muted,None)?;Ok(())
@@ -59,12 +59,12 @@ fn personal_rank_view(root:&Node,metric:Metric,latest:Option<u64>)->Result<(),St
         let rank=format!("#{}",r.rank);let score=grouped(u128::from(r.hits));
         grid(root,&[(if current{"YOUR RANK"}else{"YOUR RANK · HISTORICAL"},&rank,if current{ICE}else{GOLD}),(metric.label(),&score,if current{GREEN}else{GOLD})])?;
         let receipt=if BOARD_DETAILS.get(){receipt_label(r.time,now())}else{now().checked_sub(r.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("{} ago","{} назад",display_span(ms)))};
-        text(root,&format!("{} · {}",tr(if current{"From latest observed own response"}else{"Last known own rank; not verified for current table"}),receipt),TextStyle::Muted,None)?;
+        text(root,&format!("{} · {}",tr(if current{"From latest observed own response"}else{"Last known own rank; not verified for current table"}),receipt),
+            if current{TextStyle::Muted}else{TextStyle::Body},if current{None}else{Some(GOLD)})?;
     }else{text(root,"Your rank unavailable until an own leaderboard response in this category is observed.",TextStyle::Muted,None)?;}
     Ok(())
 }
 fn board_methodology(root:&Node,trends:bool)->Result<(),String>{
-    text(root,"Position scores, not individual player trajectories.",TextStyle::Muted,None)?;
     if BOARD_DETAILS.get(){
         if trends{text(root,"Lines connect retained observations; intermediate values are not measured. Window ends at last receipt.",TextStyle::Muted,None)?;}
         text(root,"Position totals, not individual player trajectories. Coins are balance, not lifetime earnings. Dense history is thinned at the retention limit.",TextStyle::Muted,None)?;
@@ -90,25 +90,37 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
     if let Some(first)=first{
         let span=last.time-first.time;
         let details=BOARD_DETAILS.get();
-        let coverage=match window.millis(){
-            Some(ms) if span<ms&&(details||ms-span>=60_000)=>" · partial coverage",
-            Some(ms) if span>ms&&(details||span-ms>=60_000)=>" · baseline older than requested window",
-            _=>"",
-        };
-        let duration=if details{locale::precise_duration(PREFERENCES.get().language,span)}else{display_span(span)};
-        text(root,&lf!("{} window · actual {}{}","Период {} · фактически {}{}",tr(window.label()),duration,tr(coverage)),TextStyle::Muted,None)?;
+        let coverage=board::coverage(window,span);
+        let warning=matches!(coverage,Coverage::Partial|Coverage::OlderBaseline);
+        let mut duration=if details||warning{locale::precise_duration(PREFERENCES.get().language,span)}else{display_span(span)};
+        // Do not display two identical rounded durations with a mismatch
+        // warning when the actual difference is below one second.
+        if warning&&window.millis().is_some_and(|ms|span.abs_diff(ms)<1000)&&span%1000!=0{
+            duration=lf!("{duration} + {}ms","{duration} + {} мс",span%1000);
+        }
+        let range=if coverage==Coverage::All{
+            lf!("All retained · actual {}","Все сохранённые · фактически {}",duration)
+        }else{lf!("Requested: {} · Actual: {}","Запрошено: {} · Фактически: {}",tr(window.label()),duration)};
+        text(root,&range,if warning{TextStyle::Heading}else{TextStyle::Body},if warning{Some(GOLD)}else{None})?;
+        match coverage{
+            Coverage::Partial=>text(root,"Partial coverage. Change uses only available observations.",TextStyle::Body,Some(GOLD))?,
+            Coverage::OlderBaseline=>text(root,"Baseline older than requested. Change covers the longer observed span.",TextStyle::Body,Some(GOLD))?,
+            _=>{},
+        }
         if details{text(root,&lf!("Baseline: {}","База: {}",utc(first.time)),TextStyle::Muted,None)?;}
-    }else{text(root,"Not enough distinct timestamps for changes in this window.",TextStyle::Muted,None)?;}
+    }else{text(root,"Not enough distinct timestamps for changes in this window.",TextStyle::Body,Some(GOLD))?;}
     if metric==Metric::Coins{text(root,"Coins are current balances, not lifetime earnings.",TextStyle::Muted,None)?;}
     text(root,"Window ends at last receipt.",TextStyle::Muted,None)?;
+    text(root,"Position scores, not individual player trajectories.",TextStyle::Body,None)?;
     if section==BoardSection::Trends{
     if let Some(first)=first{
         divider(root)?;text(root,"Score trends",TextStyle::Heading,Some(ICE))?;
-        let (size,is_text)=TREND_CHART.get();chart_size_button(root,size,is_text)?;
+        let (size,is_text)=TREND_CHART.get();chart_size_button(root,size,is_text,true)?;
         let ranks=[0,1,2,4,9];let (lo,hi)=trend_range(rows,&ranks);
-        text(root,&lf!("Shared scale: {lo:+} to {hi:+} {}","Общая шкала: {lo:+}…{hi:+} {}",tr(metric.unit())),TextStyle::Label,Some(ICE))?;
-        let scope=lf!("Elapsed: 0 → {} · {} observations","Время: 0 → {} · наблюдений: {}",display_span(last.time-first.time),rows.len());
+        text(root,&lf!("Shared scale: {} to {} {}","Общая шкала: {}…{} {}",signed_ui(lo),signed_ui(hi),tr(metric.unit())),TextStyle::Label,Some(ICE))?;
+        let scope=lf!("Elapsed: 0 → {} · {} observations","Время: 0 → {} · наблюдений: {}",display_span(last.time-first.time),grouped(rows.len() as u128));
         text(root,&scope,TextStyle::Muted,None)?;
+        text(root,"X = elapsed time. Lines connect retained observations; intermediate values are not measured.",TextStyle::Muted,None)?;
         let plots=grid_node(if size==PlotSize::Wide&&!is_text{2}else{1})?;
         for i in ranks{
             let panel=compact_column()?;
@@ -117,8 +129,14 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
             trend(&panel,rows,i,lo,hi,size,is_text)?;
             plots.insert(&panel,None);
         }
-        // Keep the odd final tiled chart at the same width; no technical text in the grid.
-        if size==PlotSize::Wide&&!is_text{plots.insert(&compact_column()?,None);}
+        // The sixth slot is real observation context, never a fake series.
+        if size==PlotSize::Wide&&!is_text{
+            let bounds=compact_column()?;
+            text(&bounds,"Observation bounds",TextStyle::Label,None)?;
+            text(&bounds,&lf!("Baseline: {}","База: {}",utc(first.time)),TextStyle::Body,None)?;
+            text(&bounds,&lf!("Latest: {}","Последнее: {}",utc(last.time)),TextStyle::Body,None)?;
+            plots.insert(&bounds,None);
+        }
         root.insert(&plots,None);
     }
         board_methodology(root,true)?;
@@ -126,11 +144,13 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
     }
     personal_rank_view(root,metric,Some(last.id))?;
     divider(root)?;
-    let table=grid_node(4)?;
-    for label in ["RANK",metric.label(),"RELATIVE SCORE","CHANGE"]{cell(&table,label,TextStyle::Label,None)?;}
+    let table=grid_node(3)?;
+    for label in ["POSITION / SCORE","RELATIVE SCORE","Δ SCORE"]{cell(&table,label,TextStyle::Label,None)?;}
     for (i,n) in last.scores.iter().enumerate(){
-        cell(&table,&format!("#{}",i+1),TextStyle::Body,Some(if i==0{GOLD}else{ICE}))?;
-        cell(&table,&grouped(u128::from(*n)),TextStyle::Heading,None)?;
+        let score=row()?;
+        text(&score,&format!("#{}",i+1),TextStyle::Body,Some(if i==0{GOLD}else{ICE}))?;
+        text(&score,&grouped(u128::from(*n)),TextStyle::Heading,None)?;
+        table.insert(&score,None);
         let c=metric_column()?;fractional_bar(&c,"RELATIVE SCORE",*n,last.scores[0],5)?;table.insert(&c,None);
         let d=first.map(|p|i64::from(*n)-i64::from(p.scores[i]));
         cell(&table,&d.map_or("—".to_owned(),signed_ui),TextStyle::Body,match d{Some(v) if v>0=>Some(GREEN),Some(v) if v<0=>Some(GOLD),_=>None})?;

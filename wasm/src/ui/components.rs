@@ -1,6 +1,6 @@
 //! Shared UI construction and chart rendering. No runtime state ownership.
-use crate::{Hook, ICE, GOLD, tr, russian, ui_state, chart_text};
-use crate::board::{Snapshot, PlotSize, inventory_fill, trend_coords, tile_path};
+use crate::{Hook, ICE, GOLD, tr, ui_state, chart_text};
+use crate::board::{Snapshot, PlotSize, inventory_fill, trend_coords};
 use crate::sunbird::plugin::{
     types::Icon,
     ui::{Align, Badge, Button, ButtonStyle, Component, Node, Progress, Scroll, Space, Stack, Text, TextStyle, UiError},
@@ -142,14 +142,16 @@ pub(crate) fn fractional_bar(parent:&Node,label:&str,value:u32,max:u32,slots:u32
     }
     parent.insert(&r,None);Ok(())
 }
-pub(crate) fn chart_size_button(root:&Node,size:PlotSize,is_text:bool)->Result<(),String>{
+pub(crate) fn chart_size_button(root:&Node,size:PlotSize,is_text:bool,bounded:bool)->Result<(),String>{
     let controls=row()?;
     for (tag,label,active) in [(Hook::ChartSizeToggle,"Wide",!is_text&&size==PlotSize::Wide),(Hook::ChartCompact,"Compact",!is_text&&size==PlotSize::Compact),(Hook::ChartTextToggle,"Text",is_text)]{
         controls.insert(&node(tag,button(label,active))?,None);
     }
     root.insert(&controls,None);
     if is_text{text(root,"Text charts · approximate resolution",TextStyle::Muted,None)?;}
-    else{text(root,"SVG may disappear during long sessions. Switch to Text if blank.",TextStyle::Muted,Some(GOLD))?;}
+    else if bounded{
+        text(root,"Quantized SVG · fixed palette. Use Text if blank or too coarse.",TextStyle::Muted,None)?;
+    }else{text(root,"SVG may disappear during long sessions. Switch to Text if blank.",TextStyle::Muted,Some(GOLD))?;}
     Ok(())
 }
 /// The renderer fixes each SVG icon at 20px, so compose a bounded tile grid.
@@ -173,6 +175,7 @@ pub(crate) fn trend(parent:&Node,rows:&[Snapshot],rank:usize,lo:i64,hi:i64,size:
         let graph=chart_text::render(std::slice::from_ref(&points),(size.width(),size.height()),cols,lines);
         text(parent,&graph,TextStyle::Code,None)
     }else{
-        plot_grid(parent,size,|x,y|format!(r#"<path d="{}" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>"#,tile_path(&points,size,x,y)))
+        let mut tiles=chart_text::bounded_svg_tiles(&points,size).into_iter();
+        plot_grid(parent,size,|_,_|tiles.next().expect("fixed plot tile count"))
     }
 }

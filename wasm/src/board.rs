@@ -150,6 +150,17 @@ pub fn inventory_fill(value:u32,max:u32,slots:u32,i:u32)->u32{
     let base=u64::from(i)*u64::from(max)*1000;
     (total.saturating_sub(base)/u64::from(max)).min(1000) as u32
 }
+/// Classify the actual distinct receipt span, not the requested filter.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Coverage{All,Exact,Partial,OlderBaseline}
+pub fn coverage(window:Window,span:u64)->Coverage{
+    match window.millis(){
+        None=>Coverage::All,
+        Some(ms) if span<ms=>Coverage::Partial,
+        Some(ms) if span>ms=>Coverage::OlderBaseline,
+        Some(_)=>Coverage::Exact,
+    }
+}
 /// Use actual receipt times. Ignore earlier segments after a backward clock jump.
 pub fn window_rows(rows:&[Snapshot],window:Window)->&[Snapshot]{
     let Some(last)=rows.last() else{return rows;};
@@ -210,12 +221,10 @@ pub fn trend_coords(rows:&[Snapshot],rank:usize,lo:i64,hi:i64,size:PlotSize)->Ve
 /// Clip each segment against both tile axes. Adjacent tiles share exactly
 /// the same boundary intersection. Equal-X transitions (same receipt time
 /// or quantization) remain vertical lines. No cross-run interpolation.
-pub fn tile_path(points:&[(u32,u32)],size:PlotSize,col:u32,row:u32)->String{
-    use std::fmt::Write as _;
-    if col>=size.columns()||row>=size.rows(){return String::new();}
+pub(crate) fn tile_segments(points:&[(u32,u32)],size:PlotSize,col:u32,row:u32,mut emit:impl FnMut((f64,f64),(f64,f64))){
+    if col>=size.columns()||row>=size.rows(){return;}
     let left_i=col*24;let top_i=row*24;
     let left=f64::from(left_i);let top=f64::from(top_i);
-    let mut path=String::new();
     for w in points.windows(2){
         let ((x0,y0),(x1,y1))=(w[0],w[1]);
         if x1<x0||(x0==x1&&y0==y1){continue;}
@@ -238,9 +247,18 @@ pub fn tile_path(points:&[(u32,u32)],size:PlotSize,col:u32,row:u32)->String{
         }
         if !inside||t0>=t1{continue;}
         let local=|t:f64|((x+dx*t-left).clamp(0.0,24.0),(y+dy*t-top).clamp(0.0,24.0));
-        let (ax,ay)=local(t0);let (bx,by)=local(t1);
-        let _=write!(path,"M{ax:.2} {ay:.2} L{bx:.2} {by:.2} ");
+        emit(local(t0),local(t1));
     }
+}
+/// Exact historical renderer retained for regression tests and the paired
+/// synthetic benchmark. The live leaderboard uses a finite SVG palette.
+#[allow(dead_code)]
+pub fn tile_path(points:&[(u32,u32)],size:PlotSize,col:u32,row:u32)->String{
+    use std::fmt::Write as _;
+    let mut path=String::new();
+    tile_segments(points,size,col,row,|(ax,ay),(bx,by)|{
+        let _=write!(path,"M{ax:.2} {ay:.2} L{bx:.2} {by:.2} ");
+    });
     path
 }
 #[cfg(test)]
@@ -248,6 +266,20 @@ mod tests{
     use super::*;
     const RAW:&str="🥇 <@1> · **4395** hits\n🥈 <@2> · **2829** hits\n🥉 <@3> · **2670** hits\n**4.** <@4> · **2635** hits\n**5.** <@5> · **2055** hits\n**6.** <@6> · **1618** hits\n**7.** <@7> · **1611** hits\n**8.** <@8> · **1436** hits\n**9.** <@9> · **799** hits\n**10.** <@10> · **770** hits";
     fn snap(id:u64)->Snapshot{Snapshot{id,time:1796184404584,scores:parse_scores(RAW).unwrap()}}
+    #[test]fn coverage_compares_actual_span_without_rounding(){
+        assert_eq!(coverage(Window::H1,3_600_000),Coverage::Exact);
+        assert_eq!(coverage(Window::H1,3_599_999),Coverage::Partial);
+        assert_eq!(coverage(Window::H1,3_600_001),Coverage::OlderBaseline);
+        assert_eq!(coverage(Window::H1,116_880_000),Coverage::OlderBaseline);
+        assert_eq!(coverage(Window::All,116_880_000),Coverage::All);
+        for window in Window::ALL{
+            if let Some(ms)=window.millis(){
+                assert_eq!(coverage(window,ms),Coverage::Exact);
+                assert_eq!(coverage(window,ms-1),Coverage::Partial);
+                assert_eq!(coverage(window,ms+1),Coverage::OlderBaseline);
+            }
+        }
+    }
     #[test]fn known_format(){let s=parse_scores(RAW).unwrap();assert_eq!(s,[4395,2829,2670,2635,2055,1618,1611,1436,799,770]);assert_eq!(parse_personal("Your rank: #63 (38 hits)",&s),Some(Personal{rank:63,hits:38}));}
     #[test]fn invalid_rows(){for s in [RAW.replace("**4.**","**5.**"),RAW.replace("**770**","**900**"),RAW.replace("<@10>","unknown"),RAW.replace(" · "," "),format!("{RAW}\nextra")]{assert!(parse_scores(&s).is_none());}assert!(parse_scores(RAW.lines().next().unwrap()).is_none());}
     #[test]fn duplicate_player_rejected_in_all_categories(){

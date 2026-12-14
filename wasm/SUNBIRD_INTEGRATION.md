@@ -91,3 +91,7 @@ No SDK or grant changes. dev.21 uses raw u32 event tags (fixed Hook IDs for long
 ### dev.22 — Overview and Shop layout
 
 Use direct primary KPI row, common upgrade card (fresh MAX badge and no redundant full progress, partial progress retained), and offer-first Shop. No guest width or viewport APIs assumed. CI #160 passed on dev.21; dev.22 CI/host acceptance pending. Verify combined R2–R4 on Phoenix, including stale, missing/mismatched shop, partial and MAX states.
+
+### dev.23 — Leaderboard and finite SVG assets
+
+Current Sunbird SDK pin unchanged. Leaderboard SVG candidate quantizes simple clipped segments into 325 canonical pairs/dots and complex tiles into 256 masks; same tile count and independent Text mode. No claim that all 581 slots are free or that it fixes the global registry. Exact historical path generation retained for tests/native benchmark, not active Trends. Verify actual quality, seams, sparse/dense data, blank charts and repeated updates on real host. See CHART_RENDERING.md. dev.22 CI #161 passed, one unused import removed; dev.23 CI/host pending.

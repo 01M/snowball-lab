@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.1-dev.23 — R5: leaderboard and bounded SVG trends (development)
+
+- Show requested versus actual observation coverage prominently, with explicit warnings for partial coverage or an older baseline. Keep changes tied to position scores, not player rank or lifetime earnings.
+- Compact score table from four to three columns, preserve relative score bars and missing baseline semantics, distinguish historical own rank, group saved scores and rank changes.
+- Use grouped shared scale, real elapsed time and observation bounds in Trends. Replace dynamic leaderboard SVG paths with a fixed palette of at most 581 bodies: 325 quantized single segments/dots and 256 complex-tile occupancy masks. Keep independent Text charts; Session balance renderer remains unchanged. This bounds only our trend asset identities, not host registry occupancy or rendering quality.
+- Add native coverage/palette/layout-geometry tests and a synthetic bounded trend benchmark alongside the exact historical renderer. Remove unused import from dev.22.
+- dev.22 CI #161 passed 269 native tests, 12 manifest tests, both benches and WASM. dev.23 CI and combined host acceptance pending; no model, observer, storage, SDK or grant changes.
+
 ## 2.2.1-dev.22 — R4: account dashboard and shop (development)
 
 - Lead Overview with prominent balance/hit totals in a direct wrapping row, retain inventory/accuracy indicators, remove redundant fill percentage and compact current segment into a single summary row. Keep freshness, missing effect and historical warnings.
