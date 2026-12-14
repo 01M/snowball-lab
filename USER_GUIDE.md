@@ -4,7 +4,7 @@
 
 [Install the stable version](README.md#-get-started) · [Stable release notes](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) · [Report a problem](https://github.com/01M/snowball-lab/issues/new/choose)
 
-This guide covers the published 2.2.0 release first, with the differences for the unpublished 2.2.1 candidate in a separate section. Install the stable version unless intentionally testing the [development candidate](wasm/NEXT.md). Snowball Lab observes the game; it does not play or buy upgrades for you.
+This guide covers the published 2.2.0 release first, with the differences for the published 2.2.1-rc.1 prerelease in a separate section. Install the stable version unless intentionally testing the [prerelease](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.1). Snowball Lab observes the game; it does not play or buy upgrades for you.
 
 ## First use
 
@@ -64,9 +64,9 @@ These are expected results, not guaranteed game rewards. The model excludes netw
 
 Personal comparison needs compatible MAX stats and enough eligible retained observations (at least 10 accepted throws and a 60-second receipt span). Rates include pauses. The comparison uses a matching model span; ratios may exceed 100% and are not hard limits. If evidence is insufficient, read the unavailable reason; the independent reference projection still works.
 
-## 2.2.1 development candidate
+## 2.2.1-rc.1 prerelease
 
-The stable instructions above describe 2.2.0. The unpublished 2.2.1-dev.35 candidate passed full CI; its exact artifact and remaining host acceptance are in [NEXT.md](wasm/NEXT.md). It requires current Sunbird/Phoenix desktop Prerelease with native `settings.define-shortcuts`; published Sunbird stable 0.8.2 lacks that import. Do not install the candidate on that host.
+The stable instructions above describe 2.2.0. The published [2.2.1-rc.1 prerelease](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.1) passed full release CI and package verification, following agreed dev.36 host acceptance. Download snowball-lab.wasm from the release assets and update in place. Exact RC launch has not separately been confirmed; see [NEXT.md](wasm/NEXT.md). It requires current Sunbird/Phoenix desktop Prerelease with native `settings.define-shortcuts`; published Sunbird stable 0.8.2 lacks that import. Do not install the candidate on that host.
 
 - Overview and Session → Segments: use the **Live updates** switch to redraw accepted local observations without pressing Refresh. It is off by default, resets when the panel closes, pauses on older segment pages and does not update graphs or economy editors automatically. Snapshot age is evaluated at redraw, not continuously.
 - Overview and Shop: verified shop effects take precedence. A compatible dated shovel estimate is labelled reference; conflicting evidence remains unavailable. Shop displays known levels without a shop response; current purchase offers still need a matching shop.

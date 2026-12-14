@@ -1,16 +1,16 @@
 # Current development handoff — main
 
-**Updated 2026-12-14. Read this first.** Replace this short file when the candidate or next task changes. Historical notes are not a list of things to redo.
+**Updated 2026-12-15. Read this first.** Replace this short file when the candidate or next task changes. Historical notes are not a list of things to redo.
 
 ## 1. Goal and immediate next action
 
-Finish the redesigned and architecturally simplified Snowball Lab 2.2.1. **The dev.35 switch overlap is visually resolved on dev.36** (six maintainer screenshots, 2026-12-14). All five main destinations opened; sampled Overview, Scores, Segments, Saved analytics, Shop and Diagnostics Status have no blocking visual defect. No new code/build needed from these screenshots. Maintainer confirmed all four requested functional checks passed on dev.36. The agreed visual and functional smoke is complete. Maintainer explicitly approved v2.2.1-rc.1 as a GitHub prerelease, retaining stable v2.2.0. RC source changes only version metadata; tag workflow now supports RC drafts, derives guest dependency identity from its own CI build, collects and verifies all three assets. Tag v2.2.1-rc.1 points to f030ba39ae956c41c4441f9777062dbead0a248b. CI #184 and all three jobs of [release workflow](https://github.com/01M/snowball-lab/actions/runs/49387562402) passed. The verified draft is ready; next action is manual prerelease publication (not Latest). No new build required. Public release API still returns 404 for the draft; verification is based on the successful authenticated workflow and exact PASS log. The connector cannot publish it.
+**RC milestone complete.** [v2.2.1-rc.1](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.1) was published 2026-12-14 21:51:31 UTC (15 December MSK). GitHub API confirms draft=false, prerelease=true, all three uploaded asset digests match verified release evidence; Latest remains v2.2.0 and distribution ref remains 86ad8573adf2e2ee97a4f5f072d36e21b52f382d. dev.36 passed agreed visual and four functional checks; RC application code differs only by version. RC tag f030ba39ae956c41c4441f9777062dbead0a248b passed CI #184 and all three [release workflow](https://github.com/01M/snowball-lab/actions/runs/49387562402) jobs. No immediate development or publication task remains. Exact RC host launch has not separately been confirmed; optional startup smoke on current Prerelease, not a repeat of full acceptance. Next milestone: compatible stable Sunbird with native shortcut import, then explicit stable release decision.
 
 Do not reopen redesign R1–R9, repeat old research, optimize RAM, add T08/T09/T11/T13, or rebuild unchanged code merely because a new session started. No intermediate installs. Fix only demonstrated regressions in one coherent batch. If no blocker remains, prepare the release decision (not automatic publication).
 
-## RC draft identity (verified 2026-12-14 UTC)
+## Published RC identity (verified 2026-12-14 UTC)
 
-- [Draft](https://github.com/01M/snowball-lab/releases/tag/untagged-300fbdafc4ac2ae5eb3b); authenticated draft job 152005561737 passed the matching prerelease channel and all three asset checks.
+- [Published prerelease](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.1); authenticated draft job 152005561737 passed the matching prerelease channel and all three asset checks.
 - WASM: 471,592 bytes, SHA-256 `57e0df272f91fc77726976d4ad4e073fb45ad37d13f3e15186592d96896df002`.
 - THIRD_PARTY_LICENSES.zip: 4,446,329 bytes, SHA-256 `7adb651b931a01bc5d522a2623db2b1c2a578a8d8db3529ab686edae6ea37066`; 43 guest registry packages inventoried.
 - 289 native tests, 12 manifest tests, both benchmarks and component verified. RC binary has not separately been host-tested; source differs from accepted dev.36 only by version. Latest published stable API confirms v2.2.0.
@@ -56,7 +56,7 @@ If the user is MAX, do not demand a new account for non-MAX Planner strategies: 
 ## 4. Decision after acceptance
 
 - If a defect: classify host limitation vs guest bug, inspect the smallest relevant path, batch fixes; preflight + full CI; ask only for targeted recheck.
-- Agreed smoke passed. Maintainer approved RC publication only. Latest published Sunbird is still v0.8.2 (checked 2026-12-14); it lacks the native shortcut import. RC draft preparation and verification completed; publish as prerelease, never Latest. No stable publication until a compatible stable Sunbird exists. **Do not publish 2.2.1 or change distribution automatically.** Native shortcut import makes the candidate prerelease-dependent until a compatible stable Sunbird exists. Recheck upstream actual tagged WIT, not just version; Maintainer has approved this RC publication; the release-specific license/source notice bundle is verified. The release workflow and verifier accept RC tags with explicit prerelease flags; the distribution workflow still accepts only stable versions. Preserve v2.2.0 meanwhile.
+- Agreed smoke passed. Maintainer approved RC publication only. Latest published Sunbird is still v0.8.2 (checked 2026-12-14); it lacks the native shortcut import. RC publication completed as prerelease, not Latest. No stable publication until a compatible stable Sunbird exists. **Do not publish 2.2.1 or change distribution automatically.** Native shortcut import makes the candidate prerelease-dependent until a compatible stable Sunbird exists. Recheck upstream actual tagged WIT, not just version; Maintainer has approved this RC publication; the release-specific license/source notice bundle is verified. The release workflow and verifier accept RC tags with explicit prerelease flags; the distribution workflow still accepts only stable versions. Preserve v2.2.0 meanwhile.
 - If user explicitly changes goal, update this handoff to reflect it.
 
 ## 5. Source map and boundaries

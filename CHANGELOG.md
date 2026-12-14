@@ -2,10 +2,10 @@
 
 Development entries record evidence at their named versions; current status is in [NEXT.md](wasm/NEXT.md). Published release notes are on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
 
-## 2.2.1-rc.1 — prerelease candidate
+## 2.2.1-rc.1 — published prerelease
 
 - Maintainer approved separate prerelease after dev.36 passed the agreed visual and functional smoke. Application source unchanged except version metadata. Stable v2.2.0 distribution unchanged.
-- Release tooling accepts exact RC tags, checks matching draft channel, derives the notice identity from the actual fresh guest build, and collects/verifies all three assets before manual prerelease publication. RC CI/tag/draft status pending.
+- Release tooling accepts exact RC tags, checks matching draft channel, derives the notice identity from the actual fresh guest build, and collects/verifies all three assets before manual prerelease publication. [Published 2026-12-14 UTC](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.1) after successful [release workflow](https://github.com/01M/snowball-lab/actions/runs/49387562402); 289 native tests, 12 manifest tests, both benchmarks and three release assets verified. Latest remains v2.2.0.
 
 ## 2.2.1-dev.36 — live-switch layout correction (development)
 
