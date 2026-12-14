@@ -4,7 +4,7 @@
 
 ## 1. Goal and immediate next action
 
-Finish the redesigned and architecturally simplified Snowball Lab 2.2.1. **The dev.35 switch overlap is visually resolved on dev.36** (six maintainer screenshots, 2026-12-14). All five main destinations opened; sampled Overview, Scores, Segments, Saved analytics, Shop and Diagnostics Status have no blocking visual defect. No new code/build needed from these screenshots. Complete only remaining functional smoke, then resolve release channel compatibility.
+Finish the redesigned and architecturally simplified Snowball Lab 2.2.1. **The dev.35 switch overlap is visually resolved on dev.36** (six maintainer screenshots, 2026-12-14). All five main destinations opened; sampled Overview, Scores, Segments, Saved analytics, Shop and Diagnostics Status have no blocking visual defect. No new code/build needed from these screenshots. Maintainer confirmed all four requested functional checks passed on dev.36. The agreed visual and functional smoke is complete; resolve release channel compatibility before packaging or publication.
 
 Do not reopen redesign R1–R9, repeat old research, optimize RAM, add T08/T09/T11/T13, or rebuild unchanged code merely because a new session started. No intermediate installs. Fix only demonstrated regressions in one coherent batch. If no blocker remains, prepare the release decision (not automatic publication).
 
@@ -21,11 +21,11 @@ Do not reopen redesign R1–R9, repeat old research, optimize RAM, add T08/T09/T
 | WASM identity | Verify the extracted binary against its own SHA256SUMS.txt; exact binary hash not printed in retrieved job log |
 | SDK/toolchain | Existing SDK pin `1bdb51fca03045775a9509744d8b0505ead288ba`, SDK 0.8.2; Rust nightly-2026-11-20; Binaryen 134.a |
 | Actual host prerequisite | Current rolling Prerelease [3317fb429](https://github.com/sunbird-tools/sunbird/releases/tag/prerelease-build) (observed 2026-12-14 16:32 UTC) or newer with settings.define-shortcuts. Published stable v0.8.2 lacks the import. New host corrects front-account detection; UI and settings WIT and native switch rendering unchanged versus previous prerelease. No SDK bump solely for this host update. |
-| Host acceptance | dev.36 visual smoke passed for six sampled views on reported host `2026.12.13.2307-7c56b1d0`. Not the newer rolling build 3317fb429. Functional checks remain. |
+| Host acceptance | dev.36 visual smoke passed for six sampled views on reported host `2026.12.13.2307-7c56b1d0`. Not the newer rolling build 3317fb429. Maintainer subsequently confirmed the four agreed functional checks passed; exact host for that subsequent report was not restated. |
 
 Historical dev.35 CI #180 and documentation-only CI #181 are green but superseded for installation. No new code change is justified by current screenshots.
 
-## 3. One combined host smoke
+## 3. Completed host smoke and evidence
 
 Before update, close Phoenix normally, preserve and back up current plugin storage. Update in place under the same plugin identity. Extract the verified dev.36 CI ZIP and verify its WASM hash against its own SHA256SUMS.txt (not the historical dev.35 digest or ZIP digest). Record the actual Sunbird/Phoenix version. No destructive reset, synthetic real-account events or forced account switch.
 
@@ -42,14 +42,14 @@ Before update, close Phoenix normally, preserve and back up current plugin stora
 - Overview and Segments: standalone Switch no longer overlaps text; both shown off. Balance 533,861; hits 52,431; inventory 35/35; displayed shovel effect 6. Segments shows 20 retained segments and local UTC+03:00 timestamps. No claim of complete retention or verified live callback.
 - Scores: all ten rows visible, own rank #8; requested 24h / actual 50h39m20s explicitly warned. Saved analytics: 17,762 cumulative observations, +138,018 earned, zero spent/purchases, 1,024 retained observations, 11 plotted segments, Text/Observations. No axis-switch test inferred.
 - Shop: all 30 levels completed. Diagnostics: 0 UI errors since load, 0/8 storage records to inspect, 1 accepted and verified self stats, zero rejected/duplicates/cooldowns; reported host above. These are sampled indicators, not durable-storage proof.
-- Remaining functional smoke: Live on/off and ordinary accepted change without Refresh; applied Endgame settings (MAX account, no new account required); native shortcut enable/edit/use/disable and restart retention; chart axis switch if not yet tested. No repeated screenshots required unless a new defect appears.
+- Maintainer explicitly confirmed all four requested functional checks passed: Live updates without Refresh and disable; Endgame parameter edits and Apply; Time/Observations axis switching; shortcut enable/use/disable. This closes the agreed acceptance checklist. Native editor key editing, restart-specific retention, non-MAX Planner calculations, real account switching and the newest rolling host were not separately confirmed. Do not demand redundant tests or infer exhaustive acceptance.
 
 If the user is MAX, do not demand a new account for non-MAX Planner strategies: native fixtures cover these; mark untested host cases. If actual account switch is not naturally available, record the gap rather than disrupt the account. Screenshots only for a new visual defect or when needed to establish an ambiguous result. One compact report of A–E (pass/fail/untested plus defect details) is enough. Prior memory stress test was declined; do not reopen it without new evidence.
 
 ## 4. Decision after acceptance
 
 - If a defect: classify host limitation vs guest bug, inspect the smallest relevant path, batch fixes; preflight + full CI; ask only for targeted recheck.
-- If smoke passes: report release-ready source and remaining compatibility decision. **Do not publish 2.2.1 or change distribution automatically.** Native shortcut import makes the candidate prerelease-dependent until a compatible stable Sunbird exists. Recheck upstream actual tagged WIT, not just version; explicit maintainer approval required for prerelease-only distribution. Prepare release-specific license/source notice bundle and use existing release tooling only after the release decision. Existing draft workflow and verifier target stable releases; a prerelease-only distribution requires a separate approved tooling path. Preserve v2.2.0 meanwhile.
+- Agreed smoke passed. Next action: resolve release channel compatibility. Latest published Sunbird is still v0.8.2 (checked 2026-12-14); it lacks the native shortcut import. Recommend a separately approved prerelease distribution if releasing now, or defer stable publication until compatible stable Sunbird is available. **Do not publish 2.2.1 or change distribution automatically.** Native shortcut import makes the candidate prerelease-dependent until a compatible stable Sunbird exists. Recheck upstream actual tagged WIT, not just version; explicit maintainer approval required for prerelease-only distribution. Prepare release-specific license/source notice bundle and use existing release tooling only after the release decision. Existing draft workflow and verifier target stable releases; a prerelease-only distribution requires a separate approved tooling path. Preserve v2.2.0 meanwhile.
 - If user explicitly changes goal, update this handoff to reflect it.
 
 ## 5. Source map and boundaries
