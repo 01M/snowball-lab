@@ -47,7 +47,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback, PlannerIntervalSlider, EndgameIntervalSlider, EndgameBallsSlider, ScenarioApply, PlannerHorizonSelect, EndgameHorizonSelect, PlannerGoalSegment, PlannerPolicySegment, EndgamePolicySegment, LanguageRadio, ComposerCheckbox, PerfCheckbox, SessionUtc, SessionLocal, BalanceTimeAxis, BalanceObservationAxis, LiveToggle, LiveRedraw, MainTabs }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback, PlannerIntervalSlider, EndgameIntervalSlider, EndgameBallsSlider, ScenarioApply, PlannerHorizonSelect, EndgameHorizonSelect, PlannerGoalSegment, PlannerPolicySegment, EndgamePolicySegment, LanguageRadio, ComposerCheckbox, PerfCheckbox, SessionUtc, SessionLocal, BalanceTimeAxis, BalanceObservationAxis, LiveToggle, LiveRedraw, MainTabs, BoardSectionTabs, SessionSectionTabs, EconomySectionTabs, DiagnosticSectionTabs, BoardMetricTabs, BoardWindowTabs, ChartModeTabs, SessionClockTabs, BalanceScopeTabs, BalanceAxisTabs, JournalFilterTabs, ArchiveFilterTabs, PlannerPaneTabs, PlannerUpgradeTabs }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -229,7 +229,7 @@ macro_rules! lf {
 }
 fn notify(value:&str){toast(tr(value));}
 mod ui;
-use ui::components::{node, stack, compact_column, row, text, divider, button, grid};
+use ui::components::{node, stack, compact_column, row, text, divider, button, choice_group, grid};
 use ui::economy::{economy_view, endgame_press, planner_press, scenario_apply, scenario_input, ScenarioDraft};
 use ui::diagnostics::{DIAGNOSTIC_SECTIONS, copy_diagnostics, diagnostics_view, performance_press, performance_checked};
 use ui::overview::{OverviewLive, overview_metrics, overview_receipt, overview_view};
@@ -350,43 +350,74 @@ fn planner_observe(){
     // A revalidation that clears invalid evidence still completed its work.
     perf_end(ticket,performance::Metric::Revalidate,true,0);
 }
-// Only destinations belong to the persistent secondary navigation.
-// Use a single wrapping row of direct siblings, not nested wrapping rows.
-// The host may wrap long localized labels on narrow windows.
+// Each native selection is restricted to the same actions as its button fallback.
+fn selection_members(group:Hook)->Option<&'static [Hook]>{
+    use Hook::*;
+    Some(match group{
+        BoardSectionTabs=>&[BoardScores,BoardTrends,BoardHistory],
+        SessionSectionTabs=>&[SessionReview,SessionAnalytics,SessionJournal],
+        EconomySectionTabs=>&[EconomyShop,EconomyPlanner,EconomyEndgame,EconomyCatalog,EconomyCompare,EconomySimulation,EconomyTiming],
+        DiagnosticSectionTabs=>&[DiagnosticStatus,DiagnosticStorage,DiagnosticPerformance,DiagnosticSettings],
+        BoardMetricTabs=>&[BoardHits,BoardCoins,BoardPelted],
+        BoardWindowTabs=>&[Board15m,Board1h,Board6h,Board24h,BoardAll],
+        ChartModeTabs=>&[ChartSizeToggle,ChartCompact,ChartTextToggle],
+        SessionClockTabs=>&[SessionUtc,SessionLocal],
+        BalanceScopeTabs=>&[Balance15m,Balance1h,BalanceAll,BalanceCurrent],
+        BalanceAxisTabs=>&[BalanceTimeAxis,BalanceObservationAxis],
+        JournalFilterTabs=>&[JournalFilterAll,JournalFilterThrows,JournalFilterCollects,JournalFilterPurchases,JournalFilterStats],
+        ArchiveFilterTabs=>&[ArchiveFilterAll,ArchiveFilterThrows],
+        PlannerPaneTabs=>&[PlannerStrategyPane,PlannerForecastPane,PlannerPaybackPane],
+        PlannerUpgradeTabs=>&[PlannerPayback0,PlannerPayback1,PlannerPayback2,PlannerPayback3],
+        PlannerGoalSegment=>&[PlannerHits,PlannerCoins,PlannerMax],
+        PlannerPolicySegment=>&[PlannerCollectAny,PlannerCollectFull],
+        EndgamePolicySegment=>&[EndgameCollectAny,EndgameCollectFull],
+        _=>return None,
+    })
+}
+fn selection_event(group:Hook,event:Event)->Option<(Hook,Event)>{
+    let Some(members)=selection_members(group) else{return Some((group,event));};
+    let Event::Input(raw)=event else{return None;};
+    let id=raw.parse::<u32>().ok()?;
+    if raw!=id.to_string(){return None;}
+    let selected=Hook::try_from(id).ok()?;
+    members.contains(&selected).then_some((selected,Event::Press))
+}
 fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
-    if !matches!(screen,Hook::Leaderboard|Hook::Session|Hook::Economy|Hook::Diagnostics){return Ok(None);}
-    let nav=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
-    match screen{
+    let (group,items):(Hook,Vec<(Hook,&str,bool)>)=match screen{
         Hook::Leaderboard=>{
             let section=account_state(|owned|read_field(&owned.board_section,|s|*s));
-            for (tag,s,label) in BOARD_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
+            (Hook::BoardSectionTabs,BOARD_SECTIONS.into_iter().map(|(tag,s,label)|(tag,label,s==section)).collect())
         },
         Hook::Session=>{
             let section=account_state(|owned|read_field(&owned.session_section,|s|*s));
-            for (tag,s,label) in SESSION_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
+            (Hook::SessionSectionTabs,SESSION_SECTIONS.into_iter().map(|(tag,s,label)|(tag,label,s==section)).collect())
         },
         Hook::Economy=>{
             let section=account_state(|owned|read_field(&owned.economy_section,|s|*s));
-            for (tag,s,label) in ECONOMY_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
+            (Hook::EconomySectionTabs,ECONOMY_SECTIONS.into_iter().map(|(tag,s,label)|(tag,label,s==section)).collect())
         },
         Hook::Diagnostics=>{
-            for (tag,label) in DIAGNOSTIC_SECTIONS{nav.insert(&node(tag,button(label,account_state(|owned|owned.diagnostic_section.get())==tag))?,None);}
+            let section=account_state(|owned|owned.diagnostic_section.get());
+            (Hook::DiagnosticSectionTabs,DIAGNOSTIC_SECTIONS.into_iter().map(|(tag,label)|(tag,label,tag==section)).collect())
         },
-        _=>{},
-    }
+        _=>return Ok(None),
+    };
+    let nav=compact_column()?;
+    choice_group(&nav,group,&items)?;
     Ok(Some(nav))
 }
-// Filters belong to the scrollable leaderboard content, not the modal chrome.
-// Category and window are independent choices; history has no window filter.
+// Compact, independent choices. No period selector for personal rank history.
 fn leaderboard_filters(root:&Node)->Result<(),String>{
-    let controls=node(Hook::Static,Component::Row(stack(Space::Sm,Align::Center,true)))?;
+    let controls=row()?;
     let metric=account_state(|owned|read_field(&owned.board_metric,|m|*m));
     text(&controls,"Metric",TextStyle::Label,None)?;
-    for (tag,m) in METRIC_TABS{controls.insert(&node(tag,button(m.label(),m==metric))?,None);}
+    let metrics=METRIC_TABS.map(|(tag,m)|(tag,m.label(),m==metric));
+    choice_group(&controls,Hook::BoardMetricTabs,&metrics)?;
     if account_state(|owned|read_field(&owned.board_section,|s|*s!=BoardSection::History)){
         text(&controls,"Period",TextStyle::Label,None)?;
         let window=account_state(|owned|read_field(&owned.board_window,|w|*w));
-        for (tag,w) in WINDOW_TABS{controls.insert(&node(tag,button(w.label(),w==window))?,None);}
+        let windows=WINDOW_TABS.map(|(tag,w)|(tag,w.label(),w==window));
+        choice_group(&controls,Hook::BoardWindowTabs,&windows)?;
     }
     root.insert(&controls,None);
     Ok(())
@@ -520,14 +551,14 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     let root_generation=next_ui_generation()?;
     let root=Node::create(scoped_tag(root_generation,Hook::Root)?,&Component::Column(stack(Space::Sm,Align::Stretch,false)))
         .map_err(|e|e.name().to_owned())?;
-    // The full-width native segmented control must not share a wrapping row
-    // with Refresh. Keep one stable node for the lifetime of the modal.
+    // Segmented takes intrinsic width on Phoenix. Refresh is its sibling;
+    // wrapping permits narrower hosts to put Refresh on the next line.
+    let tabs=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
     let main_tabs=match Node::create_segmented(scoped_tag(root_generation,Hook::MainTabs)?,&main_tab_selection(screen)){
-        Ok(control)=>{root.insert(&control,None);Some(control)},
+        Ok(control)=>{tabs.insert(&control,None);Some(control)},
         Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>None,
         Err(e)=>return Err(e.name().to_owned()),
     };
-    let tabs=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
     let mut nav=Vec::new();
     if main_tabs.is_none(){
         for (tag,label) in TABS{
@@ -969,6 +1000,7 @@ impl Plugin for Preview {
             }));
             if !current{return;}
         }
+        let Some((tag,event))=selection_event(tag,event) else{return;};
         // Ignore queued actions from a detached/failed body. Top-level navigation
         // and Refresh remain available for recovery.
         let body_action=matches!(&event,Event::Press|Event::Input(_)|Event::Toggled(_))

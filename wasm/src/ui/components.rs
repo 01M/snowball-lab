@@ -3,7 +3,7 @@ use crate::{Hook, ICE, GOLD, tr, ui_state, chart_text};
 use crate::board::{Snapshot, PlotSize, inventory_fill, trend_coords};
 use crate::sunbird::plugin::{
     types::Icon,
-    ui::{Align, Badge, Button, ButtonStyle, Component, Node, Progress, Scroll, Space, Stack, Text, TextStyle, UiError},
+    ui::{Align, Badge, Button, ButtonStyle, Component, Node, Progress, Scroll, Select, SelectEntry, Space, Stack, Text, TextStyle, UiError},
 };
 
 pub(crate) fn node(tag: Hook, component: Component) -> Result<Node, String> {
@@ -46,6 +46,27 @@ pub(crate) fn button(label: &str, active: bool) -> Component {
         style: if active { ButtonStyle::Primary } else { ButtonStyle::Secondary },
         active, disabled: false,
     })
+}
+/// A selection is not a primary action. Prefer native segmented controls;
+/// unsupported hosts keep the existing, unambiguous active-button fallback.
+pub(crate) fn choice_spec(items:&[(Hook,&str,bool)])->Select{
+    Select{
+        entries:items.iter().map(|(tag,label,_)|SelectEntry{
+            value:u32::from(*tag).to_string(),label:tr(label).to_owned(),
+        }).collect(),
+        selected:items.iter().find(|(_,_,active)|*active).map(|(tag,_,_)|u32::from(*tag).to_string()),
+    }
+}
+pub(crate) fn choice_group(parent:&Node,group:Hook,items:&[(Hook,&str,bool)])->Result<(),String>{
+    match Node::create_segmented(crate::body_tag(group)?,&choice_spec(items)){
+        Ok(control)=>{parent.insert(&control,None);Ok(())},
+        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>{
+            let controls=row()?;
+            for &(tag,label,active) in items{controls.insert(&node(tag,button(label,active))?,None);}
+            parent.insert(&controls,None);Ok(())
+        },
+        Err(e)=>Err(e.name().to_owned()),
+    }
 }
 pub(crate) fn grid(parent: &Node, values: &[(&str, &str, u32)]) -> Result<(), String> {
     grid_metrics(parent,2,values)
@@ -158,11 +179,7 @@ fn fractional_bar_handle(parent:&Node,label:&str,value:u32,max:u32,slots:u32)->R
     parent.insert(&r,None);Ok(None)
 }
 pub(crate) fn chart_size_button(root:&Node,size:PlotSize,is_text:bool,bounded:bool)->Result<(),String>{
-    let controls=row()?;
-    for (tag,label,active) in [(Hook::ChartSizeToggle,"Wide",!is_text&&size==PlotSize::Wide),(Hook::ChartCompact,"Compact",!is_text&&size==PlotSize::Compact),(Hook::ChartTextToggle,"Text",is_text)]{
-        controls.insert(&node(tag,button(label,active))?,None);
-    }
-    root.insert(&controls,None);
+    choice_group(root,Hook::ChartModeTabs,&[(Hook::ChartSizeToggle,"Wide",!is_text&&size==PlotSize::Wide),(Hook::ChartCompact,"Compact",!is_text&&size==PlotSize::Compact),(Hook::ChartTextToggle,"Text",is_text)])?;
     if is_text{text(root,"Text charts · approximate resolution",TextStyle::Muted,None)?;}
     else if bounded{
         text(root,"Approximate chart · use Text if blank.",TextStyle::Muted,None)?;

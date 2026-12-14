@@ -11,7 +11,7 @@ use crate::core::{NAMES, TrackerView};
 use crate::sunbird::plugin::{log::{Level, write}, ui::{Node, TextStyle}};
 use super::{collect_policy_label, planner_active, ScenarioDraft};
 use super::sliders::{require_applied,scenario_edit};
-use crate::ui::components::{cell, dense_cell, divider, grid, grid_metrics, grid_node, row, text};
+use crate::ui::components::{cell, choice_group, dense_cell, divider, grid, grid_metrics, grid_node, text};
 
 pub(super) fn planner_reason(e:planner::ContextError)->String{
     use planner::ContextError::*;
@@ -228,13 +228,9 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     text(root,"Strategy planner",TextStyle::Heading,Some(ICE))?;
     text(root,"Offline model · Refresh does not calculate. No automatic game actions.",TextStyle::Muted,None)?;
     let pane=account_state(|owned|owned.planner_pane.get());
-    let nav=row()?;
-    for (tag,label,p) in [(Hook::PlannerStrategyPane,"Strategy",PlannerPane::Strategy),
-        (Hook::PlannerForecastPane,"MAX forecast",PlannerPane::Forecast),
-        (Hook::PlannerPaybackPane,"Payback",PlannerPane::Payback)]{
-        draft.action_button(&nav,tag,label,pane==p,false)?;
-    }
-    root.insert(&nav,None);
+    choice_group(root,Hook::PlannerPaneTabs,&[(Hook::PlannerStrategyPane,"Strategy",pane==PlannerPane::Strategy),
+        (Hook::PlannerForecastPane,"MAX forecast",pane==PlannerPane::Forecast),
+        (Hook::PlannerPaybackPane,"Payback",pane==PlannerPane::Payback)])?;
     let objective=account_state(|owned|owned.planner_objective.get());
     let current=match planner_context(t){
         Ok(c)=>c,
@@ -307,11 +303,9 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             }
         },
         PlannerPane::Payback=>{
-            let controls=row()?;
-            for (i,tag) in [Hook::PlannerPayback0,Hook::PlannerPayback1,Hook::PlannerPayback2,Hook::PlannerPayback3].into_iter().enumerate(){
-                draft.action_button(&controls,tag,NAMES[i],index==i,false)?;
-            }
-            root.insert(&controls,None);
+            let tags=[Hook::PlannerPayback0,Hook::PlannerPayback1,Hook::PlannerPayback2,Hook::PlannerPayback3];
+            let choices:[(Hook,&str,bool);4]=std::array::from_fn(|i|(tags[i],NAMES[i],index==i));
+            choice_group(root,Hook::PlannerUpgradeTabs,&choices)?;
             let maxed=current.remaining().levels[index]==0;
             if maxed{
                 text(root,"Selected upgrade already MAX.",TextStyle::Body,Some(GREEN))?;

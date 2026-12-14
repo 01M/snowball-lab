@@ -6,7 +6,7 @@ use crate::{
     scenario::{Values,Field,Edit,EditorState},
 };
 use crate::sunbird::plugin::ui::{Align, Component, Node, Select, SelectEntry, Slider, SliderMark, Space, Text, TextStyle, UiError};
-use crate::ui::components::{node, text, row, button, stack};
+use crate::ui::components::{node, text, row, button, stack, choice_spec};
 use super::economy_section_active;
 use super::planner_ui::planner_goal_description;
 
@@ -40,6 +40,7 @@ struct Control{
     tag:Hook,field:Field,title:&'static str,options:Options,label:Node,renderer:Renderer,
 }
 struct ChoiceControl{tag:Hook,label:&'static str,node:Node}
+struct NativeChoices{items:Vec<(Hook,&'static str)>,node:Node}
 fn button_state(label:&str,active:bool,disabled:bool)->Component{
     let mut b=button(label,active&&!disabled);
     if let Component::Button(b)=&mut b{b.disabled=disabled;}b
@@ -80,7 +81,7 @@ fn muted(value:&str)->Component{Component::Text(Text{value:tr(value).to_owned(),
 pub(crate) struct ScenarioDraft{
     baseline:Option<Values>,selected:Option<Values>,generation:u32,editor_valid:bool,
     primary_generation:Option<u32>,
-    controls:Vec<Control>,choices:Vec<ChoiceControl>,calculations:Vec<(Node,&'static str,bool)>,
+    controls:Vec<Control>,choices:Vec<ChoiceControl>,native_choices:Vec<NativeChoices>,calculations:Vec<(Node,&'static str,bool)>,
     goal_description:Option<Node>,policy_description:Option<Node>,status:Option<Node>,
 }
 impl ScenarioDraft{
@@ -165,8 +166,18 @@ impl ScenarioDraft{
         };
         self.controls.push(Control{tag,field,title,options,label,renderer});Ok(())
     }
-    fn choices(&mut self,root:&Node,choices:&[(Hook,&'static str)])->Result<(),String>{
+    fn choices(&mut self,root:&Node,group:Hook,choices:&[(Hook,&'static str)])->Result<(),String>{
         let value=self.selected.ok_or_else(||"Missing scenario values".to_owned())?;
+        let items:Vec<_>=choices.iter().map(|&(tag,label)|(tag,label,selected_choice(value,tag))).collect();
+        match Node::create_segmented(scoped_tag(self.generation,group)?,&choice_spec(&items)){
+            Ok(control)=>{
+                root.insert(&control,None);
+                self.native_choices.push(NativeChoices{items:choices.to_vec(),node:control});
+                return Ok(());
+            },
+            Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>{},
+            Err(e)=>return Err(e.name().to_owned()),
+        }
         let controls=row()?;
         for &(tag,label) in choices{
             let n=self.action_node(tag,button(label,selected_choice(value,tag)))?;
@@ -179,14 +190,14 @@ impl ScenarioDraft{
         text(root,"Collect policy",TextStyle::Label,None)?;
         let choices=if planner{[(Hook::PlannerCollectAny,"Any space"),(Hook::PlannerCollectFull,"Full yield")]}
             else{[(Hook::EndgameCollectAny,"Any space"),(Hook::EndgameCollectFull,"Full yield")]};
-        self.choices(root,&choices)?;
+        self.choices(root,if planner{Hook::PlannerPolicySegment}else{Hook::EndgamePolicySegment},&choices)?;
         let description=node(Hook::Static,muted(policy_description(v.policy())))?;
         root.insert(&description,None);self.policy_description=Some(description);Ok(())
     }
     pub(super) fn planner_form(&mut self,root:&Node,show_goal:bool)->Result<(),String>{
         let Some(Values::Planner(_,objective))=self.selected else{return Err("Missing planner draft".to_owned());};
         if show_goal{
-            self.choices(root,&[(Hook::PlannerHits,"Maximum hits"),(Hook::PlannerCoins,"Maximum coins"),(Hook::PlannerMax,"Fastest MAX")])?;
+            self.choices(root,Hook::PlannerGoalSegment,&[(Hook::PlannerHits,"Maximum hits"),(Hook::PlannerCoins,"Maximum coins"),(Hook::PlannerMax,"Fastest MAX")])?;
             let n=node(Hook::Static,muted(planner_goal_description(objective)))?;
             root.insert(&n,None);self.goal_description=Some(n);
         }
@@ -257,6 +268,12 @@ impl ScenarioDraft{
                     up.update(&button_state("+",false,value==max)).map_err(|e|e.name().to_owned())?;
                 },
                 _=>{},
+            }
+        }
+        for c in &self.native_choices{
+            if c.items.iter().any(|(tag,_)|selected_choice(previous,*tag)!=selected_choice(next,*tag)){
+                let items:Vec<_>=c.items.iter().map(|&(tag,label)|(tag,label,selected_choice(next,tag))).collect();
+                c.node.update_segmented(&choice_spec(&items)).map_err(|e|e.name().to_owned())?;
             }
         }
         for c in &self.choices{
