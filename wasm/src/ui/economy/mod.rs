@@ -251,7 +251,7 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             c.insert(&price,None);
         }else{
             // The shared header already reports MAX from the observed level.
-            text(&c,&display_effect(j,q.current[j]),TextStyle::Muted,None)?;
+            text(&c,&display_effect(j,q.current[j]),TextStyle::Body,None)?;
         }
         cards.insert(&c,None);
     }

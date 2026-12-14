@@ -157,7 +157,7 @@ fn render_upgrades(root:&Node,t:&TrackerView,s:&Stats,effects:&[String;4])->Resu
     let ups=grid_node(2)?;
     for (i,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){
         let card=upgrade_card(NAMES[i],s.upgrades[i].0,s.upgrades[i].1,path,t.stale.is_none())?;
-        text(&card,&effects[i],TextStyle::Muted,None)?;
+        text(&card,&effects[i],TextStyle::Body,None)?;
         ups.insert(&card,None);
     }
     root.insert(&ups,None);Ok(())

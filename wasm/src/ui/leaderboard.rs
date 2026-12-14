@@ -11,7 +11,7 @@ use crate::sunbird::plugin::{host::now, ui::{Node, TextStyle}};
 use std::rc::Rc;
 use super::components::{
     chart_size_button, compact_column, dense_cell, divider, fractional_bar, grid,
-    grid_metrics, grid_node, metric_column, text, trend,
+    grid_metrics, grid_node, metric_column, row, text, trend,
 };
 
 fn rank_history_view(root:&Node,metric:Metric)->Result<(),String>{
@@ -74,14 +74,16 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
     let window=account_state(|owned|read_field(&owned.board_window,|w|*w));
     let section=account_state(|owned|read_field(&owned.board_section,|v|*v));
     if section==BoardSection::History{return rank_history_view(root,metric);}
-    text(root,metric.title(),TextStyle::Heading,Some(ICE))?;
+    let heading=row()?;
+    text(&heading,metric.title(),TextStyle::Heading,Some(ICE))?;
+    root.insert(&heading,None);
     // Cheap immutable render snapshot; no RefCell borrow across host UI calls.
     let b=public_boards(|owned|read_field(&owned.board,|b|b[metric.index()].as_ref().map(Rc::clone)));
     let status=public_boards(|owned|read_field(&owned.board_status,|s|s[metric.index()]));
     let Some(b)=b else{text(root,status.label(),TextStyle::Body,Some(GOLD))?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
     let Some(last)=b.rows.last() else{text(root,status.label(),TextStyle::Muted,None)?;text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
     let age=now().checked_sub(last.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("Received {} ago","Получено {} назад",display_span(ms)));
-    text(root,&age,TextStyle::Muted,None)?;
+    text(&heading,&age,TextStyle::Muted,None)?;
     if account_state(|owned|owned.board_details.get()){text(root,&lf!("{} · {} / {} snapshots","{} · {} / {} снимков",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;}
     let rows=window_rows(&b.rows,window);
     let first=rows.first().filter(|s|s.time<last.time);

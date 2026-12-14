@@ -21,7 +21,7 @@ pub(crate) fn session_time(ms:u64,in_table:bool)->String{
     else if in_table{utc_cell(ms)}else{utc(ms)}
 }
 pub(crate) fn session_time_controls(root:&Node)->Result<(),String>{
-    let section=node(Hook::Static,Component::Column(stack(Space::Md,Align::Stretch,false)))?;
+    let section=node(Hook::Static,Component::Column(stack(Space::Sm,Align::Stretch,false)))?;
     let controls=row()?;
     text(&controls,"Time zone",TextStyle::Label,None)?;
     let local=account_state(|owned|owned.session_local_time.get());
@@ -67,16 +67,12 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     // Cumulative scope is independent of the chart filter. Show financial
     // totals once, before the graph, and keep the remaining KPIs below it.
     text(root,&lf!("Recorded journal · {} observations","Журнал · {} наблюдений",grouped(u128::from(total.observations))),TextStyle::Heading,Some(ICE))?;
-    let summary=row()?;
-    for (label,value,color) in [
-        ("EARNED",flow(total.earned() as i128),GREEN),
-        ("SPENT",flow(-i128::from(total.spent)),GOLD),
-        ("NET OBSERVED FLOW",flow(total.net()),ICE),
-        ("PURCHASES",grouped(u128::from(total.purchases)),VIOLET),
-    ]{
-        text(&summary,&format!("{}: {}",tr(label),value),TextStyle::Body,Some(color))?;
-    }
-    root.insert(&summary,None);
+    grid_metrics(root,4,&[
+        ("EARNED",&flow(total.earned() as i128),GREEN),
+        ("SPENT",&flow(-i128::from(total.spent)),GOLD),
+        ("NET OBSERVED FLOW",&flow(total.net()),ICE),
+        ("PURCHASES",&grouped(u128::from(total.purchases)),VIOLET),
+    ])?;
     text(root,"Balance history",TextStyle::Heading,Some(ICE))?;
     let controls=node(Hook::Static,Component::Row(stack(Space::Lg,Align::Center,true)))?;
     let scopes=row()?;
@@ -95,8 +91,11 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
         text(root,"Current segment paused; saved observations only.",TextStyle::Muted,Some(GOLD))?;
     }
     if let Some(p)=plot{
-        text(root,&lf!("{} observations · {} plotted segments","Наблюдений: {} · сегментов на графике: {}",grouped(p.count as u128),grouped(p.segment_count() as u128)),TextStyle::Body,None)?;
-        text(root,&format!("{} → {}",session_time(p.first,false),session_time(p.last,false)),TextStyle::Muted,None)?;
+        // Compact chart metadata; the wrapping row preserves both labels on narrower hosts.
+        let metadata=row()?;
+        text(&metadata,&lf!("{} observations · {} plotted segments","Наблюдений: {} · сегментов на графике: {}",grouped(p.count as u128),grouped(p.segment_count() as u128)),TextStyle::Body,None)?;
+        text(&metadata,&format!("{} → {}",session_time(p.first,false),session_time(p.last,false)),TextStyle::Muted,None)?;
+        root.insert(&metadata,None);
         text(root,if axis==BalanceAxis::Time{"X = elapsed receipt time."}else{"X = observation order, not elapsed time. Pauses are compressed."},TextStyle::Muted,None)?;
         chart_size_button(root,size,is_text,false)?;
         text(root,&lf!("Upper bound: {} coins","Верхняя граница: {} монет",grouped(u128::from(p.max))),TextStyle::Label,Some(ICE))?;
@@ -247,7 +246,7 @@ pub(crate) fn archive_view(root:&Node,archive:Option<&Archive>,save_status:ui_st
     if a.records.is_empty(){
         return text(root,if ui_state::storage_count_known(save_status){"No saved observation segments yet."}else{"Saved observation segments unavailable."},TextStyle::Muted,None);
     }
-    let filter_section=node(Hook::Static,Component::Column(stack(Space::Md,Align::Start,false)))?;
+    let filter_section=node(Hook::Static,Component::Column(stack(Space::Sm,Align::Start,false)))?;
     let filters=row()?;
     choice_group(&filters,Hook::ArchiveFilterTabs,&[(Hook::ArchiveFilterAll,"All",!only),(Hook::ArchiveFilterThrows,"With throws",only)])?;
     text(&filters,&lf!("{} of {} saved segments","{} из {} сохранённых сегментов",grouped(p.total as u128),grouped(a.records.len() as u128)),TextStyle::Label,None)?;
