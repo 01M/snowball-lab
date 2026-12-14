@@ -64,6 +64,17 @@ These are expected results, not guaranteed game rewards. The model excludes netw
 
 Personal comparison needs compatible MAX stats and enough eligible retained observations (at least 10 accepted throws and a 60-second receipt span). Rates include pauses. The comparison uses a matching model span; ratios may exceed 100% and are not hard limits. If evidence is insufficient, read the unavailable reason; the independent reference projection still works.
 
+## 2.2.1 development candidate
+
+The stable instructions above describe 2.2.0. The unpublished 2.2.1 candidate requires an up-to-date Sunbird/Phoenix desktop host (minimum metadata 0.8.2; final host compatibility pending).
+
+- Overview and Session → Segments: use the **Live updates** switch to redraw accepted local observations without pressing Refresh. It is off by default, resets when the panel closes, pauses on older segment pages and does not update graphs or economy editors automatically. Snapshot age is evaluated at redraw, not continuously.
+- Overview and Shop: verified shop effects take precedence. A compatible dated shovel estimate is labelled reference; conflicting evidence remains unavailable. Shop displays known levels without a shop response; current purchase offers still need a matching shop.
+- Planner and Endgame: change settings, then press **Apply scenario values**. Unapplied selections do not change results. Refresh preserves the draft within its section; leaving it discards unapplied edits. Planner calculation remains explicit. Its preview describes the retained snapshot, not the uncommitted selections.
+- Saved analytics: recorded financial totals are cumulative across accepted journal events, independent of the chart period. Observations compress time gaps; Time preserves elapsed receipt spacing. Neither reconstructs missing activity.
+- Native plugin settings provide shortcuts to Snowball Lab settings and statistics. The custom shortcut uses Ctrl or Alt and is enabled from Snowball Lab settings. Session timestamps can display UTC or local time; exports retain receipt milliseconds.
+- If an SVG is blank, use Text. Endpoint clipping on native sliders is a known host limitation, not a change to the numeric range.
+
 ## Troubleshooting
 
 - Missing or stale account data: run your own /stats, then /upgrade if needed. Refresh only redraws local observations.

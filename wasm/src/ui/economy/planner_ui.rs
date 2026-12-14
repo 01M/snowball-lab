@@ -260,12 +260,13 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             PlannerPane::Strategy=>r.strategy(objective).map(|r|{
                 let a=r.held_out;
                 let mean=|sum:u64|locale::grouped_fixed(PREFERENCES.get().language,&format!("{:.1}",sum as f64/f64::from(a.samples.max(1))));
-                lf!("Mean hits: {} · ending coins: {} · MAX: {}/{}","Средние попадания: {} · итоговые монеты: {} · MAX: {}/{}",mean(a.hits),mean(a.coins),a.completed,a.samples)
+                let goal=match r.objective{optimizer::Objective::Hits=>"Maximum hits",optimizer::Objective::Coins=>"Maximum coins",optimizer::Objective::FastestMax=>"Fastest MAX"};
+                lf!("{} · Mean hits: {} · ending coins: {} · MAX: {}/{}","{} · Средние попадания: {} · итоговые монеты: {} · MAX: {}/{}",tr(goal),mean(a.hits),mean(a.coins),a.completed,a.samples)
             }),
             PlannerPane::Forecast=>r.max_forecast().map(|f|
                 lf!("MAX reached: {}/{} · P50: {}","Достигли MAX: {}/{} · P50: {}",f.timing.reached,f.timing.samples,locale::forecast_quantile(PREFERENCES.get().language,f.timing.median))),
             PlannerPane::Payback=>r.payback(index).map(|f|
-                lf!("{} Lv {} · sustained recovery P50: {}","{} ур. {} · устойчивый возврат P50: {}",tr(NAMES[f.upgrade.index]),f.upgrade.level,locale::forecast_quantile(PREFERENCES.get().language,f.sustained_recovery.median))),
+                lf!("{} Lv {} · sustained recovery P50 from start: {}","{} ур. {} · устойчивый возврат P50 от начала: {}",tr(NAMES[f.upgrade.index]),f.upgrade.level,locale::forecast_quantile(PREFERENCES.get().language,f.sustained_recovery.median))),
         };
         if let Some(summary)=summary{
             let c=r.context();let s=c.settings();

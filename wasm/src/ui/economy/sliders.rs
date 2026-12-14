@@ -205,8 +205,8 @@ impl ScenarioDraft{
         let presets=row()?;
         self.action_button(&presets,Hook::EndgameEmpty,"Empty inventory",false,false)?;
         self.action_button(&presets,Hook::EndgameFull,"Full inventory",false,false)?;
-        if let Some(n)=current_inventory.filter(|&n|n>0&&n<capacity){
-            self.action_button(&presets,Hook::EndgameCopyInventory,&lf!("Use current ({n})","Текущий ({n})"),false,false)?;
+        if current_inventory.is_some_and(|n|n>0&&n<capacity){
+            self.action_button(&presets,Hook::EndgameCopyInventory,"Copy MAX inventory",false,false)?;
         }
         root.insert(&presets,None);
         self.finish(root,Hook::EndgameReset,"Reset endgame")

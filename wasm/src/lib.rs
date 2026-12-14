@@ -281,7 +281,7 @@ fn planner_context(t:&TrackerView)->Result<planner::Context,planner::ContextErro
             SHOP_EVIDENCE.get(),saved_available)
     }))
 }
-// No new heavy work or automatic redraw on gateway events. Discard invalid
+// No implicit heavy Planner calculation on gateway events. Discard invalid
 // evidence even with the panel closed; retain valid same-account snapshots.
 fn perf_begin()->Option<(u64,u64)>{
     PERF_ENABLED.get().then(||(now(),ACTION_EPOCH.get().account))
