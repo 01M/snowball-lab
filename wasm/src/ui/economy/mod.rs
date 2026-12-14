@@ -10,19 +10,19 @@ use endgame_ui::endgame_view;
 use crate::{
     Hook, EconomySection, ACCOUNT, ACTION_EPOCH, ECONOMY_DETAILS, ECONOMY_SECTION,
     HISTORY, HISTORY_STATUS, MODEL_CACHE, PAGE, SHOP, SHOP_EVIDENCE, TIMING,
-    ICE, GOLD, GREEN, catalog, progression, ui_state,
+    ICE, GOLD, GREEN, PREFERENCES, catalog, locale, progression, ui_state,
     decimal_ui, display_effect, effect_change, grouped, russian, tr,
 };
 use crate::board::utc;
 use crate::core::{NAMES, TrackerView};
 use crate::economy::{GAP, HORIZON, MAX_INTERVAL, OBSERVED_THROW_COOLDOWN, ModelCache, project};
-use crate::sunbird::plugin::ui::{Align, Component, Node, Space, TextStyle};
+use crate::sunbird::plugin::ui::{Component, Node, TextStyle};
 use super::components::{
     AIM_ICON, MITTEN_ICON, POCKET_ICON, SHOVEL_ICON, button, cell, compact_column,
-    divider, grid_metrics, grid_node, icon, node, row, segments, stack, success_badge, text,
+    divider, grid_metrics, grid_node, metric_column, node, row, segments, success_badge, text, upgrade_card,
 };
 
-fn remaining_view(root:&Node,t:&TrackerView)->Result<(),String>{
+fn remaining_view(root:&Node,t:&TrackerView,show_balance:bool)->Result<(),String>{
     text(root,"Road to MAX",TextStyle::Heading,Some(ICE))?;
     let Some(s)=t.state.as_ref().filter(|_|t.stale.is_none()) else{
         text(root,"Fresh stats required for remaining cost.",TextStyle::Muted,None)?;
@@ -61,21 +61,24 @@ fn remaining_view(root:&Node,t:&TrackerView)->Result<(),String>{
     }
     text(root,&lf!("{} / 30 levels completed","{} / 30 уровней куплено",30-count),TextStyle::Label,Some(ICE))?;
     segments(root,"Road to MAX",30-count,30,10)?;
-    let table=grid_node(3)?;
-    for label in ["UPGRADE","LEVELS LEFT","PRICE (COINS)"]{cell(&table,label,TextStyle::Label,None)?;}
-    for i in 0..4{
-        cell(&table,NAMES[i],TextStyle::Body,Some(ICE))?;
-        cell(&table,&r.levels[i].to_string(),TextStyle::Body,None)?;
-        cell(&table,&grouped(u128::from(r.costs[i])),TextStyle::Body,Some(GOLD))?;
-    }
-    root.insert(&table,None);
     text(root,&lf!("Estimated remaining cost: {} coins","Остаточная стоимость: ≈ {} монет",grouped(u128::from(r.total))),TextStyle::Heading,Some(GOLD))?;
-    text(root,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Body,None)?;
+    if show_balance{text(root,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Body,None)?;}
     if r.missing==0{
         text(root,"Balance covers the estimated remaining cost.",TextStyle::Body,Some(GREEN))?;
     }else{
         text(root,&lf!("Estimated additional coins needed: {}","Примерно не хватает: {} монет",grouped(u128::from(r.missing))),TextStyle::Body,Some(GOLD))?;
     }
+    let table=grid_node(3)?;
+    for label in ["UPGRADE","LEVELS LEFT","PRICE (COINS)"]{cell(&table,label,TextStyle::Label,None)?;}
+    // Completed levels are already represented in the upgrade cards/catalog.
+    // The remaining-cost table is only for upgrades with remaining levels.
+    for i in 0..4{
+        if r.levels[i]==0{continue;}
+        cell(&table,NAMES[i],TextStyle::Body,Some(ICE))?;
+        cell(&table,&r.levels[i].to_string(),TextStyle::Body,None)?;
+        cell(&table,&grouped(u128::from(r.costs[i])),TextStyle::Body,Some(GOLD))?;
+    }
+    root.insert(&table,None);
     text(root,&lf!("{} reference · {} saved · {} matching shop","{} справочных · {} сохранённых · {} из магазина",r.reference_count,r.saved_count,r.shop_count),TextStyle::Muted,None)?;
     text(root,"Reference estimate, not a guarantee of future prices.",TextStyle::Muted,None)?;
     if !r.shovel_checked{
@@ -91,7 +94,7 @@ fn catalog_view(root:&Node,t:&TrackerView)->Result<(),String>{
     let q=SHOP.with_borrow(Clone::clone);
     let matching=q.as_ref().zip(t.state.as_ref().filter(|_|t.stale.is_none()));
     let rows=catalog::rows(&quotes,matching);
-    remaining_view(root,t)?;
+    remaining_view(root,t,true)?;
     divider(root)?;
     text(root,"Upgrade catalog",TextStyle::Heading,Some(ICE))?;
     text(root,&lf!("Reference snapshot: {} · 30 levels","Справочник от {} · 30 уровней",catalog::REFERENCE_DATE),TextStyle::Muted,None)?;
@@ -112,11 +115,11 @@ fn catalog_view(root:&Node,t:&TrackerView)->Result<(),String>{
         for label in ["LEVEL / EFFECT","PRICE / SOURCE"]{cell(&table,label,TextStyle::Label,None)?;}
         for r in rows.iter().filter(|r|r.value.index==index){
             let v=r.value;
-            let effect=compact_column()?;
+            let effect=metric_column()?;
             text(&effect,&lf!("Lv {}","Ур. {}",v.level),TextStyle::Body,Some(ICE))?;
             text(&effect,&effect_change(v.index,v.from,v.to),TextStyle::Body,None)?;
             table.insert(&effect,None);
-            let price=compact_column()?;
+            let price=metric_column()?;
             text(&price,&lf!("{} coins","{} монет",grouped(u128::from(v.cost))),TextStyle::Body,Some(GOLD))?;
             let source=match r.source{
                 catalog::Source::Reference=>tr("Reference").to_owned(),
@@ -139,6 +142,7 @@ fn catalog_view(root:&Node,t:&TrackerView)->Result<(),String>{
     }
     Ok(())
 }
+fn model_number(value:f64)->String{locale::grouped_fixed(PREFERENCES.get().language,&format!("{value:.1}"))}
 fn economy_delta_cell(parent:&Node,value:i64,best:Option<i64>)->Result<(),String>{
     let mut label=decimal_ui(ui_state::delta_label(value));
     if best==Some(value){label.push_str(" ★");}
@@ -206,20 +210,24 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         text(root,if ACCOUNT.with_borrow(|a|a.is_some()){"Run /stats for yourself, then Refresh."}else{"Waiting for account"},TextStyle::Body,Some(GOLD))?;return Ok(());
     };
     if section==EconomySection::Shop{
-        remaining_view(root,t)?;
-        divider(root)?;
+        text(root,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Heading,Some(GOLD))?;
     }
     let q=SHOP.with_borrow(Clone::clone);
-    let Some(q)=q else{text(root,"Run /upgrade, then Refresh.",TextStyle::Body,Some(GOLD))?;return Ok(());};
-    let Some(i)=q.input(s) else{text(root,"Shop no longer matches stats. Refresh both.",TextStyle::Body,Some(GOLD))?;return Ok(());};
+    let Some(q)=q else{
+        text(root,"Run /upgrade, then Refresh.",TextStyle::Body,Some(GOLD))?;
+        if section==EconomySection::Shop{divider(root)?;remaining_view(root,t,false)?;}
+        return Ok(());
+    };
+    let Some(i)=q.input(s) else{
+        text(root,"Shop no longer matches stats. Refresh both.",TextStyle::Body,Some(GOLD))?;
+        if section==EconomySection::Shop{divider(root)?;remaining_view(root,t,false)?;}
+        return Ok(());
+    };
     if section==EconomySection::Shop{
         text(root,"Your upgrades",TextStyle::Heading,Some(ICE))?;
-    text(root,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Body,Some(GOLD))?;
     let cards=grid_node(2)?;
     for (j,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){
-        let c=compact_column()?;let heading=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;icon(&heading,path);text(&heading,NAMES[j],TextStyle::Body,None)?;c.insert(&heading,None);
-        text(&c,&lf!("Level {} / {}","Уровень {} / {}",q.levels[j].0,q.levels[j].1),TextStyle::Label,Some(ICE))?;
-        segments(&c,NAMES[j],q.levels[j].0,q.levels[j].1,q.levels[j].1)?;
+        let c=upgrade_card(NAMES[j],q.levels[j].0,q.levels[j].1,path,true)?;
         if let Some(o)=q.offers.iter().find(|o|o.index==j){
             let effect=effect_change(j,q.current[j],o.value);
             text(&c,&match j{0=>lf!("Capacity: {effect}","Вместимость: {effect}"),3=>lf!("Collect cooldown: {effect}","Задержка сбора: {effect}"),_=>effect},TextStyle::Body,Some(ICE))?;
@@ -229,12 +237,8 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             else{text(&price,&lf!("Need {} more coins","Не хватает {} монет",grouped(u128::from(o.cost-s.coins))),TextStyle::Label,Some(GOLD))?;}
             c.insert(&price,None);
         }else{
-            // The matching shop has no next-level offer for this maxed upgrade.
-            // Keep the exact effect alongside a short, language-independent MAX badge.
-            let status=row()?;
-            success_badge(&status,"MAX",TextStyle::Label)?;
-            text(&status,&display_effect(j,q.current[j]),TextStyle::Body,Some(GREEN))?;
-            c.insert(&status,None);
+            // The shared header already reports MAX from the observed level.
+            text(&c,&display_effect(j,q.current[j]),TextStyle::Body,None)?;
         }
         cards.insert(&c,None);
     }
@@ -246,6 +250,8 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         if missing>0{text(root,&lf!("{} more coins for all at listed prices","Для всех по указанным ценам не хватает {} монет",grouped(u128::from(missing))),TextStyle::Muted,None)?;}
         text(root,"Affordability is per offer. Observed prices may change.",TextStyle::Muted,None)?;
     }
+    divider(root)?;
+    remaining_view(root,t,false)?;
     if ECONOMY_DETAILS.get(){text(root,"Prices and effects are observed offers, not purchase actions. Refresh redraws local state only.",TextStyle::Muted,None)?;}
 
         return Ok(());
@@ -263,9 +269,9 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         cell(&table,"BASELINE",TextStyle::Label,None)?;
         for (j,interval) in intervals.into_iter().enumerate(){cell(&table,&lf!("{} · {interval}s","{} · {interval} с",["A","B","C"][j]),TextStyle::Label,None)?;}
         cell(&table,"Baseline hits",TextStyle::Body,None)?;
-        for p in baseline{cell(&table,&decimal_ui(format!("{:.1}",p.hits)),TextStyle::Body,None)?;}
+        for p in baseline{cell(&table,&model_number(p.hits),TextStyle::Body,None)?;}
         cell(&table,"Baseline gross coins",TextStyle::Body,None)?;
-        for p in baseline{cell(&table,&decimal_ui(format!("{:.1}",p.earned)),TextStyle::Body,None)?;}
+        for p in baseline{cell(&table,&model_number(p.earned),TextStyle::Body,None)?;}
         root.insert(&table,None);
         if i.offers.is_empty(){text(root,"No next-level offers to compare.",TextStyle::Muted,None)?;return Ok(());}
         let deltas:Vec<_>=i.offers.iter().map(|o|{
@@ -285,7 +291,7 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         for (o,hits,net) in deltas{
             cell(&table,&lf!("{} · Δ hits","{} · Δ попаданий",tr(NAMES[o.index])),TextStyle::Body,Some(ICE))?;
             for j in 0..3{economy_delta_cell(&table,hits[j],best_hits[j])?;}
-            cell(&table,&lf!("Δ coins · cost {}","Δ монет · цена {}",o.cost),TextStyle::Label,None)?;
+            cell(&table,&lf!("Δ coins · cost {}","Δ монет · цена {}",grouped(u128::from(o.cost))),TextStyle::Label,None)?;
             for j in 0..3{economy_delta_cell(&table,net[j],best_net[j])?;}
         }
         root.insert(&table,None);
@@ -309,9 +315,9 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         let sequence=m.sequence.iter().map(|o|tr(NAMES[o.index])).collect::<Vec<_>>().join(" → ");
         text(root,&lf!("Scenario {} · {}s","Сценарий {} · {} с",["A","B","C"][j],intervals[j]),TextStyle::Heading,Some(ICE))?;
         text(root,&lf!("Model-selected sequence: {}","Выбранный моделью план: {}",if sequence.is_empty(){tr("No purchase")}else{&sequence}),TextStyle::Body,None)?;
-        let a=decimal_ui(format!("{:.1}",m.baseline.mean_hits()));let b=decimal_ui(format!("{:.1}",m.result.mean_hits()));
+        let a=model_number(m.baseline.mean_hits());let b=model_number(m.result.mean_hits());
         let difference=ui_state::delta_tenths(m.result.mean_hits()-m.baseline.mean_hits());
-        let delta=decimal_ui(ui_state::delta_label(difference));let coins=decimal_ui(format!("{:.1}",m.result.mean_coins()));
+        let delta=decimal_ui(ui_state::delta_label(difference));let coins=model_number(m.result.mean_coins());
         grid_metrics(root,4,&[("MODEL HITS",&b,GREEN),("HIT CHANGE",&delta,if difference>0{GREEN}else if difference<0{GOLD}else{ICE}),("BASELINE HITS",&a,ICE),("ENDING COINS",&coins,GOLD)])?;
         let coin_difference=ui_state::delta_tenths(m.result.mean_coins()-m.baseline.mean_coins());
         text(root,&decimal_ui(lf!("Baseline balance: {:.1} · Δ ending coins: {}","Баланс без покупки: {:.1} · Δ итоговых монет: {}",m.baseline.mean_coins(),ui_state::delta_label(coin_difference))),TextStyle::Body,Some(if coin_difference>0{GREEN}else if coin_difference<0{GOLD}else{ICE}))?;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1-dev.22 — R4: account dashboard and shop (development)
+
+- Lead Overview with prominent balance/hit totals in a direct wrapping row, retain inventory/accuracy indicators, remove redundant fill percentage and compact current segment into a single summary row. Keep freshness, missing effect and historical warnings.
+- Use one shared upgrade card for Overview and matching Shop. Keep level and exact effect, display a short MAX badge only for completed fresh levels, retain progress only for unfinished levels.
+- Show Shop balance and current offers first; move remaining-cost estimate below them, retaining estimate availability with missing or mismatched shop. Keep affordability, source and uncertainty disclosures. Partial remaining-cost table lists only unfinished upgrades. Compact Catalog cells and group visible Comparison/Simulation fixed-point values.
+- dev.21 CI #160 passed 269 native tests, 12 manifest tests, both benchmarks and WASM; host acceptance for R2/R3 remains pending. dev.22 CI and combined R2–R4 host acceptance pending. No new grants, SDK, storage or calculation changes.
+
 ## 2.2.1-dev.21 — R3: unified scenario editor (development)
 
 - Planner and Endgame use one typed selected draft over existing applied model settings. Native inputs, fallback steppers, goal/policy, inventory presets and Reset edit the same values. Apply commits them together; explicit calculations retain their applied-input and budget guards. Refresh, methodology and Planner panes retain selected values for the same account/epoch and section.

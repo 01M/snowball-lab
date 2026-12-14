@@ -107,16 +107,20 @@ pub(crate) fn icon(parent: &Node, path: &str) {
 pub(crate) fn grid_node(columns: u8) -> Result<Node, String> {
     node(Hook::Static, Component::Scroll(Scroll { max_height: None, columns }))
 }
-pub(crate) fn upgrade(parent:&Node,name:&str,level:u32,max:u32,path:&str,effect:&str)->Result<(),String>{
+/// Shared upgrade presentation for Overview and Shop. The level remains
+/// visible even when the progress bar is omitted at completion. A stale
+/// snapshot must not acquire a new positive status badge.
+pub(crate) fn upgrade_card(name:&str,level:u32,max:u32,path:&str,fresh:bool)->Result<Node,String>{
     let c=compact_column()?;
     let heading=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
     icon(&heading,path);
     text(&heading,name,TextStyle::Body,None)?;
+    let completed=max>0&&level==max;
+    text(&heading,&format!("{level} / {max}"),TextStyle::Label,Some(ICE))?;
+    if completed&&fresh{success_badge(&heading,"MAX",TextStyle::Label)?;}
     c.insert(&heading,None);
-    text(&c,&lf!("Level {level} / {max}","Уровень {level} / {max}"),TextStyle::Label,Some(ICE))?;
-    segments(&c,name,level,max,max)?;
-    text(&c,effect,TextStyle::Muted,None)?;
-    parent.insert(&c,None);Ok(())
+    if max>0&&!completed{segments(&c,name,level,max,max)?;}
+    Ok(c)
 }
 pub(crate) const POCKET_ICON: &str = "M6 8h12l2 13H4L6 8z M9 8V5a3 3 0 0 1 6 0v3 M8 14h8";
 pub(crate) const SHOVEL_ICON: &str = "M14 4l6 6 M17 7L8 16 M4 13l7 7-5 1-3-3 1-5z";

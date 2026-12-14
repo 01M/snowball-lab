@@ -1,33 +1,27 @@
 //! Account snapshot, upgrades and current-segment overview.
 use crate::{
     FRESHNESS, SHOP, ICE, GOLD, GREEN, VIOLET, ui_state,
-    decimal_ui, display_span, grouped, receipt_label, russian, tr,
+    decimal_ui, display_effect, display_span, grouped, receipt_label, russian, tr,
 };
 use crate::core::{NAMES, Stats, TrackerView};
 use crate::sunbird::plugin::{host::now, ui::{Node, TextStyle}};
 use super::components::{
     AIM_ICON, MITTEN_ICON, POCKET_ICON, SHOVEL_ICON, compact_column, divider,
-    grid_node, inventory_bar, metric_column, text, upgrade,
+    grid_node, inventory_bar, row, text, upgrade_card,
 };
 
-/// Build both figures and their corresponding indicators in the same
-/// columns. No cross-grid alignment or assumed host justify/width support.
+/// Put primary totals in a direct wrapping row, leaving the full-width
+/// grid for metrics that actually need a bar. No guessed column weights.
 pub(crate) fn overview_metrics(root:&Node,s:&Stats)->Result<(),String>{
-    text(root,"Account statistics",TextStyle::Heading,None)?;
+    let primary=row()?;
+    text(&primary,&lf!("Balance: {}","Баланс: {}",grouped(u128::from(s.coins))),TextStyle::Heading,Some(GOLD))?;
+    text(&primary,&lf!("Total hits: {}","Всего попаданий: {}",grouped(u128::from(s.hits))),TextStyle::Heading,Some(GREEN))?;
+    root.insert(&primary,None);
     let indicators=grid_node(2)?;
-    for (label,value,color) in [("BALANCE",s.coins,GOLD),("TOTAL HITS",s.hits,GREEN)]{
-        let metric=metric_column()?;
-        text(&metric,label,TextStyle::Label,None)?;
-        text(&metric,&grouped(u128::from(value)),TextStyle::Heading,Some(color))?;
-        indicators.insert(&metric,None);
-    }
     let inv=compact_column()?;
     text(&inv,"INVENTORY",TextStyle::Label,None)?;
     text(&inv,&format!("{} / {}",s.balls,s.capacity),TextStyle::Heading,Some(ICE))?;
     inventory_bar(&inv,"INVENTORY",s.balls,s.capacity)?;
-    if s.capacity>0{
-        text(&inv,&decimal_ui(lf!("{:.1}% filled","Заполнено {:.1}%",100.0*f64::from(s.balls)/f64::from(s.capacity))),TextStyle::Muted,None)?;
-    }
     indicators.insert(&inv,None);
     let acc=compact_column()?;
     text(&acc,"ACCURACY",TextStyle::Label,None)?;
@@ -36,8 +30,8 @@ pub(crate) fn overview_metrics(root:&Node,s:&Stats)->Result<(),String>{
     if let Some(fill)=ui_state::accuracy_fill(s.hits,s.misses){
         inventory_bar(&acc,"ACCURACY",fill,1000)?;
     }else{text(&acc,"No recorded throws",TextStyle::Muted,None)?;}
-    text(&acc,&lf!("Misses: {} · Listed chance: {}%","Промахи: {} · Заявленный шанс: {}%",grouped(u128::from(s.misses)),s.chance),TextStyle::Muted,None)?;
     indicators.insert(&acc,None);root.insert(&indicators,None);
+    text(root,&lf!("Misses: {} · Listed chance: {}%","Промахи: {} · Заявленный шанс: {}%",grouped(u128::from(s.misses)),s.chance),TextStyle::Body,None)?;
     text(root,&lf!("Collected: {} · Times hit by others: {}","Собрано: {} · Попадания по вам: {}",grouped(u128::from(s.collected)),grouped(u128::from(s.times_hit))),TextStyle::Muted,None)?;
     Ok(())
 }
@@ -67,22 +61,24 @@ pub(crate) fn overview_view(root:&Node,t:&TrackerView,s:&Stats)->Result<(),Strin
         SHOP.with_borrow(|q|q.as_ref().and_then(|q|q.input(s)).map(|i|i.current[1]))
     }else{None};
     let effects=[
-        lf!("Capacity: {}","Вместимость: {}",s.capacity),
-        shovel.map_or_else(||tr("Current effect unknown · /upgrade").to_owned(),|n|lf!("{} per collect","{} за сбор",n)),
-        lf!("{}% listed hit chance","Заявленный шанс: {}%",s.chance),
-        lf!("{}s collect cooldown","Задержка сбора: {} с",s.cooldown),
+        display_effect(0,s.capacity),
+        shovel.map_or_else(||tr("Current effect unknown · /upgrade").to_owned(),|n|display_effect(1,n)),
+        display_effect(2,s.chance),
+        display_effect(3,s.cooldown),
     ];
     for (i,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){
-        upgrade(&ups,NAMES[i],s.upgrades[i].0,s.upgrades[i].1,path,&effects[i])?;
+        let card=upgrade_card(NAMES[i],s.upgrades[i].0,s.upgrades[i].1,path,t.stale.is_none())?;
+        text(&card,&effects[i],TextStyle::Body,None)?;
+        ups.insert(&card,None);
     }
     root.insert(&ups,None);divider(root)?;
-    text(root,"Current segment",TextStyle::Heading,None)?;
-    if t.stale.is_some(){
-        text(root,"Review paused until a fresh /stats.",TextStyle::Body,Some(GOLD))?;
-    }else{
-        if let Some(p)=ui_state::accuracy(t.review.hits,t.review.misses){
-            text(root,&decimal_ui(lf!("Accuracy: {p:.1}% · {} throws","Точность: {p:.1}% · бросков {}",t.review.throws())),TextStyle::Body,None)?;
-        }else{text(root,"No recorded throws",TextStyle::Muted,None)?;}
-    }
+    let summary=if t.stale.is_some(){tr("Review paused until a fresh /stats.").to_owned()}
+        else if let Some(p)=ui_state::accuracy(t.review.hits,t.review.misses){
+            decimal_ui(lf!("Accuracy: {p:.1}% · {} throws","Точность: {p:.1}% · бросков {}",grouped(u128::from(t.review.throws()))))
+        }else{tr("No recorded throws").to_owned()};
+    let segment=row()?;
+    text(&segment,"Current segment",TextStyle::Label,None)?;
+    text(&segment,&summary,TextStyle::Body,if t.stale.is_some(){Some(GOLD)}else{None})?;
+    root.insert(&segment,None);
     Ok(())
 }

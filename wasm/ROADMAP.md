@@ -233,3 +233,5 @@ One coherent block at a time: inspect -> research -> implement -> tests -> self-
 ### R3 dev.21 — scenario interaction
 
 Typed selected scenario values, same-account/epoch/section retention, local component updates, scoped events and native footer candidate implemented; all model settings commit together on Apply. Existing explicit calculation and budget gates remain. CI and combined R2/R3 host acceptance pending. All 13 researched capabilities are tracked in the temporary working audit; R4–R7 and later adoption stages retain their scope and compatibility gates.
+
+R4 dev.22: shared Overview/Shop upgrade summary, direct KPI row, compact segment, offer-first Shop with remaining estimate preserved, compact Catalog cells and grouped model display figures. dev.21 CI #160 passed (269 native / 12 manifest tests); R2–R4 host acceptance pending. No changes to models or persistence.

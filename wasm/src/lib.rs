@@ -712,7 +712,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.21",
+    version: "2.2.1-dev.22",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",
