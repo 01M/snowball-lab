@@ -95,3 +95,7 @@ Use direct primary KPI row, common upgrade card (fresh MAX badge and no redundan
 ### dev.23 — Leaderboard and finite SVG assets
 
 Current Sunbird SDK pin unchanged. Leaderboard SVG candidate quantizes simple clipped segments into 325 canonical pairs/dots and complex tiles into 256 masks; same tile count and independent Text mode. No claim that all 581 slots are free or that it fixes the global registry. Exact historical path generation retained for tests/native benchmark, not active Trends. Verify actual quality, seams, sparse/dense data, blank charts and repeated updates on real host. See CHART_RENDERING.md. dev.22 CI #161 passed, one unused import removed; dev.23 CI/host pending.
+
+### dev.24 — Session time and dense histories
+
+Use SDK host.local-offset(at) for explicit Session local display only. Each receipt uses its own offset, including DST supplied by the device; missing, invalid or unrepresentable offsets fall back to labeled UTC. UTC table cells omit repeated suffix only under UTC heading; exports and ordering unchanged. Selection resets on account switch/reload, no storage schema change. Verify archive, journal and balance bounds across UTC/local and a historical date, stale/empty states, pagination and EN/RU. No SDK or grants change.

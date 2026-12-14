@@ -46,7 +46,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback, PlannerIntervalSlider, EndgameIntervalSlider, EndgameBallsSlider, ScenarioApply, PlannerHorizonSelect, EndgameHorizonSelect, PlannerGoalSegment, PlannerPolicySegment, EndgamePolicySegment, LanguageRadio, ComposerCheckbox, PerfCheckbox }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback, PlannerIntervalSlider, EndgameIntervalSlider, EndgameBallsSlider, ScenarioApply, PlannerHorizonSelect, EndgameHorizonSelect, PlannerGoalSegment, PlannerPolicySegment, EndgamePolicySegment, LanguageRadio, ComposerCheckbox, PerfCheckbox, SessionUtc, SessionLocal }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -111,6 +111,7 @@ thread_local! {
     static DIAGNOSTIC_DETAILS: Cell<bool> = const { Cell::new(false) };
     static BOARD_DETAILS: Cell<bool> = const { Cell::new(false) };
     static SESSION_DETAILS: Cell<bool> = const { Cell::new(false) };
+    static SESSION_LOCAL_TIME: Cell<bool> = const { Cell::new(false) };
     static ECONOMY_DETAILS: Cell<bool> = const { Cell::new(false) };
     static DIAGNOSTIC_SECTION: Cell<Hook> = const { Cell::new(Hook::DiagnosticStatus) };
     static JOURNAL_PAGE: Cell<usize> = const { Cell::new(0) };
@@ -192,7 +193,7 @@ use ui::overview::{overview_metrics, overview_receipt, overview_view};
 use observer::observe;
 use persistence::{load_board, sync_account};
 use ui::leaderboard::board_view;
-use ui::session::{archive_view, export_journal, journal_summary_view, journal_view, session_review};
+use ui::session::{archive_view, export_journal, journal_summary_view, journal_view, session_review, session_time, session_time_controls};
 const METRIC_TABS:[(Hook,Metric);3]=[(Hook::BoardHits,Metric::Hits),(Hook::BoardCoins,Metric::Coins),(Hook::BoardPelted,Metric::Pelted)];
 const WINDOW_TABS:[(Hook,Window);5]=[(Hook::Board15m,Window::ALL[0]),(Hook::Board1h,Window::ALL[1]),(Hook::Board6h,Window::ALL[2]),(Hook::Board24h,Window::ALL[3]),(Hook::BoardAll,Window::ALL[4])];
 #[derive(Clone,Copy,PartialEq,Eq)]
@@ -388,6 +389,7 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
         return Ok(root);
     }
     if screen==Hook::Session{
+        session_time_controls(&root)?;
         let section=SESSION_SECTION.with_borrow(|v|*v);
 
         if section==SessionSection::Journal{
@@ -406,7 +408,13 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
                 let hits=r.stats.hits.to_string();let misses=r.stats.misses.to_string();
                 grid(&root,&[("BALANCE",&coins,GOLD),("INVENTORY",&balls,ICE),("TOTAL HITS",&hits,GREEN),("TOTAL MISSES",&misses,VIOLET)])?;
             }
-            text(&root,&lf!("Saved: {} · Segment: {} hits / {} misses · {} coins earned","Сохранено: {} · сегмент: {} попад. / {} пром. · заработано {} монет",receipt_label(r.time,now()),r.hits,r.misses,r.earned),TextStyle::Body,None)?;
+            let receipt=if screen==Hook::Session{
+                match now().checked_sub(r.time){
+                    Some(age)=>lf!("{} · {} ago","{} · {} назад",session_time(r.time,false),display_span(age)),
+                    None=>lf!("{} · receipt ahead of local clock","{} · получение позже местных часов",session_time(r.time,false)),
+                }
+            }else{receipt_label(r.time,now())};
+            text(&root,&lf!("Saved: {} · Segment: {} hits / {} misses · {} coins earned","Сохранено: {} · сегмент: {} попад. / {} пром. · заработано {} монет",receipt,grouped(u128::from(r.hits)),grouped(u128::from(r.misses)),grouped(u128::from(r.earned))),TextStyle::Body,None)?;
             text(&root,"Historical segment is not resumed or added to the current session.",TextStyle::Muted,None)?;
             divider(&root)?;
         }
@@ -712,7 +720,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.23",
+    version: "2.2.1-dev.24",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",
@@ -809,6 +817,13 @@ impl Plugin for Preview {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))&&SESSION_SECTION.with_borrow(|s|*s==SessionSection::Journal){
                     if let Some((_,f,_))=JOURNAL_FILTERS.iter().find(|(h,_,_)|*h==tag){JOURNAL_FILTER.set(*f);JOURNAL_PAGE.set(0);}
                     update(Hook::Session)
+                }else{Ok(())}
+            },
+            (Hook::SessionUtc|Hook::SessionLocal,Event::Press)=>{
+                if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session)){
+                    let local=tag==Hook::SessionLocal;
+                    if SESSION_LOCAL_TIME.get()==local{Ok(())}
+                    else{SESSION_LOCAL_TIME.set(local);update(Hook::Session)}
                 }else{Ok(())}
             },
             (Hook::ArchiveFilterAll|Hook::ArchiveFilterThrows,Event::Press)=>{

@@ -2,21 +2,42 @@
 use crate::{
     Hook, HistoryKind, SessionSection, ACCOUNT, PAGE, SESSION_SECTION,
     ARCHIVE_THROWS, BALANCE_CHART, BALANCE_SCOPE, JOURNAL, JOURNAL_FILTER,
-    JOURNAL_FILTERS, JOURNAL_STATUS, OBSERVATION_SPAN, PREFERENCES, SESSION_DETAILS,
+    JOURNAL_FILTERS, JOURNAL_STATUS, OBSERVATION_SPAN, PREFERENCES, SESSION_DETAILS, SESSION_LOCAL_TIME,
     TRACKER, ICE, GREEN, GOLD, VIOLET, archive_count, chart_text, decimal_ui,
     display_span, grouped, history_controls, journal, journal_count, locale,
     notify, russian, sync_account, tr, ui_state,
 };
 use crate::archive::Archive;
-use crate::board::{PlotSize, utc};
+use crate::board::{PlotSize, utc, utc_cell, local_receipt};
 use crate::core::{Stats, TrackerView};
 use crate::journal::{BalanceCoverage, BalanceWindow};
-use crate::sunbird::plugin::ui::{Align, Component, Node, Space, TextStyle, copy};
+use crate::sunbird::plugin::{host::local_offset,ui::{Align, Component, Node, Space, TextStyle, copy}};
 use super::components::{
-    button, cell, chart_size_button, column, compact_column, divider,
+    button, cell, chart_size_button, compact_column, divider, metric_column,
     grid_metrics, grid_node, inventory_bar, node, plot_grid, row, stack, text,
 };
 
+/// Display only; export, storage, elapsed time and ordering stay UTC/raw.
+pub(crate) fn session_time(ms:u64,in_table:bool)->String{
+    if SESSION_LOCAL_TIME.get(){local_receipt(ms,local_offset(ms))}
+    else if in_table{utc_cell(ms)}else{utc(ms)}
+}
+pub(crate) fn session_time_controls(root:&Node)->Result<(),String>{
+    let controls=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
+    text(&controls,"Time zone",TextStyle::Label,None)?;
+    let local=SESSION_LOCAL_TIME.get();
+    for (tag,label,active) in [(Hook::SessionUtc,"UTC",!local),(Hook::SessionLocal,"Local time",local)]{
+        controls.insert(&node(tag,button(label,active))?,None);
+    }
+    root.insert(&controls,None);
+    if local{text(root,"Local timestamps include their UTC offset; unavailable offsets use UTC.",TextStyle::Muted,None)?;}
+    Ok(())
+}
+fn flow(value:i128)->String{locale::signed_wide(PREFERENCES.get().language,value)}
+// One direct text child in a zero-gap cell rather than the older padded stack.
+fn dense_cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
+    let c=metric_column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
+}
 const BALANCE_SCOPES:[(Hook,&str);4]=[(Hook::Balance15m,"15m"),(Hook::Balance1h,"1h"),(Hook::BalanceAll,"All"),(Hook::BalanceCurrent,"Current segment")];
 fn balance_scope()->BalanceWindow{
     match BALANCE_SCOPE.get(){
@@ -42,8 +63,8 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     if ui_state::storage_display(status).1{text(root,status,TextStyle::Muted,Some(GOLD))?;}
     let all_retained=ui_state::all_events_retained(total.observations,s.observations);
     text(root,if all_retained{"Journal analytics"}else{"Cumulative journal analytics"},TextStyle::Heading,Some(ICE))?;
-    let earned=format!("+{}",total.earned());let spent=format!("−{}",total.spent);let net=format!("{:+}",total.net());
-    let purchases=total.purchases.to_string();
+    let earned=format!("+{}",grouped(total.earned()));let spent=format!("−{}",grouped(u128::from(total.spent)));let net=flow(total.net());
+    let purchases=grouped(u128::from(total.purchases));
     grid_metrics(root,4,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
     let throws=u128::from(total.hits)+u128::from(total.misses);
     let accuracy=if throws==0{"—".to_owned()}else{decimal_ui(format!("{:.1}%",100.0*total.hits as f64/throws as f64))};
@@ -55,15 +76,15 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     if !all_retained{
         divider(root)?;
         text(root,"Retained journal analytics",TextStyle::Heading,Some(ICE))?;
-        let earned=format!("+{}",s.earned);let spent=format!("−{}",s.spent);let net=format!("{:+}",s.net());
-        let purchases=s.purchases.to_string();
+        let earned=format!("+{}",grouped(u128::from(s.earned)));let spent=format!("−{}",grouped(u128::from(s.spent)));let net=flow(s.net());
+        let purchases=grouped(u128::from(s.purchases));
         grid_metrics(root,4,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
-        let throws=(u64::from(s.hits)+u64::from(s.misses)).to_string();
-        let hits=s.hits.to_string();let accuracy=ui_state::accuracy(s.hits,s.misses).map_or("—".to_owned(),|v|decimal_ui(format!("{v:.1}%")));let collected=s.collected.to_string();
+        let throws=grouped(u128::from(s.hits)+u128::from(s.misses));
+        let hits=grouped(u128::from(s.hits));let accuracy=ui_state::accuracy(s.hits,s.misses).map_or("—".to_owned(),|v|decimal_ui(format!("{v:.1}%")));let collected=grouped(u128::from(s.collected));
         grid_metrics(root,4,&[("THROWS",&throws,ICE),("HITS",&hits,GREEN),("ACCURACY",&accuracy,VIOLET),("COLLECTED",&collected,GREEN)])?;
-        text(root,&lf!("{} retained events · {} evicted","Сохранено событий: {} · вытеснено: {}",s.observations,total.observations.saturating_sub(s.observations as u64)),TextStyle::Body,None)?;
+        text(root,&lf!("{} retained events · {} evicted","Сохранено событий: {} · вытеснено: {}",grouped(s.observations as u128),grouped(u128::from(total.observations.saturating_sub(s.observations as u64)))),TextStyle::Body,None)?;
     }
-    text(root,&lf!("{} retained segments · net flow excludes unobserved changes","Сохранено сегментов: {} · поток не учитывает ненаблюдаемые изменения",s.segments),TextStyle::Muted,None)?;
+    text(root,&lf!("{} retained segments · net flow excludes unobserved changes","Сохранено сегментов: {} · поток не учитывает ненаблюдаемые изменения",grouped(s.segments as u128)),TextStyle::Muted,None)?;
     if details{text(root,"Retained totals exclude evicted entries. Cumulative totals include recorded evictions, not unobserved activity. Net flow is not the difference between arbitrary balance snapshots.",TextStyle::Muted,None)?;}
     divider(root)?;
     text(root,"Balance history",TextStyle::Heading,Some(ICE))?;
@@ -75,18 +96,18 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
         text(root,"Current segment paused; saved observations only.",TextStyle::Muted,Some(GOLD))?;
     }
     if let Some(p)=plot{
-        text(root,&lf!("{} observations · {} plotted segments","Наблюдений: {} · сегментов на графике: {}",p.count,p.segment_count()),TextStyle::Body,None)?;
+        text(root,&lf!("{} observations · {} plotted segments","Наблюдений: {} · сегментов на графике: {}",grouped(p.count as u128),grouped(p.segment_count() as u128)),TextStyle::Body,None)?;
         chart_size_button(root,size,is_text,false)?;
-        text(root,&lf!("Upper bound: {} coins","Верхняя граница: {} монет",p.max),TextStyle::Label,Some(ICE))?;
+        text(root,&lf!("Upper bound: {} coins","Верхняя граница: {} монет",grouped(u128::from(p.max))),TextStyle::Label,Some(ICE))?;
         if is_text{
             let (cols,lines)=match size{PlotSize::Compact=>(42,4),PlotSize::Wide=>(72,8)};
             let graph=chart_text::render(&p.runs,(size.width(),size.height()),cols,lines);
             text(root,&graph,TextStyle::Code,None)?;
         }else{plot_grid(root,size,|x,y|p.tile(x,y))?;}
-        text(root,&lf!("Lower bound: {} coins · elapsed {}","Нижняя граница: {} монет · интервал {}",p.min,display_span(p.last-p.first)),TextStyle::Label,Some(ICE))?;
+        text(root,&lf!("Lower bound: {} coins · elapsed {}","Нижняя граница: {} монет · интервал {}",grouped(u128::from(p.min)),display_span(p.last-p.first)),TextStyle::Label,Some(ICE))?;
         text(root,if is_text{"Segment gaps · small gaps may merge at text resolution."}else{"Segment gaps · large dots mark boundaries."},TextStyle::Muted,None)?;
         if details{
-            text(root,&format!("{} → {}",utc(p.first),utc(p.last)),TextStyle::Muted,None)?;
+            text(root,&format!("{} → {}",session_time(p.first,false),session_time(p.last,false)),TextStyle::Muted,None)?;
             text(root,if is_text{"Separate observation segments; small gaps may merge at text resolution. Latest nondecreasing receipt-time range only."}else{"Large dots mark segment boundaries; gaps are not connected. Only the latest nondecreasing receipt-time range is plotted."},TextStyle::Muted,None)?;
             text(root,"Time filters end at the last saved receipt, not now; no synthetic baseline.",TextStyle::Muted,None)?;
         }
@@ -102,7 +123,7 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
             let n=u64::from(hits)+u64::from(misses);
             let observed=ui_state::accuracy(hits,misses).map_or("—".to_owned(),|p|decimal_ui(format!("{p:.1}%")));
             let interval=ui_state::wilson95(hits,misses).map_or("—".to_owned(),|(lo,hi)|decimal_ui(format!("{lo:.1}–{hi:.1}%")));
-            for value in [format!("{chance}%"),format!("{hits}/{n}"),observed,interval]{
+            for value in [format!("{chance}%"),format!("{} / {}",grouped(u128::from(hits)),grouped(u128::from(n))),observed,interval]{
                 cell(&table,&value,TextStyle::Body,None)?;
             }
         }
@@ -144,17 +165,18 @@ pub(crate) fn journal_view(root:&Node)->Result<(),String>{
     });
     let heading=row()?;
     text(&heading,"Retained observations",TextStyle::Heading,Some(ICE))?;
-    for (tag,label) in [(Hook::ExportJournalJson,"Copy JSON"),(Hook::ExportJournalCsv,"Copy CSV")]{
-        let mut component=button(label,false);
-        if let Component::Button(b)=&mut component{b.disabled=total==0;}
-        heading.insert(&node(tag,component)?,None);
+    if total>0{
+        for (tag,label) in [(Hook::ExportJournalJson,"Copy JSON"),(Hook::ExportJournalCsv,"Copy CSV")]{
+            heading.insert(&node(tag,button(label,false))?,None);
+        }
     }
     root.insert(&heading,None);
-    text(root,"Export includes all retained entries · no account/message IDs.",TextStyle::Muted,None)?;
+    if total>0{text(root,"Export includes all retained entries · no account/message IDs.",TextStyle::Muted,None)?;}
+    else{text(root,"No retained entries to export.",TextStyle::Muted,None)?;}
     let filters=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
     for (tag,f,label) in JOURNAL_FILTERS{filters.insert(&node(tag,button(label,filter==f))?,None);}
+    if total>0{text(&filters,&lf!("{} of {} retained","{} из {} сохранённых",grouped(p.total as u128),grouped(total as u128)),TextStyle::Label,None)?;}
     root.insert(&filters,None);
-    if total>0{text(root,&lf!("{} of {} retained","{} из {} сохранённых",p.total,total),TextStyle::Muted,None)?;}
     if filter==journal::EventFilter::Throws{text(root,"Includes cooldown and empty-inventory responses.",TextStyle::Muted,None)?;}
     history_controls(root,kind,p)?;
     if rows.is_empty(){
@@ -163,18 +185,20 @@ pub(crate) fn journal_view(root:&Node)->Result<(),String>{
     }
     else{
         let table=grid_node(4)?;
-        for label in ["RECEIVED UTC","EVENT","SNOWBALLS","COINS"]{cell(&table,label,TextStyle::Label,None)?;}
+        for label in [if SESSION_LOCAL_TIME.get(){"RECEIVED LOCAL"}else{"RECEIVED UTC"},"EVENT","SNOWBALLS","COINS"]{
+            dense_cell(&table,label,TextStyle::Label,None)?;
+        }
         let mut previous=None;
         for e in rows{
             let boundary=previous.is_some_and(|s|s!=e.segment);
             previous=Some(e.segment);
-            cell(&table,&utc(e.time),TextStyle::Body,if boundary{Some(ICE)}else{None})?;
+            dense_cell(&table,&session_time(e.time,true),TextStyle::Body,if boundary{Some(ICE)}else{None})?;
             let event=locale::event(PREFERENCES.get().language,e.event);
             let event=if boundary{format!("│ {event}")}else{event};
             let color=match e.event{journal::Event::Hit=>GREEN,journal::Event::Collect(_)=>ICE,journal::Event::Miss=>VIOLET,journal::Event::Purchase{..}|journal::Event::CollectCooldown|journal::Event::ThrowCooldown|journal::Event::Empty=>GOLD,_=>ICE};
-            cell(&table,&event,TextStyle::Body,Some(color))?;
-            cell(&table,&format!("{}/{}",e.balls,e.capacity),TextStyle::Body,None)?;
-            cell(&table,&e.coins.to_string(),TextStyle::Body,Some(GOLD))?;
+            dense_cell(&table,&event,TextStyle::Body,Some(color))?;
+            dense_cell(&table,&format!("{}/{}",e.balls,e.capacity),TextStyle::Body,None)?;
+            dense_cell(&table,&grouped(u128::from(e.coins)),TextStyle::Body,Some(GOLD))?;
         }
         root.insert(&table,None);
     }
@@ -185,72 +209,82 @@ pub(crate) fn journal_view(root:&Node)->Result<(),String>{
     Ok(())
 }
 pub(crate) fn archive_view(root:&Node,archive:Option<&Archive>,save_status:&str)->Result<(),String>{
-        divider(root)?;
-        let kind=HistoryKind::Archive;
-        let only=ARCHIVE_THROWS.get();
-        let p=kind.slice(archive.map_or(0,archive_count));
-        if let Some(a)=archive{
-            let history=grid_node(5)?;
-            for label in ["SAVED UTC","THROWS","HITS","ACCURACY","COINS EARNED"]{
-                let c=column()?;text(&c,label,TextStyle::Label,None)?;history.insert(&c,None);
-            }
-            for r in p.newest_matching(&a.records,|r|!only||r.has_throws()){
-                let accuracy=ui_state::accuracy(r.hits,r.misses).map_or("—".to_owned(),|v|decimal_ui(format!("{v:.1}%")));
-                for value in [utc(r.time),grouped(u128::from(r.hits)+u128::from(r.misses)),grouped(u128::from(r.hits)),accuracy,grouped(u128::from(r.earned))]{
-                    let c=column()?;text(&c,&value,TextStyle::Body,None)?;history.insert(&c,None);
-                }
-            }
-            if !a.records.is_empty(){
-                text(root,"Saved segments",TextStyle::Heading,Some(ICE))?;
-                let filters=row()?;
-                for (tag,label,active) in [(Hook::ArchiveFilterAll,"All",!only),(Hook::ArchiveFilterThrows,"With throws",only)]{
-                    filters.insert(&node(tag,button(label,active))?,None);
-                }
-                root.insert(&filters,None);
-                text(root,&lf!("{} of {} saved segments","{} из {} сохранённых сегментов",p.total,a.records.len()),TextStyle::Muted,None)?;
-                text(root,"Newest first · includes current if saved.",TextStyle::Muted,None)?;
-                if p.total==0{text(root,"No saved segments with throws.",TextStyle::Muted,None)?;}
-                else{
-                    history_controls(root,kind,p)?;
-                    text(root,"Gross throw earnings · not net flow.",TextStyle::Muted,None)?;
-                    root.insert(&history,None);
-                }
-                if SESSION_DETAILS.get(){text(root,"Archive rows record gross throw earnings only, not net flow or full purchase history.",TextStyle::Muted,None)?;text(root,"Zero throws does not establish zero activity.",TextStyle::Muted,None)?;}
-            }else{
-                text(root,if ui_state::storage_count_known(save_status){"No saved observation segments yet."}else{"Saved observation segments unavailable."},TextStyle::Muted,None)?;
-                if ui_state::storage_display(save_status).1{text(root,save_status,TextStyle::Muted,Some(GOLD))?;}
-            }
-        }else{text(root,save_status,TextStyle::Muted,None)?;text(root,"Saved observation segments unavailable.",TextStyle::Muted,None)?;}
+    divider(root)?;
+    text(root,"Saved segments",TextStyle::Heading,Some(ICE))?;
+    let kind=HistoryKind::Archive;
+    let only=ARCHIVE_THROWS.get();
+    let p=kind.slice(archive.map_or(0,archive_count));
+    let Some(a)=archive else{
+        text(root,save_status,TextStyle::Body,Some(GOLD))?;
+        return text(root,"Saved observation segments unavailable.",TextStyle::Muted,None);
+    };
+    if ui_state::storage_display(save_status).1{text(root,save_status,TextStyle::Body,Some(GOLD))?;}
+    if a.records.is_empty(){
+        return text(root,if ui_state::storage_count_known(save_status){"No saved observation segments yet."}else{"Saved observation segments unavailable."},TextStyle::Muted,None);
+    }
+    let filters=row()?;
+    for (tag,label,active) in [(Hook::ArchiveFilterAll,"All",!only),(Hook::ArchiveFilterThrows,"With throws",only)]{
+        filters.insert(&node(tag,button(label,active))?,None);
+    }
+    text(&filters,&lf!("{} of {} saved segments","{} из {} сохранённых сегментов",grouped(p.total as u128),grouped(a.records.len() as u128)),TextStyle::Label,None)?;
+    root.insert(&filters,None);
+    text(root,"Newest first · includes current if saved.",TextStyle::Muted,None)?;
+    if p.total==0{text(root,"No saved segments with throws.",TextStyle::Muted,None)?;}
+    else{
+        history_controls(root,kind,p)?;
+        let history=grid_node(4)?;
+        for label in [if SESSION_LOCAL_TIME.get(){"SAVED LOCAL"}else{"SAVED UTC"},"HITS / THROWS","ACCURACY","COINS EARNED"]{
+            dense_cell(&history,label,TextStyle::Label,None)?;
+        }
+        for r in p.newest_matching(&a.records,|r|!only||r.has_throws()){
+            let accuracy=ui_state::accuracy(r.hits,r.misses).map_or("—".to_owned(),|v|decimal_ui(format!("{v:.1}%")));
+            dense_cell(&history,&session_time(r.time,true),TextStyle::Body,None)?;
+            dense_cell(&history,&format!("{} / {}",grouped(u128::from(r.hits)),grouped(u128::from(r.hits)+u128::from(r.misses))),TextStyle::Body,None)?;
+            dense_cell(&history,&accuracy,TextStyle::Body,None)?;
+            dense_cell(&history,&grouped(u128::from(r.earned)),TextStyle::Body,Some(GOLD))?;
+        }
+        root.insert(&history,None);
+        text(root,"Gross throw earnings · not net flow.",TextStyle::Muted,None)?;
+    }
+    // A zero-throw row can still contain accepted collections/purchases.
+    text(root,"Zero throws does not establish zero activity.",TextStyle::Muted,None)?;
+    if SESSION_DETAILS.get(){text(root,"Archive rows record gross throw earnings only, not net flow or full purchase history.",TextStyle::Muted,None)?;}
     Ok(())
 }
 pub(crate) fn session_review(root:&Node,t:&TrackerView,s:&Stats,archive:Option<&Archive>,save_status:&str)->Result<(),String>{
     let details=SESSION_DETAILS.get();
     (||->Result<(),String>{
     if details{text(root,t.reconciliation,TextStyle::Body,Some(ICE))?;}
-    text(root,"Current observation segment",TextStyle::Heading,Some(ICE))?;
+    let heading=row()?;
+    text(&heading,"Current observation segment",TextStyle::Heading,Some(ICE))?;
     let span=OBSERVATION_SPAN.get();
-    if let Some((first,last))=span.bounds(){
-        if details{text(root,&lf!("Accepted receipts: {} → {}","Принятые наблюдения: {} → {}",utc(first),utc(last)),TextStyle::Body,None)?;}
+    if span.bounds().is_some(){
         let elapsed=span.elapsed().map_or(tr("Unavailable (clock moved backwards)").to_owned(),display_span);
-        text(root,&lf!("Observation span: {elapsed}{}","Интервал наблюдений: {elapsed}{}",tr(if t.stale.is_some(){" · paused"}else{""})),TextStyle::Body,Some(ICE))?;
-    }else{text(root,"Observation span unavailable.",TextStyle::Muted,None)?;}
+        text(&heading,&lf!("Observation span: {elapsed}{}","Интервал наблюдений: {elapsed}{}",tr(if t.stale.is_some(){" · paused"}else{""})),TextStyle::Body,Some(ICE))?;
+    }else{text(&heading,"Observation span unavailable.",TextStyle::Muted,None)?;}
+    root.insert(&heading,None);
+    if details{if let Some((first,last))=span.bounds(){
+        text(root,&lf!("Accepted receipts: {} → {}","Принятые наблюдения: {} → {}",session_time(first,false),session_time(last,false)),TextStyle::Body,None)?;
+    }}
     text(root,"Receipt span · includes idle time",TextStyle::Muted,None)?;
     if details{text(root,"First to last accepted state receipt; includes idle time, not active play time. Refresh and cooldowns do not extend it.",TextStyle::Muted,None)?;}
     if t.stale.is_some(){text(root,"Review paused until a fresh /stats.",TextStyle::Body,None)?;return Ok(());}
     let n=t.review.throws();
     if n==0&&t.review.collections==0&&t.review.purchases==0&&t.review.coins==0&&t.review.spent==0&&t.review.collected==0{
-        text(root,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Body,Some(GOLD))?;
-        text(root,"No recorded gameplay in this segment yet.",TextStyle::Muted,None)?;
+        let empty=row()?;
+        text(&empty,&lf!("Balance: {} coins","Баланс: {} монет",grouped(u128::from(s.coins))),TextStyle::Body,Some(GOLD))?;
+        text(&empty,"No recorded gameplay in this segment yet.",TextStyle::Body,None)?;
+        root.insert(&empty,None);
         return Ok(());
     }
     text(root,&lf!("Opening balance {} · last accepted balance {}","Начальный баланс {} · последний принятый баланс {}",grouped(u128::from(t.review.opening_balance)),grouped(u128::from(s.coins))),TextStyle::Body,None)?;
-    let earned=t.review.coins.to_string();let spent=t.review.spent.to_string();let net=format!("{:+}",t.review.net());
-    let purchases=t.review.purchases.to_string();
+    let earned=format!("+{}",grouped(u128::from(t.review.coins)));let spent=format!("−{}",grouped(u128::from(t.review.spent)));let net=flow(t.review.net());
+    let purchases=grouped(u128::from(t.review.purchases));
     grid_metrics(root,4,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
-    let count=n.to_string();let h=t.review.hits.to_string();let m=t.review.misses.to_string();
-    let collected=t.review.collected.to_string();
+    let count=grouped(u128::from(n));let h=grouped(u128::from(t.review.hits));let m=grouped(u128::from(t.review.misses));
+    let collected=grouped(u128::from(t.review.collected));
     grid_metrics(root,4,&[("THROWS",&count,ICE),("HITS",&h,GREEN),("MISSES",&m,VIOLET),("COLLECTED",&collected,GREEN)])?;
-    text(root,&lf!("{} successful collect actions · observed segment only.","Успешных сборов: {} · только наблюдаемый сегмент.",t.review.collections),TextStyle::Muted,None)?;
+    text(root,&lf!("{} successful collect actions · observed segment only.","Успешных сборов: {} · только наблюдаемый сегмент.",grouped(u128::from(t.review.collections))),TextStyle::Muted,None)?;
     if details{text(root,"Segment counters exclude earlier history and unobserved activity.",TextStyle::Muted,None)?;}
     if n==0{text(root,"No verified throws in this segment.",TextStyle::Body,None)?;return Ok(());}
     divider(root)?;

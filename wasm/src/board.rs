@@ -143,6 +143,26 @@ pub fn utc(ms:u64)->String{
     let mut month=1;for n in months{if days<n{break;}days-=n;month+=1;}
     format!("{year:04}-{month:02}-{:02} {:02}:{:02}:{:02} UTC",days+1,(seconds/3600)%24,(seconds/60)%60,seconds%60)
 }
+/// A UTC table heading already identifies the zone. Preserve the explicit
+/// units on the out-of-range timestamp fallback.
+pub fn utc_cell(ms:u64)->String{
+    let value=utc(ms);
+    if value.ends_with(" ms UTC"){value}else{value.trim_end_matches(" UTC").to_owned()}
+}
+/// Format only for presentation. The caller supplies the device offset at
+/// this particular receipt, not today's offset. Invalid/unknown offsets
+/// and unrepresentable dates fall back to explicitly labeled UTC.
+pub fn local_receipt(ms:u64,offset:Option<i32>)->String{
+    let Some(offset)=offset.filter(|s|s.unsigned_abs()<86400)else{return utc(ms);};
+    let Some(local)=ms.checked_add_signed(i64::from(offset)*1000)else{return utc(ms);};
+    let stamp=utc(local);
+    if stamp.ends_with(" ms UTC"){return utc(ms);}
+    let n=offset.unsigned_abs();
+    let sign=if offset<0{'-'}else{'+'};
+    let zone=if n%60==0{format!("{sign}{:02}:{:02}",n/3600,(n/60)%60)}
+        else{format!("{sign}{:02}:{:02}:{:02}",n/3600,(n/60)%60,n%60)};
+    format!("{} UTC{zone}",stamp.trim_end_matches(" UTC"))
+}
 /// Fraction in each cell, in thousandths; never full unless truly full.
 pub fn inventory_fill(value:u32,max:u32,slots:u32,i:u32)->u32{
     if max==0||slots==0||i>=slots{return 0;}
@@ -326,6 +346,20 @@ mod tests{
         assert_eq!(render.rows.len(),1);assert_eq!(b.rows.len(),2);
     }
     #[test]fn bad_archive(){let mut b=Board::default();b.push(snap(1));assert!(Board::decode(&b.encode().replace(",4395,",",4396,")).is_none());assert!(Board::decode(&b.encode().replacen("[1,","[2,",1)).is_none());assert!(Board::decode(&" ".repeat(MAX_BYTES+1)).is_none());}
+    #[test]fn local_receipts_are_explicit_and_never_change_raw_time(){
+        let ms=1796184404584;
+        assert_eq!(utc_cell(ms),"2026-12-02 04:06:44");
+        assert_eq!(local_receipt(ms,Some(3600)),"2026-12-02 05:06:44 UTC+01:00");
+        assert_eq!(local_receipt(ms,Some(7200)),"2026-12-02 06:06:44 UTC+02:00");
+        assert_eq!(local_receipt(ms,Some(-18000)),"2026-12-01 23:06:44 UTC-05:00");
+        assert_eq!(local_receipt(86_400_000,Some(19800)),"1970-01-02 05:30:00 UTC+05:30");
+        assert_eq!(local_receipt(86_400_000,Some(61)),"1970-01-02 00:01:01 UTC+00:01:01");
+        assert_eq!(local_receipt(ms,None),utc(ms));
+        assert_eq!(local_receipt(ms,Some(i32::MIN)),utc(ms));
+        assert_eq!(local_receipt(0,Some(-3600)),utc(0));
+        assert_eq!(local_receipt(u64::MAX,Some(3600)),utc(u64::MAX));
+        assert_eq!(utc_cell(u64::MAX),utc(u64::MAX));
+    }
     #[test]fn time(){assert_eq!(utc(0),"1970-01-01 00:00:00 UTC");assert_eq!(utc(951782400000),"2000-02-29 00:00:00 UTC");assert_eq!(utc(1796184404584),"2026-12-02 04:06:44 UTC");}
     #[test]fn inventory(){assert_eq!(inventory_fill(19,20,10,9),500);assert_eq!(inventory_fill(20,20,10,9),1000);assert_eq!(inventory_fill(0,20,10,0),0);assert_eq!(inventory_fill(1,8,8,0),1000);assert_eq!(inventory_fill(1,8,8,1),0);}
     #[test]fn trend_negative(){

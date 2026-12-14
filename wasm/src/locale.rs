@@ -200,7 +200,6 @@ pub fn text(language:Language,value:&str)->&str{
         "Collects"=>"Сборы",
         "Purchases"=>"Покупки",
         "With throws"=>"С бросками",
-        "No saved segments with throws."=>"Нет сохранённых сегментов с бросками.",
         "Zero throws does not establish zero activity."=>"Ноль бросков не означает отсутствие активности.",
         "No observations match this filter."=>"Нет наблюдений по этому фильтру.",
         "Goal: most simulated hits, then ending coins."=>"Цель: максимум модельных попаданий, затем итоговых монет.",
@@ -387,6 +386,13 @@ pub fn text(language:Language,value:&str)->&str{
         "EFFECT"=>"ЭФФЕКТ",
         "PRICE"=>"ЦЕНА",
         "RECEIVED UTC"=>"ПОЛУЧЕНО UTC",
+        "RECEIVED LOCAL"=>"ПОЛУЧЕНО · МЕСТНОЕ",
+        "SAVED LOCAL"=>"СОХРАНЕНО · МЕСТНОЕ",
+        "Local time"=>"Местное время",
+        "Time zone"=>"Часовой пояс",
+        "Local timestamps include their UTC offset; unavailable offsets use UTC."=>"Местные даты содержат смещение от UTC; если оно недоступно, используется UTC.",
+        "No retained entries to export."=>"Нет сохранённых записей для экспорта.",
+        "No saved segments with throws."=>"Нет сохранённых сегментов с бросками.",
         "UPGRADE / METRIC"=>"УЛУЧШЕНИЕ / МЕТРИКА",
         "Baseline hits"=>"Попадания без покупок",
         "Baseline gross coins"=>"Доход без покупок",
@@ -667,10 +673,11 @@ pub fn grouped(language:Language,value:u128)->String{
     for (i,c) in raw.chars().enumerate(){if i>0&&(raw.len()-i)%3==0{out.push(sep);}out.push(c);}
     out
 }
-pub fn signed_integer(language:Language,value:i64)->String{
-    let digits=grouped(language,u128::from(value.unsigned_abs()));
+pub fn signed_wide(language:Language,value:i128)->String{
+    let digits=grouped(language,value.unsigned_abs());
     if value>0{format!("+{digits}")}else if value<0{format!("−{digits}")}else{digits}
 }
+pub fn signed_integer(language:Language,value:i64)->String{signed_wide(language,i128::from(value))}
 /// Numeric display only; never apply to timestamps, versions or exports.
 pub fn decimal(language:Language,value:String)->String{
     if language==Language::Russian{value.replace('.',",")}else{value}
@@ -754,6 +761,12 @@ pub fn event(language:Language,event:crate::journal::Event)->String{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn wide_flow_formatting_never_truncates_to_i64(){
+        assert_eq!(signed_wide(Language::English,10_000_000_000_000_000_000),"+10,000,000,000,000,000,000");
+        assert_eq!(signed_wide(Language::English,i128::MIN),"−170,141,183,460,469,231,731,687,303,715,884,105,728");
+        assert_eq!(signed_wide(Language::Russian,-1234),"−1\u{202f}234");
+        assert_eq!(signed_wide(Language::English,0),"0");
+    }
     #[test]fn integer_grouping_is_locale_only_and_handles_extremes(){
         assert_eq!(grouped(Language::English,10053),"10,053");
         assert_eq!(grouped(Language::Russian,10053),"10\u{202f}053");
@@ -957,6 +970,12 @@ mod tests{
             "Text",
             "Receipt span · includes idle time",
             "Export includes all retained entries · no account/message IDs.",
+            "RECEIVED LOCAL",
+            "SAVED LOCAL",
+            "Local time",
+            "Time zone",
+            "Local timestamps include their UTC offset; unavailable offsets use UTC.",
+            "No retained entries to export.",
             "Unobserved events are not reconstructed; older recorded events may be evicted.",
             "Hide details",
             "Show details",

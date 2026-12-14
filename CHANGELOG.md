@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1-dev.24 — R6: Session and local receipt times (development)
+
+- Compact current observation summary, four-column archive (hits/throws together), grouped values, filter/count row, dense cells and visible archive status/caveats. Preserve ten rows per page and zero-throw segments.
+- Group cumulative/retained journal analytics and signed net flow without narrowing wide integers. Compact event journal and hide export buttons when no entries exist; exports still cover all retained entries, not the selected filter.
+- Session UTC / Local time selection uses the existing SDK local-offset at each receipt. UTC is default, account-scoped in memory; explicit offset on local timestamps and UTC fallback when unavailable. Elapsed time, ordering, stored timestamps and JSON/CSV are unchanged.
+- dev.23 CI #162 passed 273 native tests and 12 manifest tests, both benchmarks and WASM. Paired synthetic trend generation medians: Compact 1.2557 → 0.2013 ms; Wide 2.0754 → 0.3249 ms. Not Phoenix frame measurements or equal-quality geometry. dev.24 CI/host pending. Balance SVG unchanged pending T12 visual evidence; Text remains default.
+
 ## 2.2.1-dev.23 — R5: leaderboard and bounded SVG trends (development)
 
 - Show requested versus actual observation coverage prominently, with explicit warnings for partial coverage or an older baseline. Keep changes tied to position scores, not player rank or lifetime earnings.

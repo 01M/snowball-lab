@@ -62,3 +62,14 @@ CI #96: dev.16 250/250, optimized WASM 398,894 bytes, zero guest warnings; timin
 CI #97 (dev.17): native 252/252, both benchmark assertions passed, 43 comparable action counts unchanged from dev.16. Zero compiler warnings; WASM 398,894 bytes. New-player 12h/3s AnySpace native medians Hits/Coins/FastestMax 22.76/23.32/21.54ms; FullYield 20.52/21.80/19.45ms. These are CI measurements only. Exact guest candidate and host checks in RELEASE_VALIDATION.md.
 
 Dev.18 measured guest synthetic strategy means 49.25/68.00ms (1h/12h), worst 71ms; actual Economy tree mean 0.26ms, max 2ms, 13 gateway revalidation samples below resolution and one successful personal comparison. See H10–H13 for full counts and limits. H14 opt-out/reset and H15 user-reported restart; external frame/memory and environment remain unmeasured. Dev.19 adds a UI explanation of the existing unsuccessful counter without changing its semantics or export format. Do not equate unavailable personal history with a computational fault.
+
+### dev.23 CI #162 — paired native trend generation
+
+Same optimized native benchmark invocation/fixture, 50 samples per case. [CI #162](https://github.com/01M/snowball-lab/actions/runs/49213735244):
+
+| Mode | Exact median / p95 (ms) | Bounded median / p95 (ms) | Median ratio |
+|---|---:|---:|---:|
+| Compact, five plots | 1.2557 / 1.2790 | 0.2013 / 0.2313 | 6.24× |
+| Wide, five plots | 2.0754 / 3.1756 | 0.3249 / 0.3901 | 6.39× |
+
+This measures generation, not identical geometry, WASM/host latency, registry occupancy, CPU/GPU usage or frame rate. Tile counts unchanged. Actual visual quality and paired Phoenix measurements remain R8/R9 gates. No performance claim for dev.24 Session changes yet.

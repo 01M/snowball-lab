@@ -237,3 +237,5 @@ Typed selected scenario values, same-account/epoch/section retention, local comp
 R4 dev.22: shared Overview/Shop upgrade summary, direct KPI row, compact segment, offer-first Shop with remaining estimate preserved, compact Catalog cells and grouped model display figures. dev.21 CI #160 passed (269 native / 12 manifest tests); R2–R4 host acceptance pending. No changes to models or persistence.
 
 R5 dev.23: visible actual coverage, compact three-column score table, clarified position-score changes/historical personal ranks, grouped scales and bounded SVG trend candidate (581 maximum unique bodies; Text fallback). dev.22 CI #161 passed; combined host acceptance pending. T12 is implemented for Trends only; Session balance migration and measured quality remain open.
+
+R6 dev.24: compact segments/archive/journal, grouped exact wide flow values and Session UTC/local receipt display (T10, existing local-offset API). Raw data, filters, pagination, exports and balance chart behavior retained. dev.23 CI #162 passed (273 native / 12 manifest); paired synthetic trend generation ~6.24× Compact and ~6.39× Wide, not a UI speedup. Host R2–R6 pending.
