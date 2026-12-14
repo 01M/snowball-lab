@@ -1,13 +1,13 @@
 # Chart rendering
 
-## Current policy (2.2.1-dev.35)
+## Current policy (2.2.1-rc.2)
 
 | View | Default | Alternatives / meaning |
 | --- | --- | --- |
 | Leaderboard Trends | Wide SVG | Compact SVG or Text; position scores against elapsed receipt time, not individual trajectories |
 | Session balance | Text; Observations X axis | Wide/Compact SVG; Time preserves elapsed receipt spacing, Observations compresses gaps. Period selection is independent of axis and cumulative journal totals. |
 
-SVG uses fixed 20px host tiles (Wide 18×2; Compact 12×1). Trends uses a bounded palette of at most 581 distinct SVG bodies; the balance SVG path is unchanged. The shared host registry limit (1,024 in inspected code) is not eliminated or independently measured. Text is a bounded approximate raster that avoids chart SVG allocation; no cross-segment lines are invented. If SVG becomes blank or incomplete, use Text or restart Phoenix. Earlier host evidence is below and in [performance](PERFORMANCE.md). Final dev.35 host acceptance remains pending; see [NEXT.md](NEXT.md).
+SVG uses fixed 20px host tiles (Wide 18×2; Compact 12×1). Trends uses a bounded palette of at most 581 distinct SVG bodies; the balance SVG path is unchanged. The shared host registry limit (1,024 in inspected code) is not eliminated or independently measured. Text is a bounded approximate raster that avoids chart SVG allocation; no cross-segment lines are invented. If SVG becomes blank or incomplete, use Text or restart Phoenix. Earlier host evidence is below and in [performance](PERFORMANCE.md). RC.2 CI #190 host Trends screenshots exposed thick rectangular fragments from complex raster masks. The targeted correction preserves the same 325 line/dot + 256 mask identities: connected near-straight clipped fragments use a chord within half the endpoint quantization step, and complex masks use small occupied-cell marks instead of filled rectangles. Complex fragments remain approximate and may appear dotted; no new connections or chart assets are introduced beyond the finite palette. Replacement CI and targeted host acceptance pending; see [NEXT.md](NEXT.md).
 
 ## Historical renderer investigation
 

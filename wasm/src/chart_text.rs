@@ -87,16 +87,44 @@ impl Tile{
             },
             Self::Mask(bits)=>{
                 let mut out=String::new();
-                // Only occupied raster cells are drawn. No guessed
-                // connections through empty cells or unrelated segments.
+                // Occupied cells are small sample marks, not solid blocks.
+                // Keep the 256 masks and never invent connections between cells.
                 const BITS:[[u8;2];4]=[[1,8],[2,16],[4,32],[64,128]];
                 for (y,row) in BITS.iter().enumerate(){for (x,bit) in row.iter().enumerate(){
-                    if bits&*bit!=0{let _=write!(out,r#"<rect x="{}" y="{}" width="12" height="6" fill="currentColor"/>"#,x*12,y*6);}
+                    if bits&*bit!=0{let _=write!(out,r#"<circle cx="{}" cy="{}" r="1" fill="currentColor"/>"#,x*12+6,y*6+3);}
                 }}
                 out
             },
         }
     }
+}
+type Point=(f64,f64);
+type ClippedSegment=(Point,Point);
+/// A connected, nearly straight fragment can use the existing line palette.
+/// Only simplify within half of the 6-unit endpoint quantization step.
+/// Never bridge a gap or erase a larger bend/reversal to avoid raster marks.
+fn near_straight(segments:&[ClippedSegment])->Option<Tile>{
+    let &(first,_)=segments.first()?;
+    let &(_,last)=segments.last()?;
+    let (dx,dy)=(last.0-first.0,last.1-first.1);
+    let len2=dx*dx+dy*dy;
+    if len2<=1e-12{return None;}
+    let mut previous=first;
+    let mut progress=0.0_f64;
+    for &(a,b) in segments{
+        if (a.0-previous.0).abs()>1e-7||(a.1-previous.1).abs()>1e-7{return None;}
+        for p in [a,b]{
+            let (x,y)=(p.0-first.0,p.1-first.1);
+            let t=(x*dx+y*dy)/len2;
+            if t<progress-1e-7||t>1.0+1e-7{return None;}
+            // Squared perpendicular distance to the chord.
+            let cross=x*dy-y*dx;
+            if cross*cross>9.0*len2{return None;}
+            progress=t;
+        }
+        previous=b;
+    }
+    Some(Tile::line(first,last))
 }
 fn bounded_tiles(points:&[(u32,u32)],size:PlotSize)->Vec<Tile>{
     let raster=rasterize(std::iter::once(points),(size.width(),size.height()),size.columns() as usize,size.rows() as usize);
@@ -115,7 +143,14 @@ fn bounded_tiles(points:&[(u32,u32)],size:PlotSize)->Vec<Tile>{
                 },
             }
         });
-        tiles.push(if complex{Tile::Mask(mask)}else{line.unwrap_or(Tile::Mask(mask))});
+        let tile=if complex{
+            // The common case still uses the original exact collinear merge.
+            // Inspect clipped geometry only for a tile that would be a mask.
+            let mut segments=Vec::new();
+            tile_segments(points,size,x,y,|a,b|segments.push((a,b)));
+            near_straight(&segments).unwrap_or(Tile::Mask(mask))
+        }else{line.unwrap_or(Tile::Mask(mask))};
+        tiles.push(tile);
     }}
     tiles
 }
@@ -145,6 +180,27 @@ mod tests{
         assert!(matches!(complex[0],Tile::Mask(n) if n!=0));
         assert!(bounded_tiles(&[],size).iter().all(|t|*t==Tile::Mask(0)));
         assert_eq!(bounded_svg_tiles(&[(0,0),(432,48)],PlotSize::Wide).len(),36);
+    }
+    #[test]fn small_connected_bends_remain_thin_without_bridging_or_erasing_large_bends(){
+        let size=PlotSize::Compact;
+        let points=[(0,8),(12,11),(24,8)];
+        let tiles=bounded_tiles(&points,size);
+        assert_eq!(tiles[0],Tile::line((0.0,8.0),(24.0,8.0)));
+        assert_eq!(near_straight(&[((0.0,8.0),(10.0,8.0)),((14.0,8.0),(24.0,8.0))]),None);
+        assert_eq!(near_straight(&[((0.0,0.0),(12.0,24.0)),((12.0,24.0),(24.0,0.0))]),None);
+        assert_eq!(near_straight(&[((0.0,0.0),(0.0,12.0)),((0.0,12.0),(0.0,6.0))]),None);
+        assert_eq!(near_straight(&[((0.0,0.0),(0.0,12.0)),((0.0,12.0),(0.0,24.0))]),Some(Tile::Line(0,20)));
+    }
+    #[test]fn complex_masks_use_only_thin_occupied_marks(){
+        for bits in 0u8..=255{
+            let svg=Tile::Mask(bits).svg();
+            assert!(!svg.contains("<rect"));
+            assert_eq!(svg.matches("<circle ").count(),bits.count_ones() as usize);
+            assert_eq!(svg.matches("r=\"1\"").count(),bits.count_ones() as usize);
+        }
+        assert_eq!(Tile::Mask(0).svg(),"");
+        assert_eq!(Tile::Mask(1).svg(),r#"<circle cx="6" cy="3" r="1" fill="currentColor"/>"#);
+        assert_eq!(Tile::Mask(128).svg(),r#"<circle cx="18" cy="21" r="1" fill="currentColor"/>"#);
     }
     #[test]fn dense_flat_tiles_stay_thin_and_distinct_segments_do_not_merge(){
         let points=(0..=288).map(|x|(x,12)).collect::<Vec<_>>();
