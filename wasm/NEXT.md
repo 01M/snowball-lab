@@ -4,28 +4,26 @@
 
 ## 1. Goal and immediate next action
 
-Finish the redesigned and architecturally simplified Snowball Lab 2.2.1 on current Sunbird/Phoenix. **Release blocked by a demonstrated dev.35 Overview layout regression** (maintainer screenshot 2026-12-14): Live updates switch wrapped below snapshot status, with its label overlapping BALANCE. dev.36 moves the native switch out of wrapping rows: direct vertical child below Overview metrics/segment, and separate direct child after Session Review timezone controls. No gameplay, state, callback, or storage changes. Verify CI for the dev.36 code commit and use its exact artifact for combined host acceptance; do not install dev.35 again. Actual layout is not yet verified. No feature or architecture expansion.
+Finish the redesigned and architecturally simplified Snowball Lab 2.2.1 on current Sunbird/Phoenix. **Release blocked by a demonstrated dev.35 Overview layout regression** (maintainer screenshot 2026-12-14): Live updates switch wrapped below snapshot status, with its label overlapping BALANCE. dev.36 moves the native switch out of wrapping rows: direct vertical child below Overview metrics/segment, and separate direct child after Session Review timezone controls. No gameplay, state, callback, or storage changes. CI #182 passed; use the exact dev.36 artifact below for combined host acceptance; do not install dev.35 again. Actual layout is not yet verified. No feature or architecture expansion.
 
 Do not reopen redesign R1–R9, repeat old research, optimize RAM, add T08/T09/T11/T13, or rebuild unchanged code merely because a new session started. No intermediate installs. Fix only demonstrated regressions in one coherent batch. If no blocker remains, prepare the release decision (not automatic publication).
 
-## 2. Previous CI baseline (dev.35; superseded for installation)
-
-The dev.35 artifact below is historical evidence only. dev.36 source contains the layout fix; its CI and artifact must be verified before installation. CI #181 also passed for the documentation-only changes.
+## 2. Exact current candidate (verified from CI logs / artifact API)
 
 | Item | Evidence |
 | --- | --- |
 | Published stable | v2.2.0; distribution unchanged |
-| Candidate | 2.2.1-dev.35 |
-| Code commit | [246cf409ae60ed0aebca4a6e95fe35045d36d946](https://github.com/01M/snowball-lab/commit/246cf409ae60ed0aebca4a6e95fe35045d36d946) |
-| Full CI | [#180](https://github.com/01M/snowball-lab/actions/runs/49243418155), job 151495241107, success: 289/289 native (2.06s), 12/12 manifest, both synthetic benches, optimized WASM, component and checksum, artifact uploaded; no compiler warnings observed |
-| Download | [snowball-wasm ZIP](https://github.com/01M/snowball-lab/actions/runs/49243418155/artifacts/16729524421), artifact 16729524421, expires 2026-12-28 08:25:01 UTC |
-| WASM identity | 471,719 bytes; SHA-256 `e5a033cb5e7d8f24ac6c0181eaafe4cf1c0ac24a0e0d5091d0a5e9fcfc3a89c2` |
-| ZIP digest (not WASM hash) | `c9ea0a6c0bcb60c5191027893da60201ddeda4499ac634a51cf9c6b6b33570e7` |
-| SDK/toolchain | Sunbird pin `1bdb51fca03045775a9509744d8b0505ead288ba`, SDK 0.8.2; Rust nightly-2026-11-20; Binaryen 134.a |
-| Actual host prerequisite | Rolling Prerelease exporting `settings.define-shortcuts` and current Phoenix. Published stable v0.8.2 lacks the import; min-sunbird 0.8.2 metadata is not proof of compatibility. Last observed user host was 2026.12.13.2208-6e2a14fcb-pre.1797199733 (dev.30); dev.35 has not been tested there. Verify the currently installed host rather than assume this old observation suffices. |
-| Host acceptance | dev.35 startup and reference shovel display observed; Overview fails visual acceptance. dev.36 layout and remaining groups pending. |
+| Candidate | 2.2.1-dev.36 |
+| Code commit | [5a6639be](https://github.com/01M/snowball-lab/commit/5a6639be0f003c5c893dcf7fb593f481a60e4809) |
+| Full CI | [#182](https://github.com/01M/snowball-lab/actions/runs/49382079387), job 151983158968, success: 289/289 native, 12/12 manifest, both benchmarks, optimized WASM, component and checksum |
+| Download | [snowball-wasm ZIP](https://github.com/01M/snowball-lab/actions/runs/49382079387/artifacts/16803004681), artifact 16803004681, expires 2026-12-28 20:16:55 UTC |
+| ZIP digest (not WASM hash) | `2ac9d681e1032b0ab8db233b9739e6c0d1e0bcfb177e128df87f00d30c2c4b73` |
+| WASM identity | Verify the extracted binary against its own SHA256SUMS.txt; exact binary hash not printed in retrieved job log |
+| SDK/toolchain | Existing SDK pin `1bdb51fca03045775a9509744d8b0505ead288ba`, SDK 0.8.2; Rust nightly-2026-11-20; Binaryen 134.a |
+| Actual host prerequisite | Current rolling Prerelease [3317fb429](https://github.com/sunbird-tools/sunbird/releases/tag/prerelease-build) (observed 2026-12-14 16:32 UTC) or newer with settings.define-shortcuts. Published stable v0.8.2 lacks the import. New host corrects front-account detection; UI and settings WIT and native switch rendering unchanged versus previous prerelease. No SDK bump solely for this host update. |
+| Host acceptance | Pending for dev.36. dev.35 startup and reference shovel display observed; Overview overlap blocked release. Verify actual installed host and new layout. |
 
-CI #176–179 were intermediate failures/iterations, superseded by #180. Check live HEAD and the dev.36 code CI each session.
+Historical dev.35 CI #180 and documentation-only CI #181 are green but superseded for installation. No new code change is needed before testing dev.36 on the updated host.
 
 ## 3. One combined host smoke
 
