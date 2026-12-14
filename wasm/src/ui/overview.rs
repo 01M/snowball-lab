@@ -7,21 +7,20 @@ use crate::core::{NAMES, Stats, TrackerView};
 use crate::sunbird::plugin::{host::now, ui::{Node, TextStyle}};
 use super::components::{
     AIM_ICON, MITTEN_ICON, POCKET_ICON, SHOVEL_ICON, compact_column, divider,
-    grid_node, inventory_bar, row, text, upgrade_card,
+    grid_metrics, grid_node, inventory_bar, row, text, upgrade_card,
 };
 
-/// Put primary totals in a direct wrapping row, leaving the full-width
-/// grid for metrics that actually need a bar. No guessed column weights.
+/// Use the same aligned two-column composition for totals and indicators.
+/// Each value has its own label; color supplements, not replaces, meaning.
 pub(crate) fn overview_metrics(root:&Node,s:&Stats)->Result<(),String>{
-    let primary=row()?;
-    text(&primary,&lf!("Balance: {}","Баланс: {}",grouped(u128::from(s.coins))),TextStyle::Heading,Some(GOLD))?;
-    text(&primary,&lf!("Total hits: {}","Всего попаданий: {}",grouped(u128::from(s.hits))),TextStyle::Heading,Some(GREEN))?;
-    root.insert(&primary,None);
+    grid_metrics(root,2,&[("BALANCE",&grouped(u128::from(s.coins)),GOLD),
+        ("TOTAL HITS",&grouped(u128::from(s.hits)),GREEN)])?;
     let indicators=grid_node(2)?;
     let inv=compact_column()?;
     text(&inv,"INVENTORY",TextStyle::Label,None)?;
     text(&inv,&format!("{} / {}",s.balls,s.capacity),TextStyle::Heading,Some(ICE))?;
     inventory_bar(&inv,"INVENTORY",s.balls,s.capacity)?;
+    text(&inv,&lf!("Collected: {}","Собрано: {}",grouped(u128::from(s.collected))),TextStyle::Muted,None)?;
     indicators.insert(&inv,None);
     let acc=compact_column()?;
     text(&acc,"ACCURACY",TextStyle::Label,None)?;
@@ -30,9 +29,9 @@ pub(crate) fn overview_metrics(root:&Node,s:&Stats)->Result<(),String>{
     if let Some(fill)=ui_state::accuracy_fill(s.hits,s.misses){
         inventory_bar(&acc,"ACCURACY",fill,1000)?;
     }else{text(&acc,"No recorded throws",TextStyle::Muted,None)?;}
+    text(&acc,&lf!("Misses: {} · Listed chance: {}%","Промахи: {} · Заявленный шанс: {}%",grouped(u128::from(s.misses)),s.chance),TextStyle::Body,None)?;
     indicators.insert(&acc,None);root.insert(&indicators,None);
-    text(root,&lf!("Misses: {} · Listed chance: {}%","Промахи: {} · Заявленный шанс: {}%",grouped(u128::from(s.misses)),s.chance),TextStyle::Body,None)?;
-    text(root,&lf!("Collected: {} · Times hit by others: {}","Собрано: {} · Попадания по вам: {}",grouped(u128::from(s.collected)),grouped(u128::from(s.times_hit))),TextStyle::Muted,None)?;
+    text(root,&lf!("Times hit by others: {}","Попадания по вам: {}",grouped(u128::from(s.times_hit))),TextStyle::Muted,None)?;
     Ok(())
 }
 pub(super) fn freshness_details(root:&Node)->Result<(),String>{
@@ -55,7 +54,7 @@ pub(crate) fn overview_view(root:&Node,t:&TrackerView,s:&Stats)->Result<(),Strin
     // Primary snapshot values first, then upgrades; session context
     // stays secondary. Stale and historical warnings remain visible.
     overview_metrics(root,s)?;
-    divider(root)?;text(root,"Upgrades",TextStyle::Heading,None)?;
+    divider(root)?;text(root,"Upgrades",TextStyle::Heading,Some(ICE))?;
     let ups=grid_node(2)?;
     let shovel=if t.stale.is_none(){
         SHOP.with_borrow(|q|q.as_ref().and_then(|q|q.input(s)).map(|i|i.current[1]))

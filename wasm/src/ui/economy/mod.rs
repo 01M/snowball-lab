@@ -23,8 +23,8 @@ use super::components::{
 };
 
 fn remaining_view(root:&Node,t:&TrackerView,show_balance:bool)->Result<(),String>{
-    text(root,"Road to MAX",TextStyle::Heading,Some(ICE))?;
     let Some(s)=t.state.as_ref().filter(|_|t.stale.is_none()) else{
+        text(root,"Road to MAX",TextStyle::Heading,Some(ICE))?;
         text(root,"Fresh stats required for remaining cost.",TextStyle::Muted,None)?;
         return Ok(());
     };
@@ -46,6 +46,7 @@ fn remaining_view(root:&Node,t:&TrackerView,show_balance:bool)->Result<(),String
                 catalog::RemainingError::RemainingConflict{index,level}=>lf!(
                     "{} Lv {} differs from reference.","{} ур. {} отличается от справочника.",tr(NAMES[index]),level),
             };
+            text(root,"Road to MAX",TextStyle::Heading,Some(ICE))?;
             text(root,"Full upgrade estimate unavailable.",TextStyle::Body,Some(GOLD))?;
             text(root,&reason,TextStyle::Muted,None)?;
             return Ok(());
@@ -53,12 +54,9 @@ fn remaining_view(root:&Node,t:&TrackerView,show_balance:bool)->Result<(),String
     };
     let count=r.count();
     if count==0{
-        let complete=row()?;
-        success_badge(&complete,"MAX",TextStyle::Label)?;
-        text(&complete,&lf!("{} / 30 levels completed","{} / 30 уровней куплено",30-count),TextStyle::Body,None)?;
-        root.insert(&complete,None);
-        return Ok(());
+        return text(root,"All 30 levels completed · MAX",TextStyle::Heading,Some(GREEN));
     }
+    text(root,"Road to MAX",TextStyle::Heading,Some(ICE))?;
     text(root,&lf!("{} / 30 levels completed","{} / 30 уровней куплено",30-count),TextStyle::Label,Some(ICE))?;
     segments(root,"Road to MAX",30-count,30,10)?;
     text(root,&lf!("Estimated remaining cost: {} coins","Остаточная стоимость: ≈ {} монет",grouped(u128::from(r.total))),TextStyle::Heading,Some(GOLD))?;
@@ -224,7 +222,7 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         return Ok(());
     };
     if section==EconomySection::Shop{
-        text(root,"Your upgrades",TextStyle::Heading,Some(ICE))?;
+        text(root,"Upgrades",TextStyle::Heading,Some(ICE))?;
     let cards=grid_node(2)?;
     for (j,path) in [POCKET_ICON,SHOVEL_ICON,AIM_ICON,MITTEN_ICON].into_iter().enumerate(){
         let c=upgrade_card(NAMES[j],q.levels[j].0,q.levels[j].1,path,true)?;

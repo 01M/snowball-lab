@@ -1,7 +1,7 @@
 //! Session presentation, retained history and explicit journal export.
 use crate::{
     Hook, HistoryKind, SessionSection, ACCOUNT, PAGE, SESSION_SECTION,
-    ARCHIVE_THROWS, BALANCE_CHART, BALANCE_SCOPE, JOURNAL, JOURNAL_FILTER,
+    ARCHIVE_THROWS, BALANCE_CHART, BALANCE_SCOPE, BALANCE_AXIS, JOURNAL, JOURNAL_FILTER,
     JOURNAL_FILTERS, JOURNAL_STATUS, OBSERVATION_SPAN, PREFERENCES, SESSION_DETAILS, SESSION_LOCAL_TIME,
     TRACKER, ICE, GREEN, GOLD, VIOLET, archive_count, chart_text, decimal_ui,
     display_span, grouped, history_controls, journal, journal_count, locale,
@@ -10,7 +10,7 @@ use crate::{
 use crate::archive::Archive;
 use crate::board::{PlotSize, utc, utc_cell, local_receipt};
 use crate::core::{Stats, TrackerView};
-use crate::journal::{BalanceCoverage, BalanceWindow};
+use crate::journal::{BalanceAxis, BalanceCoverage, BalanceWindow};
 use crate::sunbird::plugin::{host::local_offset,ui::{Align, Component, Node, Space, TextStyle, copy}};
 use super::components::{
     button, cell, chart_size_button, compact_column, dense_cell, divider,
@@ -45,8 +45,13 @@ fn balance_scope()->BalanceWindow{
 }
 pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     let (size,is_text)=BALANCE_CHART.get();let window=balance_scope();let details=SESSION_DETAILS.get();
+    let axis=BALANCE_AXIS.get();
     let data=JOURNAL.with_borrow(|j|j.as_ref().map(|j|(j.cumulative(),j.summary(),
-        if window==BalanceWindow::All{j.balance_plot(size)}else{j.balance_plot_window(size,window)},j.balance_coverage(window))));
+        match (axis,window){
+            (BalanceAxis::Time,BalanceWindow::All)=>j.balance_plot(size),
+            (BalanceAxis::Time,_)=>j.balance_plot_window(size,window),
+            _=>j.balance_plot_axis(size,window,axis),
+        },j.balance_coverage(window))));
     let Some((total,s,plot,coverage))=data else{
         text(root,JOURNAL_STATUS.with_borrow(|s|*s),TextStyle::Muted,None)?;text(root,"Journal unavailable; no historical totals inferred.",TextStyle::Muted,None)?;return Ok(());
     };
@@ -59,7 +64,8 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     if ui_state::storage_display(status).1{text(root,status,TextStyle::Muted,Some(GOLD))?;}
     let all_retained=ui_state::all_events_retained(total.observations,s.observations);
     text(root,if all_retained{"Journal analytics"}else{"Cumulative journal analytics"},TextStyle::Heading,Some(ICE))?;
-    let earned=format!("+{}",grouped(total.earned()));let spent=format!("−{}",grouped(u128::from(total.spent)));let net=flow(total.net());
+    // earned is at most 13 × u64::MAX, within i128.
+    let earned=flow(total.earned() as i128);let spent=flow(-i128::from(total.spent));let net=flow(total.net());
     let purchases=grouped(u128::from(total.purchases));
     grid_metrics(root,4,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
     let throws=u128::from(total.hits)+u128::from(total.misses);
@@ -72,7 +78,7 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     if !all_retained{
         divider(root)?;
         text(root,"Retained journal analytics",TextStyle::Heading,Some(ICE))?;
-        let earned=format!("+{}",grouped(u128::from(s.earned)));let spent=format!("−{}",grouped(u128::from(s.spent)));let net=flow(s.net());
+        let earned=flow(i128::from(s.earned));let spent=flow(-i128::from(s.spent));let net=flow(s.net());
         let purchases=grouped(u128::from(s.purchases));
         grid_metrics(root,4,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
         let throws=grouped(u128::from(s.hits)+u128::from(s.misses));
@@ -87,12 +93,21 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     let scopes=row()?;
     for (tag,label) in BALANCE_SCOPES{scopes.insert(&node(tag,button(label,BALANCE_SCOPE.get()==tag))?,None);}
     root.insert(&scopes,None);
+    let axes=row()?;
+    text(&axes,"X axis",TextStyle::Label,None)?;
+    for (tag,label,value) in [(Hook::BalanceTimeAxis,"Time",BalanceAxis::Time),
+        (Hook::BalanceObservationAxis,"Observations",BalanceAxis::Observations)]{
+        axes.insert(&node(tag,button(label,axis==value))?,None);
+    }
+    root.insert(&axes,None);
     text(root,"Chart periods end at last receipt; totals unchanged.",TextStyle::Muted,None)?;
     if matches!(window,BalanceWindow::Current(_))&&TRACKER.with_borrow(|t|t.stale.is_some()){
         text(root,"Current segment paused; saved observations only.",TextStyle::Muted,Some(GOLD))?;
     }
     if let Some(p)=plot{
         text(root,&lf!("{} observations · {} plotted segments","Наблюдений: {} · сегментов на графике: {}",grouped(p.count as u128),grouped(p.segment_count() as u128)),TextStyle::Body,None)?;
+        text(root,&format!("{} → {}",session_time(p.first,false),session_time(p.last,false)),TextStyle::Muted,None)?;
+        text(root,if axis==BalanceAxis::Time{"X = elapsed receipt time."}else{"X = observation order, not elapsed time. Pauses are compressed."},TextStyle::Muted,None)?;
         chart_size_button(root,size,is_text,false)?;
         text(root,&lf!("Upper bound: {} coins","Верхняя граница: {} монет",grouped(u128::from(p.max))),TextStyle::Label,Some(ICE))?;
         if is_text{
@@ -103,12 +118,15 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
         text(root,&lf!("Lower bound: {} coins · elapsed {}","Нижняя граница: {} монет · интервал {}",grouped(u128::from(p.min)),display_span(p.last-p.first)),TextStyle::Label,Some(ICE))?;
         text(root,if is_text{"Segment gaps · small gaps may merge at text resolution."}else{"Segment gaps · large dots mark boundaries."},TextStyle::Muted,None)?;
         if details{
-            text(root,&format!("{} → {}",session_time(p.first,false),session_time(p.last,false)),TextStyle::Muted,None)?;
             text(root,if is_text{"Separate observation segments; small gaps may merge at text resolution. Latest nondecreasing receipt-time range only."}else{"Large dots mark segment boundaries; gaps are not connected. Only the latest nondecreasing receipt-time range is plotted."},TextStyle::Muted,None)?;
             text(root,"Time filters end at the last saved receipt, not now; no synthetic baseline.",TextStyle::Muted,None)?;
         }
     }else{
-        text(root,match coverage{BalanceCoverage::Empty=>"No retained observations in this scope.",_=>"Balance graph needs two distinct receipt times."},TextStyle::Muted,None)?;
+        text(root,match (coverage,axis){
+            (BalanceCoverage::Empty,_)=>"No retained observations in this scope.",
+            (_,BalanceAxis::Observations)=>"Balance graph needs at least two observations.",
+            _=>"Balance graph needs two distinct receipt times.",
+        },TextStyle::Muted,None)?;
     }
     divider(root)?;
     text(root,"Retained accuracy by listed chance",TextStyle::Heading,Some(ICE))?;
@@ -190,7 +208,7 @@ pub(crate) fn journal_view(root:&Node)->Result<(),String>{
             previous=Some(e.segment);
             dense_cell(&table,&session_time(e.time,true),TextStyle::Body,if boundary{Some(ICE)}else{None})?;
             let event=locale::event(PREFERENCES.get().language,e.event);
-            let event=if boundary{format!("│ {event}")}else{event};
+            let event=if boundary{format!("┃ {event}")}else{event};
             let color=match e.event{journal::Event::Hit=>GREEN,journal::Event::Collect(_)=>ICE,journal::Event::Miss=>VIOLET,journal::Event::Purchase{..}|journal::Event::CollectCooldown|journal::Event::ThrowCooldown|journal::Event::Empty=>GOLD,_=>ICE};
             dense_cell(&table,&event,TextStyle::Body,Some(color))?;
             dense_cell(&table,&format!("{}/{}",e.balls,e.capacity),TextStyle::Body,None)?;
@@ -198,7 +216,7 @@ pub(crate) fn journal_view(root:&Node)->Result<(),String>{
         }
         root.insert(&table,None);
     }
-    text(root,"Newest first · receipt times · │ segment change within page.",TextStyle::Muted,None)?;
+    text(root,"Newest first · receipt times · ┃ segment change within page.",TextStyle::Muted,None)?;
     text(root,"Unobserved events are not reconstructed; older recorded events may be evicted.",TextStyle::Muted,None)?;
     let status=JOURNAL_STATUS.with_borrow(|s|*s);
     if ui_state::storage_display(status).1{text(root,status,TextStyle::Muted,Some(GOLD))?;}
@@ -251,18 +269,15 @@ pub(crate) fn session_review(root:&Node,t:&TrackerView,s:&Stats,archive:Option<&
     let details=SESSION_DETAILS.get();
     (||->Result<(),String>{
     if details{text(root,t.reconciliation,TextStyle::Body,Some(ICE))?;}
-    let heading=row()?;
-    text(&heading,"Current observation segment",TextStyle::Heading,Some(ICE))?;
+    text(root,"Current observation segment",TextStyle::Heading,Some(ICE))?;
     let span=OBSERVATION_SPAN.get();
     if span.bounds().is_some(){
         let elapsed=span.elapsed().map_or(tr("Unavailable (clock moved backwards)").to_owned(),display_span);
-        text(&heading,&lf!("Observation span: {elapsed}{}","Интервал наблюдений: {elapsed}{}",tr(if t.stale.is_some(){" · paused"}else{""})),TextStyle::Body,Some(ICE))?;
-    }else{text(&heading,"Observation span unavailable.",TextStyle::Muted,None)?;}
-    root.insert(&heading,None);
+        text(root,&lf!("Observation span: {elapsed}{} · includes idle time","Интервал наблюдений: {elapsed}{} · включая простой",tr(if t.stale.is_some(){" · paused"}else{""})),TextStyle::Body,Some(ICE))?;
+    }else{text(root,"Observation span unavailable.",TextStyle::Muted,None)?;}
     if details{if let Some((first,last))=span.bounds(){
         text(root,&lf!("Accepted receipts: {} → {}","Принятые наблюдения: {} → {}",session_time(first,false),session_time(last,false)),TextStyle::Body,None)?;
     }}
-    text(root,"Receipt span · includes idle time",TextStyle::Muted,None)?;
     if details{text(root,"First to last accepted state receipt; includes idle time, not active play time. Refresh and cooldowns do not extend it.",TextStyle::Muted,None)?;}
     if t.stale.is_some(){text(root,"Review paused until a fresh /stats.",TextStyle::Body,None)?;return Ok(());}
     let n=t.review.throws();
@@ -274,7 +289,7 @@ pub(crate) fn session_review(root:&Node,t:&TrackerView,s:&Stats,archive:Option<&
         return Ok(());
     }
     text(root,&lf!("Opening balance {} · last accepted balance {}","Начальный баланс {} · последний принятый баланс {}",grouped(u128::from(t.review.opening_balance)),grouped(u128::from(s.coins))),TextStyle::Body,None)?;
-    let earned=format!("+{}",grouped(u128::from(t.review.coins)));let spent=format!("−{}",grouped(u128::from(t.review.spent)));let net=flow(t.review.net());
+    let earned=flow(i128::from(t.review.coins));let spent=flow(-i128::from(t.review.spent));let net=flow(t.review.net());
     let purchases=grouped(u128::from(t.review.purchases));
     grid_metrics(root,4,&[("EARNED",&earned,GREEN),("SPENT",&spent,GOLD),("NET OBSERVED FLOW",&net,ICE),("PURCHASES",&purchases,VIOLET)])?;
     let count=grouped(u128::from(n));let h=grouped(u128::from(t.review.hits));let m=grouped(u128::from(t.review.misses));

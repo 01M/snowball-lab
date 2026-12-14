@@ -59,10 +59,10 @@ fn diagnostics_status_view(root:&Node,t:&TrackerView)->Result<(),String>{
     text(root,state,TextStyle::Body,Some(if account&&t.state.is_some()&&t.stale.is_none(){GREEN}else{GOLD}))?;
     let errors=UI_ERRORS.get();
     let attention=diagnostic_storage_statuses().into_iter().filter(|s|ui_state::storage_display(s).1).count();
-    let summary=row()?;
-    text(&summary,&lf!("UI errors since plugin load: {}","Ошибок интерфейса с загрузки: {}",grouped(u128::from(errors))),TextStyle::Body,Some(if errors>0{GOLD}else{GREEN}))?;
-    text(&summary,&lf!("Storage statuses to inspect: {attention} / 8","Состояний хранилищ для проверки: {attention} / 8"),TextStyle::Body,Some(if attention>0{GOLD}else{GREEN}))?;
-    root.insert(&summary,None);
+    grid_metrics(root,2,&[
+        ("UI ERRORS SINCE LOAD",&grouped(u128::from(errors)),if errors>0{GOLD}else{GREEN}),
+        ("STORAGE RECORDS TO INSPECT",&format!("{attention} / 8"),if attention>0{GOLD}else{GREEN}),
+    ])?;
     text(root,"Incoming gateway only",TextStyle::Muted,None)?;
     freshness_details(root)?;
     divider(root)?;text(root,"Parser",TextStyle::Heading,Some(ICE))?;
@@ -121,11 +121,13 @@ fn diagnostics_storage_view(root:&Node)->Result<(),String>{
         cell(&table,short,TextStyle::Body,Some(if attention{GOLD}else{ICE}))?;
     }
     root.insert(&table,None);
-    if DIAGNOSTIC_DETAILS.get(){text(root,"Catalog and Hits rank share one storage record. — means unavailable.",TextStyle::Muted,None)?;}
-    else{text(root,"— means unavailable.",TextStyle::Muted,None)?;}
+    text(root,"Catalog and Hits rank share one storage record. — means unavailable.",TextStyle::Muted,None)?;
     if let Some((retained,total))=journal.filter(|_|ui_state::storage_count_known(statuses[1])){
         let evicted=total.saturating_sub(retained as u64);
         text(root,&lf!("Journal · cumulative {} · retained {} · evicted {}","Журнал · накоплено {} · сохранено {} · вытеснено {}",grouped(u128::from(total)),grouped(retained as u128),grouped(u128::from(evicted))),TextStyle::Body,None)?;
+    }
+    if journal.is_some_and(|(retained,_)|retained>=journal::LIMIT)&&ui_state::storage_count_known(statuses[1]){
+        text(root,"Journal at retention limit · new entries evict the oldest.",TextStyle::Muted,None)?;
     }
     text(root,"Segment archive · prior eviction count unknown.",TextStyle::Muted,None)?;
     for (label,status) in labels.into_iter().zip(row_statuses){
@@ -170,7 +172,7 @@ fn settings_view(root:&Node)->Result<(),String>{
         text(root,"Interface language",TextStyle::Heading,None)?;
         language_radio(root,p.language)?;
         text(root,"Language applies to the interface only; commands and exports stay English.",TextStyle::Muted,None)?;
-        divider(root)?;text(root,"Composer button",TextStyle::Heading,None)?;
+        divider(root)?;
         let native=switch(root,Hook::ComposerCheckbox,"Enable Composer button",p.composer)?;
         let composer=row()?;
         text(&composer,QUICK_STATUS.with_borrow(|s|*s),TextStyle::Body,Some(if p.composer&&!QUICK_ENTRY.with_borrow(|q|q.is_some()){GOLD}else{ICE}))?;
@@ -192,19 +194,21 @@ fn settings_view(root:&Node)->Result<(),String>{
             }
             root.insert(&options,None);
         }
+        let shortcut=row()?;
         match custom{
             Ok(binding)=>{
                 let binding=binding.unwrap_or_else(||ui_state::ShortcutChoice::preset(p.shortcut));
                 let label=format!("{} {}",tr(if enabled{"Disable"}else{"Enable"}),binding.label());
-                root.insert(&node(Hook::ShortcutToggle,button(&label,enabled))?,None);
+                shortcut.insert(&node(Hook::ShortcutToggle,button(&label,enabled))?,None);
             },
             Err(())=>{
                 text(root,"Invalid custom shortcut. Edit it in Sunbird settings.",TextStyle::Body,Some(GOLD))?;
-                if enabled{root.insert(&node(Hook::ShortcutToggle,button("Disable",true))?,None);}
+                if enabled{shortcut.insert(&node(Hook::ShortcutToggle,button("Disable",true))?,None);}
             },
         }
+        text(&shortcut,&lf!("{} · callbacks: {}","{} · срабатываний: {}",tr(SHORTCUT_STATUS.with_borrow(|s|*s)),grouped(u128::from(SHORTCUT_PRESSES.get()))),TextStyle::Body,None)?;
+        root.insert(&shortcut,None);
         text(root,"Custom shortcut: Sunbird plugin settings. Leave empty to use a preset.",TextStyle::Muted,None)?;
-        text(root,&lf!("{} · callbacks: {}","{} · срабатываний: {}",tr(SHORTCUT_STATUS.with_borrow(|s|*s)),SHORTCUT_PRESSES.get()),TextStyle::Body,None)?;
         text(root,"Desktop only · disable before changing preset. Shortcut off after reload.",TextStyle::Muted,None)?;
         text(root,"Focused client only; shortcut conflicts may go undetected.",TextStyle::Muted,None)?;
         divider(root)?;text(root,"Saved preferences",TextStyle::Heading,None)?;
@@ -224,7 +228,7 @@ fn performance_view(root:&Node)->Result<(),String>{
     }
     let has_samples=PERF.with_borrow(|r|performance::Metric::ALL.into_iter().any(|m|r.sample(m).present()));
     if has_samples{planner_button(&controls,Hook::PerfReset,"Reset measurements",false,false)?;}
-    root.insert(&controls,None);
+    if !native||has_samples{root.insert(&controls,None);}
     text(root,"Guest timings only; host clock has millisecond resolution and may jump.",TextStyle::Muted,None)?;
     text(root,"Tree construction excludes host layout and visible frame latency.",TextStyle::Muted,None)?;
     divider(root)?;
@@ -245,9 +249,9 @@ fn performance_view(root:&Node)->Result<(),String>{
         }
         Ok::<(),String>(())
     })?;
-    divider(root)?;
-    text(root,"Isolated synthetic probes",TextStyle::Heading,Some(ICE))?;
     if enabled{
+        divider(root)?;
+        text(root,"Isolated synthetic probes",TextStyle::Heading,Some(ICE))?;
         let controls=row()?;
         for (tag,label) in [(Hook::PerfHour,"Strategy 1h"),(Hook::PerfLong,"Strategy 12h"),(Hook::PerfForecast,"Fixed MAX 12h"),(Hook::PerfPayback,"Payback 12h")]{
             planner_button(&controls,tag,label,false,false)?;
@@ -291,8 +295,17 @@ pub(crate) fn performance_press(tag:Hook)->Result<(),String>{
 }
 pub(crate) fn diagnostics_view(root:&Node,t:&TrackerView)->Result<(),String>{
 
-    if DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticSettings&&DIAGNOSTIC_DETAILS.get(){
-        text(root,"Copy: aggregate counts only · no IDs, raw messages or paths.",TextStyle::Muted,None)?;
+    if DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticSettings{
+        // Keep diagnostic actions above long scrollable tables, without
+        // making Copy the modal's primary/Enter action.
+        let actions=row()?;
+        actions.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
+        actions.insert(&node(Hook::DiagnosticDetails,button(if DIAGNOSTIC_DETAILS.get(){"Hide details"}else{"Show details"},false))?,None);
+        root.insert(&actions,None);
+        if DIAGNOSTIC_DETAILS.get(){
+            text(root,"Copy: aggregate counts only · no IDs, raw messages or paths.",TextStyle::Muted,None)?;
+        }
+        divider(root)?;
     }
     match DIAGNOSTIC_SECTION.get(){
         Hook::DiagnosticStorage=>diagnostics_storage_view(root),

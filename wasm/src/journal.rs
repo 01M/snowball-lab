@@ -164,6 +164,9 @@ use crate::board::{PlotSize,tile_path};
 /// distinct observation segments; points and lines are display-only.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum BalanceWindow{All,Minutes15,Hour1,Current(u64)}
+/// Two explicit x-axis meanings over exactly the same retained scope.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum BalanceAxis{Time,Observations}
 impl BalanceWindow{
     /// Time windows end at the last retained receipt, not the wall clock.
     /// Filter the latest monotonic suffix before applying time/segment scope.
@@ -254,17 +257,25 @@ impl Journal{
         }
     }
     pub fn balance_plot_window(&self,size:PlotSize,window:BalanceWindow)->Option<BalancePlot>{
+        self.balance_plot_axis(size,window,BalanceAxis::Time)
+    }
+    pub fn balance_plot_axis(&self,size:PlotSize,window:BalanceWindow,axis:BalanceAxis)->Option<BalancePlot>{
         let rows=window.rows(&self.entries);
         let first=rows.first()?.time;let last=rows.last()?.time;
         let duration=last.checked_sub(first)?;
-        if duration==0{return None;}
+        let extent=match axis{
+            BalanceAxis::Time=>u128::from(duration),
+            BalanceAxis::Observations=>rows.len().saturating_sub(1) as u128,
+        };
+        if extent==0{return None;}
         let min=rows.iter().map(|e|e.coins).min()?;
         let max=rows.iter().map(|e|e.coins).max()?;
         let span=u64::from(max-min);
         let mut runs:Vec<Vec<(u32,u32)>>=vec![];let mut previous=None;
-        for e in rows{
+        for (i,e) in rows.iter().enumerate(){
             if previous!=Some(e.segment){runs.push(vec![]);previous=Some(e.segment);}
-            let x=(u128::from(e.time-first)*u128::from(size.width())/u128::from(duration)) as u32;
+            let offset=match axis{BalanceAxis::Time=>u128::from(e.time-first),BalanceAxis::Observations=>i as u128};
+            let x=(offset*u128::from(size.width())/extent) as u32;
             let y=size.y(u64::from(e.coins-min),span);
             let run=runs.last_mut().expect("segment started");
             if run.last()!=Some(&(x,y)){run.push((x,y));}
@@ -460,6 +471,32 @@ mod tests{
         assert!(p.tile(11,0).contains("circle"));assert!(p.tile(12,0).is_empty());
         assert_eq!(j.summary().observations,6);
         let empty=Journal::new(42);assert!(empty.balance_plot(PlotSize::Compact).is_none());assert_eq!(empty.summary(),Summary::default());
+    }
+    #[test]fn observation_axis_preserves_scope_ranges_and_segment_breaks(){
+        let mut j=Journal::new(42);
+        for (message,time,segment,coins) in [(1,1000,1,100),(2,1001,1,120),(3,1001,1,140),(4,3600000,4,150)]{
+            assert!(j.push(Entry{message,time,segment,event:Event::Snapshot,balls:0,capacity:5,coins,chance:50}));
+        }
+        let time=j.balance_plot(PlotSize::Compact).unwrap();
+        let ordinal=j.balance_plot_axis(PlotSize::Compact,BalanceWindow::All,BalanceAxis::Observations).unwrap();
+        assert_eq!((ordinal.first,ordinal.last,ordinal.min,ordinal.max,ordinal.count,ordinal.segment_count()),
+            (time.first,time.last,time.min,time.max,time.count,time.segment_count()));
+        assert_eq!(time.runs[0].iter().map(|p|p.0).collect::<Vec<_>>(),vec![0,0,0]);
+        assert_eq!(ordinal.runs[0].iter().map(|p|p.0).collect::<Vec<_>>(),vec![0,96,192]);
+        assert_eq!(ordinal.runs[1][0].0,288);
+        assert!(j.balance_plot_axis(PlotSize::Compact,BalanceWindow::Minutes15,BalanceAxis::Observations).is_none());
+        assert_eq!(j.summary().observations,4);
+    }
+    #[test]fn observation_axis_handles_same_time_and_clock_reversal(){
+        let mut j=Journal::new(42);
+        for (message,time,segment,coins) in [(1,1000,1,100),(2,500,2,120),(3,500,2,150)]{
+            assert!(j.push(Entry{message,time,segment,event:Event::Snapshot,balls:0,capacity:5,coins,chance:50}));
+        }
+        assert!(j.balance_plot(PlotSize::Compact).is_none());
+        let p=j.balance_plot_axis(PlotSize::Compact,BalanceWindow::Current(2),BalanceAxis::Observations).unwrap();
+        assert_eq!((p.first,p.last,p.min,p.max,p.count,p.segment_count()),(500,500,120,150,2,1));
+        assert_eq!((p.runs[0][0].0,p.runs[0][1].0),(0,288));
+        assert!(j.balance_plot_axis(PlotSize::Compact,BalanceWindow::Current(1),BalanceAxis::Observations).is_none());
     }
     #[test]fn balance_windows_include_cutoff_and_preserve_scope(){
         let mut j=Journal::new(42);

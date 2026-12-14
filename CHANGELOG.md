@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1-dev.29 — R8.3: shared visual polish and balance axes (development)
+
+- Align Overview totals and indicators, place misses/listed chance under accuracy, retain secondary totals and current effects. Match Overview/Shop upgrade hierarchy and show a single verified MAX completion summary without an extra badge.
+- Session uses signed-wide flow formatting throughout (no negative/positive zero), clearer observation span and segment markers, actual chart bounds visible in selected timezone. Explicit Time / Observations x-axis over the same retained scope, separate segment runs and true-time default; observation order compresses pauses without claiming active time. No change to stored receipts, aggregates, filters, exports or existing time coordinates.
+- Diagnostics actions precede long content; aligned status KPIs, explain eight records/nine data rows, clarify journal rolling limit. Remove duplicate Composer heading, group shortcut action and registration status, compact disabled/empty Performance while retaining caveats.
+- dev.28 CI #167 passed 279 native tests, 12 manifest tests, both benches and WASM without compiler warnings in inspected logs. Added two observation-axis regressions. dev.29 CI and targeted host acceptance pending.
+
 ## 2.2.1-dev.28 — R8.2: scenario and results polish (development)
 
 - Promote Apply to the native footer only while an editor has unapplied values; remove it on clean state. Each footer instance has a separate event generation. Keep heavy Calculate actions explicit in the body, disable while dirty, and omit ineligible requests. Enter is not a calculation shortcut. All original calculation budget, snapshot, account and applied-input guards remain.

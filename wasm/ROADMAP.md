@@ -247,3 +247,5 @@ R8 dev.26: dev.25 CI #164 passed 276 native tests and 12 manifest tests; source 
 R8.1 dev.27: correct Scores cell composition using the Session dense-cell helper; compact two-column SVG trends, readable observation context, personal rank labeling and shared distinct/grouped pagination. CI and targeted Phoenix acceptance pending. R8.2 Planner/Endgame and R8.3 shared polish remain next.
 
 R8.2 dev.28: state-dependent Apply footer (dirty only), explicit clean body calculation and guarded disabled dirty actions, compact status and MAX Planner results, results-first Endgame. dev.27 CI #166 passed; dynamic footer, scenario interactions and layout require real host acceptance. No model or SDK changes.
+
+R8.3 dev.29: shared KPI hierarchy, compact verified MAX summary, signed flow and actual chart dates, explicit observation-order balance axis, top diagnostic actions and concise settings/status. dev.28 CI #167 passed; targeted R8.4 and performance comparison remain. No release or storage schema change.
