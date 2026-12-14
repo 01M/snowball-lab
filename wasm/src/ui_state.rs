@@ -235,6 +235,16 @@ impl HistoryPage{
         };
         Self::new(self.total,requested)
     }
+    /// Present only distinct useful destinations. An endpoint jump is
+    /// redundant when it would land on the adjacent page.
+    pub fn show_move(self,direction:PageMove)->bool{
+        match direction{
+            PageMove::Newest=>self.index>1,
+            PageMove::Newer=>self.index>0,
+            PageMove::Older=>self.index+1<self.pages,
+            PageMove::Oldest=>self.pages.saturating_sub(self.index+1)>1,
+        }
+    }
     pub fn newest_first<'a,T>(&self,rows:&'a [T])->impl Iterator<Item=&'a T>{
         rows.iter().rev().skip(self.start).take(self.end-self.start)
     }
@@ -659,6 +669,26 @@ mod tests{
             assert_eq!((p.index,p.start,p.end),(0,0,n));
             assert_eq!(p.pages,usize::from(n!=0));
             for d in [PageMove::Newest,PageMove::Newer,PageMove::Older,PageMove::Oldest]{assert_eq!(p.moved(d),p);}
+        }
+    }
+    #[test]fn visible_history_moves_are_distinct_and_cover_every_valid_destination(){
+        let directions=[PageMove::Newest,PageMove::Newer,PageMove::Older,PageMove::Oldest];
+        for total in [0,1,10,11,20,21,128,256,1024]{
+            let pages=HistoryPage::new(total,0).pages;
+            for index in 0..pages.max(1){
+                let p=HistoryPage::new(total,index);
+                let mut targets=std::collections::BTreeSet::new();
+                for direction in directions{
+                    if p.show_move(direction){
+                        let next=p.moved(direction).index;
+                        assert_ne!(next,p.index);
+                        assert!(targets.insert(next),"duplicate page destination");
+                    }
+                }
+                let expected=directions.into_iter().map(|d|p.moved(d).index)
+                    .filter(|&next|next!=p.index).collect::<std::collections::BTreeSet<_>>();
+                assert_eq!(targets,expected);
+            }
         }
     }
     #[test]fn history_every_retained_row_exactly_once(){

@@ -243,3 +243,5 @@ R6 dev.24: compact segments/archive/journal, grouped exact wide flow values and 
 R7 dev.25: concise Status/storage, results-first Performance, native settings page and validated custom shortcut using existing settings text + add-shortcut (T07). Legacy UI preferences preserved; native key assignment remains explicit, focused-client and host-capability dependent. No SDK bump; native key capture on newer SDK still open. dev.24 CI #163 passed; dev.25 CI/host acceptance pending.
 
 R8 dev.26: dev.25 CI #164 passed 276 native tests and 12 manifest tests; source review corrects prerelease diagnostic identity and protects uncertain first UI preference writes. Combined host protocol in REDESIGN_WORKING_NOTES.md. Actual Phoenix acceptance remains open; no stable release.
+
+R8.1 dev.27: correct Scores cell composition using the Session dense-cell helper; compact two-column SVG trends, readable observation context, personal rank labeling and shared distinct/grouped pagination. CI and targeted Phoenix acceptance pending. R8.2 Planner/Endgame and R8.3 shared polish remain next.

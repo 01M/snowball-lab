@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.1-dev.27 — R8.1: leaderboard layout corrections (development)
+
+- Correct the host-confirmed Scores alignment regression: use the same zero-gap outer Column for headers, combined position/score text, relative progress and delta. No bare Row in a grid cell. Preserve the three-column design, exact scores, position deltas and historical-rank warnings; mute unchanged or unavailable delta values without equating them.
+- Use two columns for Compact as well as Wide trends; move real observation bounds and grouped scale/sample count above plots, condense redundant annotations, preserve the bounded renderer and independent Text fallback. Keep actual receipt coverage and interpolation caveats.
+- Personal history labels the last rank change, uses UTC table cells without repeating UTC, and shares the tested dense-cell composition from Session.
+- Shared paging shows grouped counts, no one-page controls, and only distinct valid destinations; added exhaustive fixture regression for visible moves. Remove duplicate Scores divider. No SDK, model, observation or storage changes.
+- dev.26 CI #165 passed 277 native tests and 12 manifest tests. All five core visual batches reviewed; dev.27 CI and targeted host validation pending.
+
 ## 2.2.1-dev.26 — R8: acceptance preparation and source-review corrections (development)
 
 - Preserve strictly validated Prerelease host build identifiers in redacted diagnostics instead of returning unrecognized for the observed host version format. Arbitrary suffixes and paths remain rejected.

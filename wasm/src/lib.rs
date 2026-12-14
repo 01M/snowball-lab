@@ -212,16 +212,14 @@ impl HistoryKind{
     }
 }
 fn history_controls(root:&Node,kind:HistoryKind,p:ui_state::HistoryPage)->Result<(),String>{
-    if p.total==0{return Ok(());}
+    if p.pages<=1{return Ok(());}
     let controls=row()?;
-    text(&controls,&lf!("Page {} / {} · {}–{} of {}","Стр. {} / {} · {}–{} из {}",p.index+1,p.pages,p.start+1,p.end,p.total),TextStyle::Label,Some(ICE))?;
-    if p.pages>1{
-        for (i,(tag,label)) in kind.hooks().into_iter().zip(["Newest","Newer","Older","Oldest"]).enumerate(){
-            // The desktop host may not visually distinguish disabled buttons.
-            // Only offer valid moves; page handlers still clamp stale requests.
-            let disabled=if i<2{p.index==0}else{p.index+1==p.pages};
-            if !disabled{controls.insert(&node(tag,button(label,false))?,None);}
-        }
+    let n=|v:usize|grouped(v as u128);
+    text(&controls,&lf!("Page {} / {} · {}–{} of {}","Стр. {} / {} · {}–{} из {}",n(p.index+1),n(p.pages),n(p.start+1),n(p.end),n(p.total)),TextStyle::Label,Some(ICE))?;
+    use ui_state::PageMove;
+    for ((tag,label),direction) in kind.hooks().into_iter().zip(["Newest","Newer","Older","Oldest"])
+        .zip([PageMove::Newest,PageMove::Newer,PageMove::Older,PageMove::Oldest]){
+        if p.show_move(direction){controls.insert(&node(tag,button(label,false))?,None);}
     }
     root.insert(&controls,None);
     Ok(())
@@ -339,7 +337,7 @@ fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
 // Filters belong to the scrollable leaderboard content, not the modal chrome.
 // Category and window are independent choices; history has no window filter.
 fn leaderboard_filters(root:&Node)->Result<(),String>{
-    let controls=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
+    let controls=node(Hook::Static,Component::Row(stack(Space::Sm,Align::Center,true)))?;
     let metric=BOARD_METRIC.with_borrow(|m|*m);
     text(&controls,"Metric",TextStyle::Label,None)?;
     for (tag,m) in METRIC_TABS{controls.insert(&node(tag,button(m.label(),m==metric))?,None);}
@@ -782,7 +780,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.26",
+    version: "2.2.1-dev.27",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",

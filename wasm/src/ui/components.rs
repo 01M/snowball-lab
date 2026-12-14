@@ -129,6 +129,12 @@ pub(crate) const MITTEN_ICON: &str = "M6 15V8a2 2 0 0 1 4 0V5a2 2 0 0 1 4 0v3a2 
 pub(crate) fn cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
     let c=column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
 }
+/// Uniform outer Column for dense table headers and rows. The desktop
+/// grid sizes each row independently, so mixing bare Row/Text with Column
+/// as cells breaks alignment even when the parent has fixed column count.
+pub(crate) fn dense_cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
+    let c=metric_column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
+}
 pub(crate) fn inventory_bar(parent:&Node,label:&str,value:u32,max:u32)->Result<(),String>{
     fractional_bar(parent,label,value,max,max.min(10))
 }
@@ -150,7 +156,7 @@ pub(crate) fn chart_size_button(root:&Node,size:PlotSize,is_text:bool,bounded:bo
     root.insert(&controls,None);
     if is_text{text(root,"Text charts · approximate resolution",TextStyle::Muted,None)?;}
     else if bounded{
-        text(root,"Quantized SVG · fixed palette. Use Text if blank or too coarse.",TextStyle::Muted,None)?;
+        text(root,"Approximate chart · use Text if blank.",TextStyle::Muted,None)?;
     }else{text(root,"SVG may disappear during long sessions. Switch to Text if blank.",TextStyle::Muted,Some(GOLD))?;}
     Ok(())
 }

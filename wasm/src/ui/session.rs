@@ -13,7 +13,7 @@ use crate::core::{Stats, TrackerView};
 use crate::journal::{BalanceCoverage, BalanceWindow};
 use crate::sunbird::plugin::{host::local_offset,ui::{Align, Component, Node, Space, TextStyle, copy}};
 use super::components::{
-    button, cell, chart_size_button, compact_column, divider, metric_column,
+    button, cell, chart_size_button, compact_column, dense_cell, divider,
     grid_metrics, grid_node, inventory_bar, node, plot_grid, row, stack, text,
 };
 
@@ -34,10 +34,6 @@ pub(crate) fn session_time_controls(root:&Node)->Result<(),String>{
     Ok(())
 }
 fn flow(value:i128)->String{locale::signed_wide(PREFERENCES.get().language,value)}
-// One direct text child in a zero-gap cell rather than the older padded stack.
-fn dense_cell(parent:&Node,value:&str,style:TextStyle,color:Option<u32>)->Result<(),String>{
-    let c=metric_column()?;text(&c,value,style,color)?;parent.insert(&c,None);Ok(())
-}
 const BALANCE_SCOPES:[(Hook,&str);4]=[(Hook::Balance15m,"15m"),(Hook::Balance1h,"1h"),(Hook::BalanceAll,"All"),(Hook::BalanceCurrent,"Current segment")];
 fn balance_scope()->BalanceWindow{
     match BALANCE_SCOPE.get(){
