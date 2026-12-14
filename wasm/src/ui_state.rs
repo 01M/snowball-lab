@@ -198,7 +198,7 @@ impl Preferences{
 /// Missing data and invalid data are distinct; a corrupt/unknown version
 /// must not be overwritten by ordinary UI preference changes.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum PreferenceLoad{Missing,Loaded,Invalid}
+pub enum PreferenceLoad{Missing,Loaded,Invalid,Uncertain}
 impl PreferenceLoad{
     pub fn read(raw:Option<&str>)->(Preferences,Self){
         match raw{
@@ -209,7 +209,10 @@ impl PreferenceLoad{
             },
         }
     }
-    pub fn may_write(self,explicit_reset:bool)->bool{self!=Self::Invalid||explicit_reset}
+    pub fn recheck_missing(self,key_present:bool)->Self{
+        if self==Self::Missing&&key_present{Self::Uncertain}else{self}
+    }
+    pub fn may_write(self,explicit_reset:bool)->bool{explicit_reset||matches!(self,Self::Missing|Self::Loaded)}
 }
 pub const PAGE_SIZE:usize=10;
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -290,15 +293,20 @@ pub fn needs_initial_storage_check(status:&str)->bool{
 pub fn storage_count_known(status:&str)->bool{
     matches!(storage_label(status),"loaded"|"legacy_loaded"|"write_queued_not_confirmed"|"storage_error"|"record_rejected")
 }
-/// The known host version format is a date/build plus short hex revision.
-/// Unrecognized formats are omitted, not echoed.
+/// Known release and prerelease host build identifiers only.
+/// Never echo arbitrary host text, paths or additional suffixes.
 pub fn host_version_label(value:&str)->&str{
-    let Some((date,hash))=value.split_once('-')else{return "unrecognized";};
+    let Some((date,revision))=value.split_once('-')else{return "unrecognized";};
     let mut parts=date.split('.');
     for len in [4,2,2,4]{
         if !parts.next().is_some_and(|p|p.len()==len&&p.bytes().all(|b|b.is_ascii_digit())){return "unrecognized";}
     }
-    if parts.next().is_some()||hash.len()!=7||!hash.bytes().all(|b|b.is_ascii_hexdigit()){return "unrecognized";}
+    if parts.next().is_some(){return "unrecognized";}
+    let hash=if let Some((hash,stamp))=revision.split_once("-pre."){
+        if stamp.len()!=10||!stamp.bytes().all(|b|b.is_ascii_digit()){return "unrecognized";}
+        hash
+    }else{revision};
+    if !(7..=12).contains(&hash.len())||!hash.bytes().all(|b|b.is_ascii_hexdigit()){return "unrecognized";}
     value
 }
 /// Only aggregate diagnostics. No gameplay values, IDs, timestamps, raw
@@ -437,6 +445,16 @@ mod tests{
         let p=Preferences{composer:false,shortcut:ShortcutPreset::Eight,language:crate::locale::Language::Russian};
         assert_eq!(PreferenceLoad::read(Some(&p.encode())),(p,PreferenceLoad::Loaded));
     }
+    #[test]fn preferences_missing_recheck_blocks_overwrite_of_existing_record(){
+        let missing=PreferenceLoad::Missing;
+        assert!(missing.recheck_missing(false).may_write(false));
+        let blocked=missing.recheck_missing(true);
+        assert_eq!(blocked,PreferenceLoad::Uncertain);
+        assert!(!blocked.may_write(false));assert!(blocked.may_write(true));
+        assert_eq!(blocked.recheck_missing(false),blocked);
+        assert_eq!(PreferenceLoad::Loaded.recheck_missing(true),PreferenceLoad::Loaded);
+        assert_eq!(PreferenceLoad::Invalid.recheck_missing(false),PreferenceLoad::Invalid);
+    }
     #[test]fn pending_action_expires_on_observed_account_roundtrip(){
         let mut current=ActionEpoch::default();let ticket=current;
         assert!(current.accepts(ticket));current.account_changed();assert!(!current.accepts(ticket));
@@ -510,6 +528,10 @@ mod tests{
     }
     #[test]fn diagnostic_host_version_is_strict(){
         assert_eq!(host_version_label("2026.12.01.1955-39ea140"),"2026.12.01.1955-39ea140");
+        assert_eq!(host_version_label("2026.12.13.2208-6e2a14fcb-pre.1797199733"),"2026.12.13.2208-6e2a14fcb-pre.1797199733");
+        for bad in ["2026.12.13.2208-6e2a14fcb-pre.1797199733/secret","2026.12.13.2208-6e2a14fcb-pre.17971997330","2026.12.13.2208-6e2a14fcb-pre.abcdefghij","2026.12.13.2208-6e2a14fcb-dev.1797199733"]{
+            assert_eq!(host_version_label(bad),"unrecognized");
+        }
         for bad in ["","host/user","2026.12.01.1955-39ea140 extra","2026.12.01.1955-123456789012345678","2026.12.01.1955-xyz1234","2026.12.01.1955.01-abcdef0"]{
             assert_eq!(host_version_label(bad),"unrecognized");
         }

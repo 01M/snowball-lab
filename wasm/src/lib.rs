@@ -572,14 +572,29 @@ fn load_preferences(){
         ui_state::PreferenceLoad::Loaded=>"Preferences loaded",
         ui_state::PreferenceLoad::Missing=>"Preferences not returned (absent or read error); using defaults",
         ui_state::PreferenceLoad::Invalid=>"Invalid preferences; defaults in memory, writes blocked until explicit reset",
+        ui_state::PreferenceLoad::Uncertain=>"Existing preferences could not be verified; reload or explicitly reset.",
     });
 }
 fn save_preferences(explicit_reset:bool){
+    // A missing get is ambiguous. Use the same positive existence check
+    // as game history before an ordinary first write, without claiming
+    // that two negative reads prove durable absence.
+    let loaded=PREF_LOAD.get();
+    if !explicit_reset&&loaded==ui_state::PreferenceLoad::Missing{
+        PREF_LOAD.set(loaded.recheck_missing(persistence::storage_key_present(PREFERENCES_KEY)));
+    }
+    if !explicit_reset&&PREF_LOAD.get()==ui_state::PreferenceLoad::Uncertain{
+        PREF_STATUS.set("Existing preferences could not be verified; reload or explicitly reset.");return;
+    }
     if !PREF_LOAD.get().may_write(explicit_reset){
         PREF_STATUS.set("Invalid preferences; changes are session only until explicit reset");return;
     }
     match storage::set(PREFERENCES_KEY,&PREFERENCES.get().encode()){
         Ok(())=>{PREF_LOAD.set(ui_state::PreferenceLoad::Loaded);PREF_STATUS.set("Preferences write queued; disk not confirmed");}
+        Err(_) if PREF_LOAD.get()==ui_state::PreferenceLoad::Missing=>{
+            PREF_LOAD.set(ui_state::PreferenceLoad::Uncertain);
+            PREF_STATUS.set("Initial preference write uncertain; reload or explicitly reset.");
+        },
         Err(_)=>PREF_STATUS.set("Preferences write failed; session changes remain in memory"),
     }
 }
@@ -767,7 +782,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.25",
+    version: "2.2.1-dev.26",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.1-dev.26 — R8: acceptance preparation and source-review corrections (development)
+
+- Preserve strictly validated Prerelease host build identifiers in redacted diagnostics instead of returning unrecognized for the observed host version format. Arbitrary suffixes and paths remain rejected.
+- Apply the same positive existence recheck used for history to an initially missing UI preferences record. Block ordinary writes if a record exists but was not loaded, or an initial write failed; session changes remain in memory. Explicit reset affects only the existing preference key. No schema change or durability guarantee.
+- dev.25 CI #164 passed 276 native tests, 12 manifest tests, both benches and WASM without compiler warnings in inspected logs. Added preference recheck regression and extended host identifier tests. Prepare consolidated R8 acceptance; dev.26 CI/host pending. No new feature expansion, SDK bump, game history changes or release publication.
+
 ## 2.2.1-dev.25 — R7: diagnostics and native settings (development)
 
 - Move UI error and storage-attention counters to the Status summary; group counts and keep validation details. Compact storage ratios and optional detailed warnings without equating queued writes to persistence.

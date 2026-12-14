@@ -241,3 +241,5 @@ R5 dev.23: visible actual coverage, compact three-column score table, clarified 
 R6 dev.24: compact segments/archive/journal, grouped exact wide flow values and Session UTC/local receipt display (T10, existing local-offset API). Raw data, filters, pagination, exports and balance chart behavior retained. dev.23 CI #162 passed (273 native / 12 manifest); paired synthetic trend generation ~6.24× Compact and ~6.39× Wide, not a UI speedup. Host R2–R6 pending.
 
 R7 dev.25: concise Status/storage, results-first Performance, native settings page and validated custom shortcut using existing settings text + add-shortcut (T07). Legacy UI preferences preserved; native key assignment remains explicit, focused-client and host-capability dependent. No SDK bump; native key capture on newer SDK still open. dev.24 CI #163 passed; dev.25 CI/host acceptance pending.
+
+R8 dev.26: dev.25 CI #164 passed 276 native tests and 12 manifest tests; source review corrects prerelease diagnostic identity and protects uncertain first UI preference writes. Combined host protocol in REDESIGN_WORKING_NOTES.md. Actual Phoenix acceptance remains open; no stable release.
