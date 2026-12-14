@@ -33,7 +33,7 @@ use sunbird::plugin::{
     log::{write, Level},
     types::{Icon, Place},
     ui::{mount, open_page, toast, choose, copy, add_shortcut, Shortcut, Align, Button, ButtonStyle, Choice, Component,
-         Mounted, Node, Scroll, Space, TextStyle},
+         Mounted, Node, Scroll, Space, TextStyle, Toggle, UiError},
 };
 use sunbird_sdk::{Slot, Event as GatewayEvent};
 use sunbird::plugin::{gateway::{subscribe, Filter, Payload, Subscription},host::now,storage,settings};
@@ -46,7 +46,7 @@ const GREEN: u32 = 0x86EFAC;
 const VIOLET: u32 = 0xB4B5FF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
-enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback, PlannerIntervalSlider, EndgameIntervalSlider, EndgameBallsSlider, ScenarioApply, PlannerHorizonSelect, EndgameHorizonSelect, PlannerGoalSegment, PlannerPolicySegment, EndgamePolicySegment, LanguageRadio, ComposerCheckbox, PerfCheckbox, SessionUtc, SessionLocal, BalanceTimeAxis, BalanceObservationAxis, LiveEnable, LiveDisable, LiveRedraw }
+enum Hook { Header, Root, Static, Overview, Leaderboard, Session, Economy, Diagnostics, Refresh, MessageCreate, MessageUpdate, TimingAMinus, TimingAPlus, TimingBMinus, TimingBPlus, TimingCMinus, TimingCPlus, TimingReset, EconomyShop, EconomyCompare, EconomySimulation, EconomyTiming, EconomyCatalog, BoardHistory, SessionJournal, BoardHits, BoardCoins, BoardPelted, Board15m, Board1h, Board6h, Board24h, BoardAll, QuickActions, ExportJournalJson, ExportJournalCsv, BoardScores, BoardTrends, SessionReview, SessionAnalytics, ShortcutToggle, ShortcutOpen, ChartSizeToggle, JournalNewest, JournalNewer, JournalOlder, JournalOldest, RankNewest, RankNewer, RankOlder, RankOldest, ArchiveNewest, ArchiveNewer, ArchiveOlder, ArchiveOldest, CopyDiagnostics, LanguageEnglish, LanguageRussian, ComposerToggle, ComposerRetry, ShortcutSeven, ShortcutEight, ShortcutNine, ShortcutOpenSeven, ShortcutOpenEight, PreferencesReset, ChartTextToggle, BalanceAll, Balance15m, Balance1h, BalanceCurrent, BoardDetails, SessionDetails, EconomyDetails, DiagnosticStatus, DiagnosticStorage, DiagnosticSettings, JournalFilterAll, JournalFilterThrows, JournalFilterCollects, JournalFilterPurchases, JournalFilterStats, ArchiveFilterAll, ArchiveFilterThrows, ChartCompact, DiagnosticDetails, EconomyPlanner, PlannerHits, PlannerCoins, PlannerMax, PlannerIntervalDown, PlannerIntervalUp, PlannerHorizonDown, PlannerHorizonUp, PlannerReset, PlannerCalculate, PlannerStrategyPane, PlannerForecastPane, PlannerPaybackPane, PlannerFindMax, PlannerForecastCalculate, PlannerPayback0, PlannerPayback1, PlannerPayback2, PlannerPayback3, PlannerPaybackCalculate0, PlannerPaybackCalculate1, PlannerPaybackCalculate2, PlannerPaybackCalculate3, EconomyEndgame, EndgameIntervalDown, EndgameIntervalUp, EndgameHorizonDown, EndgameHorizonUp, EndgameBallsDown, EndgameBallsUp, EndgameEmpty, EndgameFull, EndgameCopyInventory, EndgameReset, PlannerCollectAny, PlannerCollectFull, EndgameCollectAny, EndgameCollectFull, PlannerFrozenMaxCalculate, DiagnosticPerformance, PerfToggle, PerfReset, PerfHour, PerfLong, PerfForecast, PerfPayback, PlannerIntervalSlider, EndgameIntervalSlider, EndgameBallsSlider, ScenarioApply, PlannerHorizonSelect, EndgameHorizonSelect, PlannerGoalSegment, PlannerPolicySegment, EndgamePolicySegment, LanguageRadio, ComposerCheckbox, PerfCheckbox, SessionUtc, SessionLocal, BalanceTimeAxis, BalanceObservationAxis, LiveToggle, LiveRedraw }
 const TABS: [(Hook, &str); 5] = [
     (Hook::Overview, "Overview"), (Hook::Leaderboard, "Leaderboard"),
     (Hook::Session, "Session"), (Hook::Economy, "Economy"), (Hook::Diagnostics, "Diagnostics"),
@@ -392,7 +392,6 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
         }
         if section==SessionSection::Analytics{journal_summary_view(&root)?;return Ok(root);}
     }
-    live_controls(&root,screen)?;
     let archive=if screen==Hook::Session||t.state.is_none(){ARCHIVE.with_borrow(Clone::clone)}else{None};
     let Some(s)=t.state.as_ref() else{
         if let Some(r)=archive.as_ref().and_then(Archive::last){
@@ -414,18 +413,23 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
             text(&root,"Historical segment is not resumed or added to the current session.",TextStyle::Muted,None)?;
             divider(&root)?;
         }
-        if ACCOUNT.with_borrow(|a|a.is_some()){
-            text(&root,"Waiting for a fresh self /stats",TextStyle::Heading,Some(ICE))?;
+        let has_account=ACCOUNT.with_borrow(|a|a.is_some());
+        overview_status_row(&root,screen,|status|{
+            if has_account{text(status,"Waiting for a fresh self /stats",TextStyle::Heading,Some(ICE))}
+            else{text(status,"Waiting for account",TextStyle::Heading,Some(GOLD))}
+        })?;
+        if has_account{
             text(&root,if LIVE_REFRESH.get().enabled()&&live_scope(screen){"Run /stats with no target. Live updates show accepted observations."}else{"Run /stats with no target, then press Refresh."},TextStyle::Body,None)?;
-        }else{text(&root,"Waiting for account",TextStyle::Heading,Some(GOLD))?;}
+        }
         if let Some(reason)=t.stale{text(&root,reason,TextStyle::Body,Some(GOLD))?;}
         if screen==Hook::Session{archive_view(&root,archive.as_ref(),save_status)?;}
         return Ok(root);
     };
-    if let Some(reason)=t.stale{
-        text(&root,"STALE · Last accepted snapshot; run /stats again",TextStyle::Heading,Some(GOLD))?;
-        text(&root,reason,TextStyle::Body,None)?;
-    }else{overview_receipt(&root)?;}
+    overview_status_row(&root,screen,|status|{
+        if t.stale.is_some(){text(status,"STALE · Last accepted snapshot; run /stats again",TextStyle::Heading,Some(GOLD))}
+        else{overview_receipt(status)}
+    })?;
+    if let Some(reason)=t.stale{text(&root,reason,TextStyle::Body,None)?;}
     match screen {
         Hook::Overview=>overview_view(&root,&t,s)?,
         Hook::Session=>session_review(&root,&t,s,archive.as_ref(),save_status)?,
@@ -562,16 +566,26 @@ fn live_scope(screen:Hook)->bool{
     screen==Hook::Overview||(screen==Hook::Session
         &&SESSION_SECTION.with_borrow(|s|*s==SessionSection::Review)&&ARCHIVE_PAGE.get()==0)
 }
-fn live_controls(root:&Node,screen:Hook)->Result<(),String>{
+// Inline the native switch alongside existing status/time controls.
+// Do not turn an unavailable switch back into a large action button.
+fn live_control(parent:&Node,screen:Hook)->Result<(),String>{
     let enabled=LIVE_REFRESH.get().enabled();
-    let controls=row()?;
-    let (tag,label)=if enabled{(Hook::LiveDisable,"Pause live updates")}else{(Hook::LiveEnable,"Enable live updates")};
-    controls.insert(&node(tag,button(label,false))?,None);
-    let status=if !enabled{"Manual refresh"}
-        else if live_scope(screen){"Live · accepted local observations"}
-        else{"Live paused on older pages"};
-    text(&controls,status,TextStyle::Muted,if enabled&&live_scope(screen){Some(GREEN)}else{None})?;
-    root.insert(&controls,None);
+    let label=if enabled&&!live_scope(screen){"Live updates · paused"}else{"Live updates"};
+    match Node::create(Hook::LiveToggle.into(),&Component::Toggle(Toggle{label:tr(label).to_owned(),on:enabled})){
+        Ok(control)=>{parent.insert(&control,None);Ok(())},
+        Err(UiError::NotFoundInThisBuild|UiError::NotOnThisPlatform)=>{
+            LIVE_REFRESH.set(ui_state::LiveRefresh::new());
+            text(parent,"Live updates unavailable",TextStyle::Muted,None)
+        },
+        Err(e)=>Err(e.name().to_owned()),
+    }
+}
+fn overview_status_row(root:&Node,screen:Hook,render:impl FnOnce(&Node)->Result<(),String>)->Result<(),String>{
+    if screen!=Hook::Overview{return render(root);}
+    let status=node(Hook::Static,Component::Row(stack(Space::Sm,Align::Center,true)))?;
+    render(&status)?;
+    live_control(&status,screen)?;
+    root.insert(&status,None);
     Ok(())
 }
 fn live_screen()->Option<Hook>{
@@ -835,7 +849,7 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-dev.31",
+    version: "2.2.1-dev.32",
     author: "01M",
     platform: "desktop",
     min_sunbird: "0.8.0",
@@ -934,7 +948,7 @@ impl Plugin for Preview {
             (Hook::LanguageEnglish,Event::Press)=>select_language(Language::English),
             (Hook::LanguageRussian,Event::Press)=>select_language(Language::Russian),
             (Hook::Root, Event::Dismissed) => { PAGE.set(None); LIVE_REFRESH.set(ui_state::LiveRefresh::new()); Ok(()) }
-            (Hook::LiveEnable|Hook::LiveDisable,Event::Press)=>live_setting(tag==Hook::LiveEnable),
+            (Hook::LiveToggle,Event::Toggled(checked))=>live_setting(checked),
             (Hook::Header, Event::Press) => refresh_or_open(true),
             (Hook::Overview | Hook::Leaderboard | Hook::Session | Hook::Economy | Hook::Diagnostics,
              Event::Press) => update(tag),

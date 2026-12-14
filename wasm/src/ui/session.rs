@@ -29,6 +29,9 @@ pub(crate) fn session_time_controls(root:&Node)->Result<(),String>{
     for (tag,label,active) in [(Hook::SessionUtc,"UTC",!local),(Hook::SessionLocal,"Local time",local)]{
         controls.insert(&node(tag,button(label,active))?,None);
     }
+    if SESSION_SECTION.with_borrow(|section|*section==SessionSection::Review){
+        crate::live_control(&controls,Hook::Session)?;
+    }
     root.insert(&controls,None);
     if local{text(root,"Local timestamps include their UTC offset; unavailable offsets use UTC.",TextStyle::Muted,None)?;}
     Ok(())
