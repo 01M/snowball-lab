@@ -9,7 +9,7 @@ use crate::{
 use crate::board::utc;
 use crate::core::TrackerView;
 use crate::sunbird::plugin::{host::now, ui::{Node, TextStyle}};
-use crate::ui::components::{cell, divider, grid, grid_node, metric_column, row, text};
+use crate::ui::components::{cell, divider, grid_metrics, grid_node, metric_column, row, text};
 use super::{collect_policy_summary, economy_section_active, ScenarioDraft};
 use super::sliders::scenario_edit;
 use super::planner_ui::planner_reason;
@@ -90,22 +90,24 @@ pub(super) fn endgame_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     }
     root.insert(&reference,None);
     let s=ENDGAME_SETTINGS.get();
-    draft.endgame_form(root,effects[0],endgame_inventory(t).is_some())?;
     let ticket=perf_begin();
     let p=s.project();
     perf_end(ticket,performance::Metric::EndgameProjection,true,u64::from(p.actions));
     divider(root)?;
     text(root,&lf!("Projected totals · {}","Расчётные итоги · {}",locale::horizon_label(PREFERENCES.get().language,p.horizon)),TextStyle::Heading,Some(ICE))?;
     text(root,&lf!("Applied: {}s · {} starting snowballs · {}","Применено: {} с · {} начальных снежков · {}",p.interval,p.starting_balls,tr(super::collect_policy_label(p.collect_policy))),TextStyle::Muted,None)?;
-    grid(root,&[("Throws",&grouped(u128::from(p.throws)),ICE),
+    grid_metrics(root,4,&[("Throws",&grouped(u128::from(p.throws)),ICE),
         ("Expected hits",&endgame_number(p.expected_hits_x100 as f64/100.0),GREEN),
         ("Expected gross coins",&endgame_number(p.expected_coins_x100 as f64/100.0),GOLD),
         ("Collects",&grouped(u128::from(p.collects)),ICE)])?;
-    text(root,&lf!("Gathered: {} · Ending snowballs: {}","Собрано: {} · Снежков в конце: {}",p.gathered,p.ending_balls),TextStyle::Body,None)?;
+    text(root,&lf!("Gathered: {} · Ending snowballs: {}","Собрано: {} · Снежков в конце: {}",grouped(u128::from(p.gathered)),grouped(u128::from(p.ending_balls))),TextStyle::Body,None)?;
     if p.horizon!=3600{text(root,&lf!("Per hour: {} throws · {} hits · {} coins","За час: {} бросков · {} попад. · {} монет",endgame_number(p.throws_per_hour()),endgame_number(p.hits_per_hour()),endgame_number(p.coins_per_hour())),TextStyle::Muted,None)?;}
     text(root,"Both cooldowns initially ready; network delay excluded.",TextStyle::Muted,None)?;
     text(root,"Expected rewards, not guaranteed results.",TextStyle::Muted,None)?;
     if ECONOMY_DETAILS.get(){text(root,&lf!("Modeled actions: {} · No purchases","Действий модели: {} · Без покупок",p.actions),TextStyle::Muted,None)?;}
+    divider(root)?;
+    text(root,"Scenario settings",TextStyle::Heading,Some(ICE))?;
+    draft.endgame_form(root,effects[0],endgame_inventory(t).is_some())?;
     divider(root)?;
     let ticket=perf_begin();
     let observed=endgame_observation(s.interval(),s.collect_policy());

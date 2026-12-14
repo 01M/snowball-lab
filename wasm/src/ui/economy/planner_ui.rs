@@ -2,16 +2,16 @@
 use crate::{
     Hook, PlannerPane, ECONOMY_DETAILS, PLANNER, PLANNER_OBJECTIVE, PLANNER_PANE,
     PLANNER_PAYBACK, PREFERENCES, TRACKER, ICE, GOLD, GREEN,
-    catalog, forecast, locale, optimizer, planner, progression, decimal_ui,
+    catalog, forecast, locale, optimizer, planner, progression,
     display_span, effect_change, grouped, notify, perf_begin, perf_task,
     planner_context, russian, tr, update,
     scenario::{Edit,Field},
 };
 use crate::core::{NAMES, TrackerView};
 use crate::sunbird::plugin::{log::{Level, write}, ui::{Node, TextStyle}};
-use super::{collect_policy_summary, planner_active, ScenarioDraft};
+use super::{collect_policy_label, planner_active, ScenarioDraft};
 use super::sliders::{require_applied,scenario_edit};
-use crate::ui::components::{cell, divider, grid, grid_node, row, text};
+use crate::ui::components::{cell, dense_cell, divider, grid, grid_metrics, grid_node, row, text};
 
 pub(super) fn planner_reason(e:planner::ContextError)->String{
     use planner::ContextError::*;
@@ -34,10 +34,11 @@ fn planner_snapshot(root:&Node,c:planner::Context)->Result<(),String>{
     let line=format!("{} · {} · {} · {}",levels[0],levels[1],levels[2],levels[3]);
     text(root,&lf!("Levels (pockets / shovel / aim / mittens): {line}","Уровни (карманы / лопата / меткость / варежки): {line}"),TextStyle::Body,Some(ICE))?;
     text(root,&lf!("Balance: {} · Snowballs: {}","Баланс: {} · Снежки: {}",grouped(u128::from(start.coins())),start.balls()),TextStyle::Body,None)?;
-    text(root,&lf!("Interval: {}s · Horizon: {}","Интервал: {} с · Горизонт: {}",s.interval(),locale::horizon_label(PREFERENCES.get().language,s.horizon())),TextStyle::Body,None)?;
-    collect_policy_summary(root,s.collect_policy())?;
+    text(root,&lf!("{}s · {} · {}","{} с · {} · {}",s.interval(),locale::horizon_label(PREFERENCES.get().language,s.horizon()),tr(collect_policy_label(s.collect_policy()))),TextStyle::Body,None)?;
     let r=c.remaining();
-    text(root,&lf!("{} reference · {} saved · {} matching shop","{} справочных · {} сохранённых · {} из магазина",r.reference_count,r.saved_count,r.shop_count),TextStyle::Muted,None)?;
+    if ECONOMY_DETAILS.get(){
+        text(root,&lf!("{} reference · {} saved · {} matching shop","{} справочных · {} сохранённых · {} из магазина",r.reference_count,r.saved_count,r.shop_count),TextStyle::Muted,None)?;
+    }
     if !r.shovel_checked{text(root,"Shovel yield assumed from level; no matching shop.",TextStyle::Muted,None)?;}
     if !c.saved_available(){text(root,"Saved catalog unavailable; reference estimate may miss changes.",TextStyle::Muted,Some(GOLD))?;}
     Ok(())
@@ -68,29 +69,46 @@ fn planner_plan_summary(root:&Node,c:planner::Context,r:&optimizer::SearchResult
 fn planner_result(root:&Node,c:planner::Context,r:&optimizer::SearchResult)->Result<(),String>{
     use optimizer::Objective;
     let a=r.held_out;let b=r.held_out_baseline;
-    let mean=|sum:u64,n:u32|decimal_ui(format!("{:.1}",sum as f64/f64::from(n.max(1))));
+    let mean=|sum:u64,n:u32|locale::grouped_fixed(PREFERENCES.get().language,&format!("{:.1}",sum as f64/f64::from(n.max(1))));
+    text(root,"Strategy results",TextStyle::Heading,Some(ICE))?;
+    let compact_max=c.remaining().count()==0&&r.plan.is_empty()&&a==b&&!ECONOMY_DETAILS.get();
+    if compact_max{
+        text(root,"Snapshot starts at MAX.",TextStyle::Body,Some(GREEN))?;
+        grid_metrics(root,2,&[
+            ("Mean hits",&mean(a.hits,a.samples),GREEN),
+            ("Mean ending coins",&mean(a.coins,a.samples),GOLD),
+            ("MAX reached",&format!("{}/{}",a.completed,a.samples),ICE),
+            ("Mean remaining deficit",&mean(a.deficit,a.samples),ICE),
+        ])?;
+        if r.objective==Objective::FastestMax{
+            let time=planner::completed_mean(a,c.settings().horizon()).map(|s|planner_time(Some(s))).unwrap_or_else(||"—".to_owned());
+            text(root,&lf!("{}: {}","{}: {}",tr("Mean MAX time (completed only)"),time),TextStyle::Body,None)?;
+        }
+        text(root,&lf!("{} independent validation runs · same as no purchases","{} независимых проверочных прогонов · как без покупок",a.samples),TextStyle::Muted,None)?;
+    }else{
     let table=grid_node(3)?;
-    for label in ["MODEL","PLAN","NO PURCHASES"]{cell(&table,label,TextStyle::Label,None)?;}
+    for label in ["MODEL","PLAN","NO PURCHASES"]{dense_cell(&table,label,TextStyle::Label,None)?;}
     for (label,x,y) in [
         ("Mean hits",mean(a.hits,a.samples),mean(b.hits,b.samples)),
         ("Mean ending coins",mean(a.coins,a.samples),mean(b.coins,b.samples)),
         ("MAX reached",format!("{}/{}",a.completed,a.samples),format!("{}/{}",b.completed,b.samples)),
         ("Mean remaining deficit",mean(a.deficit,a.samples),mean(b.deficit,b.samples)),
     ]{
-        cell(&table,label,TextStyle::Body,None)?;
-        cell(&table,&x,TextStyle::Body,Some(ICE))?;
-        cell(&table,&y,TextStyle::Body,None)?;
+        dense_cell(&table,label,TextStyle::Body,None)?;
+        dense_cell(&table,&x,TextStyle::Body,Some(ICE))?;
+        dense_cell(&table,&y,TextStyle::Body,None)?;
     }
     if r.objective==Objective::FastestMax{
-        cell(&table,"Mean MAX time (completed only)",TextStyle::Body,None)?;
+        dense_cell(&table,"Mean MAX time (completed only)",TextStyle::Body,None)?;
         for v in [a,b]{
             let time=planner::completed_mean(v,c.settings().horizon()).map(|s|planner_time(Some(s)))
                 .unwrap_or_else(||"—".to_owned());
-            cell(&table,&time,TextStyle::Body,Some(ICE))?;
+            dense_cell(&table,&time,TextStyle::Body,Some(ICE))?;
         }
     }
     text(root,"Plan vs no purchases · independent 16 runs",TextStyle::Label,None)?;
     root.insert(&table,None);
+    }
     text(root,"Ending balance includes starting coins and subtracts purchases. Funding deficit is remaining upgrade cost minus balance, floored at zero.",TextStyle::Muted,None)?;
     if r.objective==Objective::FastestMax{
         text(root,"MAX time mean includes only completed runs; compare completion counts as well.",TextStyle::Muted,None)?;
@@ -105,20 +123,21 @@ fn planner_result(root:&Node,c:planner::Context,r:&optimizer::SearchResult)->Res
         text(root,"MAX not reached in validation runs.",TextStyle::Body,Some(GOLD))?;
     }
     let steps=planner::plan_steps(c.start(),&r.plan).map_err(|_|"Invalid cached planner sequence".to_owned())?;
-    planner_plan_summary(root,c,r)?;
+    if !compact_max{planner_plan_summary(root,c,r)?;}
     if let Some(first)=steps.first(){
         text(root,&lf!("First planned purchase: {} Lv {} · {} coins","Первая покупка в плане: {} ур. {} · {} монет",
             tr(NAMES[first.index]),first.level,grouped(u128::from(first.cost))),TextStyle::Body,None)?;
     }
-    text(root,"Planned purchase order",TextStyle::Heading,Some(ICE))?;
-    if steps.is_empty(){text(root,"No purchases selected.",TextStyle::Body,None)?;}
-    else{
+    if steps.is_empty(){
+        if !compact_max{text(root,"No purchases selected.",TextStyle::Body,None)?;}
+    }else{
+        text(root,"Planned purchase order",TextStyle::Heading,Some(ICE))?;
         let table=grid_node(3)?;
-        for label in ["UPGRADE","LEVEL","PRICE (COINS)"]{cell(&table,label,TextStyle::Label,None)?;}
+        for label in ["UPGRADE","LEVEL","PRICE (COINS)"]{dense_cell(&table,label,TextStyle::Label,None)?;}
         for (i,s) in steps.iter().enumerate(){
-            cell(&table,&format!("{}. {}",i+1,tr(NAMES[s.index])),TextStyle::Body,None)?;
-            cell(&table,&s.level.to_string(),TextStyle::Body,Some(ICE))?;
-            cell(&table,&grouped(u128::from(s.cost)),TextStyle::Body,Some(GOLD))?;
+            dense_cell(&table,&format!("{}. {}",i+1,tr(NAMES[s.index])),TextStyle::Body,None)?;
+            dense_cell(&table,&s.level.to_string(),TextStyle::Body,Some(ICE))?;
+            dense_cell(&table,&grouped(u128::from(s.cost)),TextStyle::Body,Some(GOLD))?;
         }
         root.insert(&table,None);
     }
@@ -185,7 +204,7 @@ fn planner_payback_result(root:&Node,r:&planner::Results,index:usize)->Result<()
     planner_timing_table(root,&[("Purchase",f.purchase),("First recovery",f.first_recovery),
         ("Sustained recovery",f.sustained_recovery)])?;
     let mean=|sum:i64|planner::signed_mean(sum,f.purchase.samples)
-        .map(|x|decimal_ui(format!("{x:+.1}"))).unwrap_or_else(||"—".to_owned());
+        .map(|x|locale::grouped_fixed(PREFERENCES.get().language,&format!("{x:+.1}"))).unwrap_or_else(||"—".to_owned());
     let coins=mean(f.ending_delta_sum);let hits=mean(f.hits_delta_sum);
     grid(root,&[("Mean balance difference",&coins,if f.ending_delta_sum<0{GOLD}else{GREEN}),
         ("Mean hit difference",&hits,if f.hits_delta_sum<0{GOLD}else{GREEN})])?;
@@ -207,7 +226,7 @@ fn planner_payback_result(root:&Node,r:&planner::Results,index:usize)->Result<()
 }
 pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->Result<(),String>{
     text(root,"Strategy planner",TextStyle::Heading,Some(ICE))?;
-    text(root,"Hypothetical scheduling rule; does not control game actions.",TextStyle::Muted,None)?;
+    text(root,"Offline model · Refresh does not calculate. No automatic game actions.",TextStyle::Muted,None)?;
     let pane=PLANNER_PANE.get();
     let nav=row()?;
     for (tag,label,p) in [(Hook::PlannerStrategyPane,"Strategy",PlannerPane::Strategy),
@@ -218,7 +237,6 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     root.insert(&nav,None);
     let objective=PLANNER_OBJECTIVE.get();
     draft.planner_form(root,pane==PlannerPane::Strategy)?;
-    text(root,"Offline model · Refresh does not calculate.",TextStyle::Muted,None)?;
     let current=match planner_context(t){
         Ok(c)=>c,
         Err(e)=>{
@@ -243,7 +261,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
                 text(root,&lf!("Reduced search · beam {} · {} training runs","Сокращённый поиск · ширина {} · {} поисковых прогонов",profile.beam_width,profile.training_samples),TextStyle::Label,Some(GOLD))?;
                 text(root,"Reduced search may find a weaker plan; full horizon and validation unchanged.",TextStyle::Muted,None)?;
             }
-            draft.action_button(root,Hook::PlannerCalculate,"Calculate strategy",true,!allowed)?;
+            draft.calculation_button(root,Hook::PlannerCalculate,"Calculate strategy",true,allowed)?;
         },
         PlannerPane::Forecast=>{
             let (ready,frozen)=PLANNER.with_borrow(|w|(planner::max_ready(w,&current),planner::frozen_max_ready(w,&current)));
@@ -255,7 +273,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
                 if frozen{text(root,"Alternatively, calculate from the retained original snapshot below.",TextStyle::Muted,None)?;}
             }
             if current.remaining().count()!=0{
-                draft.action_button(root,Hook::PlannerForecastCalculate,"Calculate MAX forecast",true,!ready||!allowed)?;
+                draft.calculation_button(root,Hook::PlannerForecastCalculate,"Calculate MAX forecast",true,ready&&allowed)?;
             }
         },
         PlannerPane::Payback=>{
@@ -269,7 +287,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
                 text(root,"Selected upgrade already MAX.",TextStyle::Body,Some(GREEN))?;
             }else{
                 let tag=[Hook::PlannerPaybackCalculate0,Hook::PlannerPaybackCalculate1,Hook::PlannerPaybackCalculate2,Hook::PlannerPaybackCalculate3][index];
-                draft.action_button(root,tag,"Calculate payback",true,!allowed)?;
+                draft.calculation_button(root,tag,"Calculate payback",true,allowed)?;
             }
         },
     }
@@ -316,14 +334,13 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
                 planner_snapshot(root,r.context())?;
                 if pane==PlannerPane::Forecast&&planner::frozen_max_ready(w,&current){
                     text(root,"Only balance or inventory changed. Forecast uses the original inputs shown here, not the current account balance.",TextStyle::Body,Some(GOLD))?;
-                    draft.action_button(root,Hook::PlannerFrozenMaxCalculate,"Calculate MAX for this snapshot",false,false)?;
+                    draft.calculation_button(root,Hook::PlannerFrozenMaxCalculate,"Calculate MAX for this snapshot",false,true)?;
                 }
                 render(r.context(),r)?;
             }
         }
         Ok::<(),String>(())
     })?;
-    text(root,"No automatic game actions.",TextStyle::Muted,None)?;
     Ok(())
 }
 pub(crate) fn planner_press(tag:Hook)->Result<(),String>{

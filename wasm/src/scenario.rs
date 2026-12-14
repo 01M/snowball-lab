@@ -6,6 +6,15 @@ pub enum Values{
     Planner(planner::Settings,Objective),
     Endgame(endgame::Settings),
 }
+/// The primary action must never change from Apply into a calculation
+/// under the same event identity. Invalid editors require Refresh.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum EditorState{Ready,Dirty,Invalid}
+impl EditorState{
+    pub fn from_state(valid:bool,dirty:bool)->Self{
+        if !valid{Self::Invalid}else if dirty{Self::Dirty}else{Self::Ready}
+    }
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Field{Interval,Horizon,Balls}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -63,6 +72,12 @@ pub fn retain(applied:Values,previous:Option<(Option<u64>,u64,Values)>,account:O
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn editor_action_state_distinguishes_dirty_from_invalid(){
+        assert_eq!(EditorState::from_state(true,false),EditorState::Ready);
+        assert_eq!(EditorState::from_state(true,true),EditorState::Dirty);
+        assert_eq!(EditorState::from_state(false,false),EditorState::Invalid);
+        assert_eq!(EditorState::from_state(false,true),EditorState::Invalid);
+    }
     #[test]fn planner_edits_compose_and_reset_together(){
         let base=Values::Planner(planner::Settings::DEFAULT,Objective::Hits);
         let mut a=base;let mut b=base;

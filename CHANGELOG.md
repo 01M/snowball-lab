@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1-dev.28 — R8.2: scenario and results polish (development)
+
+- Promote Apply to the native footer only while an editor has unapplied values; remove it on clean state. Each footer instance has a separate event generation. Keep heavy Calculate actions explicit in the body, disable while dirty, and omit ineligible requests. Enter is not a calculation shortcut. All original calculation budget, snapshot, account and applied-input guards remain.
+- Combine Reset and scenario status; show discard warning only while dirty. Compact applied context and preserve evidence warnings. Group Planner strategy/payback decimals, dense strategy tables; for already-MAX snapshots with identical no-purchase results, show one concise KPI summary with validation counts and allow full comparison through methodology.
+- Endgame presents applied projections before controls, four KPI columns, then scenario settings and observed activity. No automatic recomputation during edits. Existing sliders and range limits retained; endpoint clipping remains an upstream host issue.
+- dev.27 CI #166 passed 278 native tests, 12 manifest tests, both benches and WASM. Added editor action-state regression; dev.28 CI and actual dynamic footer / scenarios host behavior pending.
+
 ## 2.2.1-dev.27 — R8.1: leaderboard layout corrections (development)
 
 - Correct the host-confirmed Scores alignment regression: use the same zero-gap outer Column for headers, combined position/score text, relative progress and delta. No bare Row in a grid cell. Preserve the three-column design, exact scores, position deltas and historical-rank warnings; mute unchanged or unavailable delta values without equating them.

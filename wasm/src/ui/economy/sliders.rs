@@ -3,11 +3,11 @@ use crate::{
     Hook, EconomySection, ECONOMY_SECTION, ENDGAME_SETTINGS, PLANNER_SETTINGS, PLANNER_OBJECTIVE,
     PAGE, ICE, GOLD, PREFERENCES, locale, next_ui_generation, notify, russian, scoped_tag, tr, ui_state, update,
     endgame, planner, optimizer::Objective, progression::CollectPolicy,
-    scenario::{Values,Field,Edit},
+    scenario::{Values,Field,Edit,EditorState},
 };
 use crate::sunbird::plugin::ui::{Align, Component, Node, Select, SelectEntry, Slider, SliderMark, Space, Text, TextStyle, UiError};
 use crate::ui::components::{node, text, row, button, stack};
-use super::{economy_section_active, collect_policy_label};
+use super::economy_section_active;
 use super::planner_ui::planner_goal_description;
 
 enum Options{
@@ -70,9 +70,6 @@ fn selected_choice(v:Values,tag:Hook)->bool{
         _=>false,
     }
 }
-fn goal_label(o:Objective)->&'static str{match o{
-    Objective::Hits=>"Maximum hits",Objective::Coins=>"Maximum coins",Objective::FastestMax=>"Fastest MAX",
-}}
 fn policy_description(p:CollectPolicy)->&'static str{match p{
     CollectPolicy::AnySpace=>"Collect whenever any space is available (legacy).",
     CollectPolicy::FullYield=>"Collect when the full available shovel yield fits.",
@@ -82,7 +79,8 @@ fn muted(value:&str)->Component{Component::Text(Text{value:tr(value).to_owned(),
 #[derive(Default)]
 pub(crate) struct ScenarioDraft{
     baseline:Option<Values>,selected:Option<Values>,generation:u32,editor_valid:bool,
-    controls:Vec<Control>,choices:Vec<ChoiceControl>,
+    primary_generation:Option<u32>,
+    controls:Vec<Control>,choices:Vec<ChoiceControl>,calculations:Vec<(Node,&'static str,bool)>,
     goal_description:Option<Node>,policy_description:Option<Node>,status:Option<Node>,
 }
 impl ScenarioDraft{
@@ -91,6 +89,7 @@ impl ScenarioDraft{
     }
     pub(crate) fn selected(&self)->Option<Values>{self.selected}
     pub(crate) fn accepts_event(&self,tag:Hook,generation:u32)->bool{
+        if tag==Hook::ScenarioApply{return self.primary_generation==Some(generation);}
         for c in &self.controls{
             if c.tag==tag{
                 if let Renderer::Slider{generation:current,..}=&c.renderer{return *current==generation;}
@@ -99,18 +98,41 @@ impl ScenarioDraft{
         self.generation==generation
     }
     pub(crate) fn dirty(&self)->bool{self.selected!=self.baseline}
+    fn editor_state(&self)->EditorState{EditorState::from_state(self.editor_valid,self.dirty())}
     fn action_node(&self,tag:Hook,c:Component)->Result<Node,String>{
         Node::create(scoped_tag(self.generation,tag)?,&c).map_err(|e|e.name().to_owned())
     }
     pub(super) fn action_button(&self,parent:&Node,tag:Hook,label:&str,active:bool,disabled:bool)->Result<(),String>{
         parent.insert(&self.action_node(tag,button_state(label,active,disabled))?,None);Ok(())
     }
-    pub(crate) fn primary(&self)->Result<Option<Node>,String>{
-        if self.selected.is_none(){return Ok(None);}
-        // On Desktop the last direct primary child of open_page is promoted
-        // into the native footer. Other hosts still get a button outside our
-        // bounded content scroll. Clean Apply is intentionally a safe no-op.
-        self.action_node(Hook::ScenarioApply,button("Apply scenario values",true)).map(Some)
+    pub(super) fn calculation_button(&mut self,parent:&Node,tag:Hook,label:&'static str,primary:bool,eligible:bool)->Result<(),String>{
+        if !eligible{return Ok(());}
+        let n=self.action_node(tag,button_state(label,primary,self.editor_state()!=EditorState::Ready))?;
+        parent.insert(&n,None);self.calculations.push((n,label,primary));Ok(())
+    }
+    pub(crate) fn primary(&mut self)->Result<Option<Node>,String>{
+        self.primary_generation=None;
+        if self.editor_state()!=EditorState::Dirty{return Ok(None);}
+        // Only a dirty draft has a primary footer. Desktop promotes this
+        // direct child and invokes it on Enter. Never put Calculate there.
+        let generation=next_ui_generation()?;
+        let n=Node::create(scoped_tag(generation,Hook::ScenarioApply)?,&button("Apply scenario values",true))
+            .map_err(|e|e.name().to_owned())?;
+        self.primary_generation=Some(generation);
+        Ok(Some(n))
+    }
+    fn sync_footer(&mut self,root:&Node,mounted:&mut Option<Node>)->Result<(),String>{
+        let wanted=self.editor_state()==EditorState::Dirty;
+        if wanted==mounted.is_some(){return Ok(());}
+        if let Some(old)=mounted.take(){
+            self.primary_generation=None;
+            root.remove(&old);
+        }
+        match self.primary(){
+            Ok(Some(n))=>{root.insert(&n,None);*mounted=Some(n);Ok(())},
+            Ok(None)=>Ok(()),
+            Err(e)=>{self.editor_valid=false;Err(e)},
+        }
     }
     fn numeric(&mut self,parent:&Node,field:Field,tag:Hook,title:&'static str,options:Options,down:Hook,up:Hook)->Result<(),String>{
         let selected=self.selected.and_then(|v|v.value(field)).ok_or_else(||"Missing scenario field".to_owned())?;
@@ -172,8 +194,7 @@ impl ScenarioDraft{
             Options::Slider{min:crate::economy::OBSERVED_THROW_COOLDOWN,max:crate::economy::MAX_INTERVAL},Hook::PlannerIntervalDown,Hook::PlannerIntervalUp)?;
         self.numeric(root,Field::Horizon,Hook::PlannerHorizonSelect,"Planning horizon",Options::Horizon(&planner::Settings::HORIZONS),Hook::PlannerHorizonDown,Hook::PlannerHorizonUp)?;
         self.policy(root,true)?;
-        self.action_button(root,Hook::PlannerReset,"Reset planner",false,false)?;
-        self.finish(root)
+        self.finish(root,Hook::PlannerReset,"Reset planner")
     }
     pub(super) fn endgame_form(&mut self,root:&Node,capacity:u32,copy_available:bool)->Result<(),String>{
         self.numeric(root,Field::Interval,Hook::EndgameIntervalSlider,"Throw interval",
@@ -186,24 +207,20 @@ impl ScenarioDraft{
         self.action_button(&presets,Hook::EndgameCopyInventory,"Copy MAX inventory",false,!copy_available)?;
         root.insert(&presets,None);
         self.policy(root,false)?;
-        self.action_button(root,Hook::EndgameReset,"Reset endgame",false,false)?;
-        self.finish(root)
+        self.finish(root,Hook::EndgameReset,"Reset endgame")
     }
     fn status_component(&self)->Component{
-        let value=match (self.dirty(),self.baseline){
-            (true,Some(Values::Planner(_,goal)))=>lf!("Unapplied changes · results use applied values ({}, {}).",
-                "Есть неприменённые изменения · результаты используют применённые значения ({}, {}).",
-                tr(goal_label(goal)),tr(collect_policy_label(self.baseline.expect("applied").policy()))),
-            (true,Some(Values::Endgame(s)))=>lf!("Unapplied changes · results use applied values ({}).",
-                "Есть неприменённые изменения · результаты используют применённые значения ({}).",tr(collect_policy_label(s.collect_policy()))),
-            _=>tr("Scenario values applied.").to_owned(),
-        };
-        Component::Text(Text{value,style:TextStyle::Body,color:if self.dirty(){Some(GOLD)}else{None}})
+        let value=tr(if self.dirty(){
+            "Unapplied changes · results use applied values. Leaving this section discards edits."
+        }else{"Scenario values applied."}).to_owned();
+        Component::Text(Text{value,style:if self.dirty(){TextStyle::Body}else{TextStyle::Muted},color:if self.dirty(){Some(GOLD)}else{None}})
     }
-    fn finish(&mut self,root:&Node)->Result<(),String>{
+    fn finish(&mut self,root:&Node,reset:Hook,label:&str)->Result<(),String>{
+        let controls=row()?;
+        self.action_button(&controls,reset,label,false,false)?;
         let status=node(Hook::Static,self.status_component())?;
-        root.insert(&status,None);self.status=Some(status);
-        text(root,"Apply commits all fields. Leaving this view discards unapplied changes.",TextStyle::Muted,None)
+        controls.insert(&status,None);self.status=Some(status);
+        root.insert(&controls,None);Ok(())
     }
     fn edit(&mut self,edit:Edit,source:Option<Hook>)->Result<(),String>{
         let (Some(previous),Some(applied))=(self.selected,self.baseline)else{return Ok(());};
@@ -253,6 +270,11 @@ impl ScenarioDraft{
             if let Some(n)=&self.policy_description{n.update(&muted(policy_description(next.policy()))).map_err(|e|e.name().to_owned())?;}
         }
         if let Some(n)=&self.status{n.update(&self.status_component()).map_err(|e|e.name().to_owned())?;}
+        if (previous!=applied)!=(next!=applied){
+            for (n,label,primary) in &self.calculations{
+                n.update(&button_state(label,*primary,next!=applied)).map_err(|e|e.name().to_owned())?;
+            }
+        }
         self.editor_valid=true;
         Ok(())
     }
@@ -263,7 +285,10 @@ impl ScenarioDraft{
     }
 }
 pub(super) fn scenario_edit(edit:Edit)->Result<(),String>{
-    PAGE.with_borrow_mut(|p|match p.as_mut(){Some(p)=>p.scenario.edit(edit,None),None=>Ok(())})
+    PAGE.with_borrow_mut(|p|match p.as_mut(){
+        Some(p)=>{p.scenario.edit(edit,None)?;p.scenario.sync_footer(&p._root,&mut p.scenario_action)},
+        None=>Ok(()),
+    })
 }
 pub(crate) fn scenario_input(tag:Hook,raw:&str)->Result<(),String>{
     let section=match tag{
@@ -272,7 +297,10 @@ pub(crate) fn scenario_input(tag:Hook,raw:&str)->Result<(),String>{
         _=>return Ok(()),
     };
     if !economy_section_active(section){return Ok(());}
-    PAGE.with_borrow_mut(|p|match p.as_mut(){Some(p)=>p.scenario.input(tag,raw),None=>Ok(())})
+    PAGE.with_borrow_mut(|p|match p.as_mut(){
+        Some(p)=>{p.scenario.input(tag,raw)?;p.scenario.sync_footer(&p._root,&mut p.scenario_action)},
+        None=>Ok(()),
+    })
 }
 pub(crate) fn scenario_apply()->Result<(),String>{
     let section=ECONOMY_SECTION.with_borrow(|s|*s);
@@ -293,8 +321,9 @@ pub(crate) fn scenario_apply()->Result<(),String>{
 }
 /// Explicit calculations use the applied inputs only.
 pub(super) fn require_applied()->bool{
-    let (valid,dirty)=PAGE.with_borrow(|p|p.as_ref().map_or((false,false),|p|(p.scenario.editor_valid,p.scenario.dirty())));
-    if !valid{notify("Refresh the scenario editor before applying.");}
-    else if dirty{notify("Apply scenario values before calculating.");}
-    valid&&!dirty
+    match PAGE.with_borrow(|p|p.as_ref().map_or(EditorState::Invalid,|p|p.scenario.editor_state())){
+        EditorState::Ready=>true,
+        EditorState::Invalid=>{notify("Refresh the scenario editor before applying.");false},
+        EditorState::Dirty=>{notify("Apply scenario values before calculating.");false},
+    }
 }
