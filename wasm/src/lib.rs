@@ -71,12 +71,12 @@ enum BoardSection { Scores, Trends, History }
 enum SessionSection { Review, Analytics, Journal }
 const BOARD_SECTIONS:[(Hook,BoardSection,&str);3]=[
     (Hook::BoardScores,BoardSection::Scores,"Scores"),(Hook::BoardTrends,BoardSection::Trends,"Trends"),
-    (Hook::BoardHistory,BoardSection::History,"My rank history"),
+    (Hook::BoardHistory,BoardSection::History,"My rank"),
 ];
 const SESSION_SECTIONS:[(Hook,SessionSection,&str);3]=[
     (Hook::SessionReview,SessionSection::Review,"Segments"),
-    (Hook::SessionAnalytics,SessionSection::Analytics,"Saved analytics"),
-    (Hook::SessionJournal,SessionSection::Journal,"Event journal"),
+    (Hook::SessionAnalytics,SessionSection::Analytics,"Analytics"),
+    (Hook::SessionJournal,SessionSection::Journal,"Journal"),
 ];
 struct Page {
     _mounted: Mounted,
@@ -402,22 +402,32 @@ fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
         },
         _=>return Ok(None),
     };
-    let nav=compact_column()?;
-    choice_group(&nav,group,&items)?;
+    // Separate the secondary navigation from the primary tabs and body.
+    // Native segmented geometry is host-owned; keep labels short and single-line.
+    let nav=node(Hook::Static,Component::Column(stack(Space::Sm,Align::Stretch,false)))?;
+    divider(&nav)?;
+    let tabs=row()?;
+    choice_group(&tabs,group,&items)?;
+    nav.insert(&tabs,None);
+    divider(&nav)?;
     Ok(Some(nav))
 }
 // Compact, independent choices. No period selector for personal rank history.
 fn leaderboard_filters(root:&Node)->Result<(),String>{
-    let controls=row()?;
+    let controls=node(Hook::Static,Component::Row(stack(Space::Lg,Align::Center,true)))?;
+    let metric_group=row()?;
     let metric=account_state(|owned|read_field(&owned.board_metric,|m|*m));
-    text(&controls,"Metric",TextStyle::Label,None)?;
+    text(&metric_group,"Metric",TextStyle::Label,None)?;
     let metrics=METRIC_TABS.map(|(tag,m)|(tag,m.label(),m==metric));
-    choice_group(&controls,Hook::BoardMetricTabs,&metrics)?;
+    choice_group(&metric_group,Hook::BoardMetricTabs,&metrics)?;
+    controls.insert(&metric_group,None);
     if account_state(|owned|read_field(&owned.board_section,|s|*s!=BoardSection::History)){
-        text(&controls,"Period",TextStyle::Label,None)?;
+        let period_group=row()?;
+        text(&period_group,"Period",TextStyle::Label,None)?;
         let window=account_state(|owned|read_field(&owned.board_window,|w|*w));
         let windows=WINDOW_TABS.map(|(tag,w)|(tag,w.label(),w==window));
-        choice_group(&controls,Hook::BoardWindowTabs,&windows)?;
+        choice_group(&period_group,Hook::BoardWindowTabs,&windows)?;
+        controls.insert(&period_group,None);
     }
     root.insert(&controls,None);
     Ok(())
@@ -549,7 +559,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     sync_account();
     let screen=account_state(|owned|owned.last_screen.get()).resolve(explicit);
     let root_generation=next_ui_generation()?;
-    let root=Node::create(scoped_tag(root_generation,Hook::Root)?,&Component::Column(stack(Space::Sm,Align::Stretch,false)))
+    let root=Node::create(scoped_tag(root_generation,Hook::Root)?,&Component::Column(stack(Space::Md,Align::Stretch,false)))
         .map_err(|e|e.name().to_owned())?;
     // Segmented takes intrinsic width on Phoenix. Refresh is its sibling;
     // wrapping permits narrower hosts to put Refresh on the next line.
