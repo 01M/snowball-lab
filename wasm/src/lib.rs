@@ -922,8 +922,8 @@ impl Plugin for Preview {
             if !matches!(tag,Hook::Header|Hook::QuickActions){return;}
         }else{
             let current=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|{
-                if shell{p.root_generation==generation}
-                else{p.view.body_valid()&&(p.body_generation==generation||p.scenario.accepts_event(tag,generation))}
+                ui_state::page_generation_current(shell,generation,p.root_generation,p.body_generation,
+                    p.view.body_valid(),p.scenario.accepts_event(tag,generation))
             }));
             if !current{return;}
         }

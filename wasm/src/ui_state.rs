@@ -14,6 +14,12 @@ impl ViewState{
     }
     pub fn nav_finished(&mut self,success:bool){self.nav_dirty=!success;}
 }
+/// A queued callback may outlive the host node that produced it. Shell
+/// controls keep their page generation; body/scenario actions must match
+/// the currently attached and valid body.
+pub fn page_generation_current(shell:bool,generation:u32,root:u32,body:u32,valid:bool,scenario_current:bool)->bool{
+    generation!=0&&if shell{generation==root}else{valid&&(generation==body||scenario_current)}
+}
 /// Single deferred redraw ticket. IDs are non-reused within a plugin load.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct LiveRefresh{enabled:bool,pending:Option<u32>}
@@ -245,12 +251,11 @@ impl HistoryPage{
 }
 /// Remember only a successfully opened/rendered top-level screen in memory.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub struct NavigationMemory<T>{default:T,last:T}
+pub struct NavigationMemory<T>{last:T}
 impl<T:Copy> NavigationMemory<T>{
-    pub const fn new(default:T)->Self{Self{default,last:default}}
+    pub const fn new(default:T)->Self{Self{last:default}}
     pub fn resolve(&self,explicit:Option<T>)->T{explicit.unwrap_or(self.last)}
     pub fn commit(&mut self,screen:T){self.last=screen;}
-    pub fn reset(&mut self){self.last=self.default;}
 }
 /// Typed in-memory storage state. The original detail labels and diagnostic
 /// wire codes are derived from it, never parsed to decide whether to write.
@@ -369,7 +374,7 @@ pub struct DiagnosticReport{
     pub parser:[u64;5],pub updates:[u32;3],pub owners:[u32;3],pub restored_skipped:u32,
     pub board_rejected:u32,pub board_counts:[usize;3],pub rank_counts:[usize;3],
     pub archive_count:usize,pub journal_count:usize,pub journal_total:u64,pub quote_count:usize,
-    pub ui_errors:u32,pub composer_registered:bool,pub shortcut_registered:bool,pub shortcut_callbacks:u32,
+    pub ui_errors:u32,pub composer_registered:bool,pub shortcut_requested:bool,pub shortcut_callbacks:u32,
 }
 impl DiagnosticReport{
     pub fn render(&self,version:&'static str,host:&str,statuses:[StorageStatus;8])->String{
@@ -387,7 +392,7 @@ impl DiagnosticReport{
         for (name,status) in ["archive","journal","catalog_hits_rank","board_hits","board_coins","board_pelted","rank_coins","rank_pelted"].into_iter().zip(statuses){
             let _=writeln!(out,"storage_{name}: {}",storage_label(status));
         }
-        let _=writeln!(out,"ui_errors: {}\ncomposer_registered: {}\nshortcut_registered: {}; callbacks={}",self.ui_errors,self.composer_registered,self.shortcut_registered,self.shortcut_callbacks);
+        let _=writeln!(out,"ui_errors: {}\ncomposer_registered: {}\nshortcut_requested: {}; callbacks={}",self.ui_errors,self.composer_registered,self.shortcut_requested,self.shortcut_callbacks);
         out.push_str("Storage results are not disk confirmation. Counts describe local observations; report excludes raw messages and identifiers.\n");
         out
     }
@@ -555,7 +560,8 @@ mod tests{
         assert_eq!(n.resolve(None),3);n.commit(0);assert_eq!(n.resolve(None),0);
     }
     #[test]fn navigation_reset_clears_previous_account_selection(){
-        let mut n=NavigationMemory::new(0);n.commit(4);n.reset();
+        let mut n=NavigationMemory::new(0);n.commit(4);assert_eq!(n.resolve(None),4);
+        n=NavigationMemory::new(0);
         assert_eq!(n.resolve(None),0);
     }
     #[test]fn write_failure_preserves_loaded_memory_but_blocks_uncertain_first_write(){
@@ -800,6 +806,17 @@ mod tests{
         let refreshed=HistoryPage::new(rows.len(),p.index);
         assert_eq!(refreshed.newest_first(&rows).copied().collect::<Vec<_>>(),(1..=10).rev().collect::<Vec<_>>());
         assert_eq!(refreshed.moved(PageMove::Older).newest_first(&rows).copied().collect::<Vec<_>>(),vec![0]);
+    }
+    #[test]fn page_callbacks_reject_detached_body_and_replaced_shell(){
+        assert!(page_generation_current(true,1,1,2,true,false));
+        assert!(page_generation_current(false,2,1,2,true,false));
+        assert!(page_generation_current(false,3,1,2,true,true));
+        assert!(!page_generation_current(false,2,1,4,true,false));
+        assert!(!page_generation_current(true,1,5,6,true,false));
+        assert!(!page_generation_current(false,4,1,4,false,false));
+        assert!(!page_generation_current(false,3,1,4,false,true));
+        assert!(!page_generation_current(false,0,1,4,true,true));
+        assert!(page_generation_current(true,1,1,4,false,false));
     }
     #[test]fn live_refresh_is_opt_in_and_coalesces_one_ticket(){
         let mut live=LiveRefresh::new();

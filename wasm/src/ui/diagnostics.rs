@@ -33,7 +33,7 @@ pub(crate) fn copy_diagnostics()->Result<(),String>{
         board_counts,rank_counts,archive_count:account_state(|owned|read_field(&owned.data.archive,|a|a.as_ref().map_or(0,|a|a.records.len()))),
         journal_count,journal_total,quote_count:account_state(|owned|read_field(&owned.data.history,|h|h.as_ref().map_or(0,|h|h.quotes.len()))),
         ui_errors:UI_ERRORS.get(),composer_registered:QUICK_ENTRY.with_borrow(|q|q.is_some()),
-        shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
+        shortcut_requested:SHORTCUT_ENABLED.get(),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
     let statuses=diagnostic_storage_statuses();
     let data=report.render(VERSION,&sunbird_version(),statuses);
