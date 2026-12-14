@@ -595,3 +595,22 @@ Four maintainer screenshots (070931, 070937, 070946, 070956), normal EN desktop,
 - Native manager: custom shortcut text field (blank), Open Snowball Lab settings / Open statistics, Reload/Close visible, dev.30 metadata. T07 visual native settings confirmed. No claim that custom registration, navigation callbacks or reload were exercised.
 
 Disposition: R8.5 targeted visual pass accepted, no new code candidate justified. Remaining R8 functional edge cases (T07 shortcut registration, local time, exports, reset/Cancel/Enter/account transition, RU/narrow, restart and other routes) and C02 tracked; do not claim exhaustive acceptance. Proceed to R9 measurements on existing dev.30. Start with existing Diagnostics > Performance (enable, reset if samples exist, three explicit presses of each synthetic probe, visit Endgame and Refresh three times, Copy diagnostics after returning). No actual game commands or data changes required. Record guest timing only; existing report does not measure Leaderboard/Session host paint. Follow with same-host frame/memory comparison if feasible; baseline dev.18, candidate dev.30, comparable fixture and host. No reinstall or history mutation solely for a synthetic baseline. If only current-build data available, report absolute measurements, not speedup. See PERFORMANCE.md. No version/code change, no CI triggered by this evidence commit.
+
+### R9.1 — dev.30 guest measurement, 2026-12-14
+
+Maintainer-provided Copy diagnostics aggregate on dev.30, host 2026.12.13.2208-6e2a14fcb-pre.1797199733, measurements enabled, guest host.now nonmonotonic milliseconds. No clock reversals reported; machine/VM and local binary checksum not independently confirmed.
+
+| Metric | n | Mean ms | Last ms | Max ms | Zero | Unsuccessful | Max actions |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Economy tree construction | 5 | 0.60 | 0 | 1 | 2 | 0 | 0 |
+| Endgame projection | 5 | 0.00 | 0 | 0 | 5 | 0 | 1080 |
+| Endgame comparison | 0 | n/a | n/a | n/a | 0 | 5 | 0 |
+| Synthetic strategy 1h | 3 | 47.67 | 48 | 48 | 0 | 0 | 2110709 |
+| Synthetic strategy 12h | 3 | 59.67 | 59 | 60 | 0 | 0 | 4290143 |
+| Synthetic cached batch (1000 requests) | 6 | 0.33 | 1 | 1 | 4 | 0 | 0 |
+| Synthetic fixed-plan MAX 12h | 3 | 14.67 | 15 | 15 | 0 | 0 | 1088930 |
+| Synthetic shovel payback 12h | 3 | 9.00 | 9 | 9 | 0 | 0 | 460527 |
+
+All four synthetic tasks completed with expected fixture action counts matching historical 2.2.0-dev.18 H10, and all cache batches succeeded. Historical H10 host 2026.12.06.0103-54433f4 differs; 49.25/68.00ms strategy means are context, not a controlled redesign speedup. Current measured strategies are within the provisional 100ms typical/250ms max review targets; Economy tree max 1ms is below 16ms investigation threshold. Zero is below available timer resolution, not zero work. Five unsuccessful personal comparisons have no successful timing; existing instrument counts unavailable observations as unsuccessful, exact reason unknown. No p95 from aggregate means; no host layout, paint, input-to-frame or process-memory claim. No measured guest bottleneck warrants changing models, cache or budget. Copy diagnostics and enabling/probe controls exercised; current-build disable/reset and other open R8 tests not inferred.
+
+Next R9: lightweight actual Phoenix process private/working-set samples after idle, before and after repeated manual panel opens/closes (Overview and Leaderboard Trends Wide); note visible responsiveness/glitches and machine/VM. Keep host and history intact, do not force GC or manipulate storage. If no comparable baseline available, report absolute dev.30 measurements only. Frame latency needs separate external observation; no speculative optimization or new binary based on this report. Docs only.
