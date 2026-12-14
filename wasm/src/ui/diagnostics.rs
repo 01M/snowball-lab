@@ -1,13 +1,7 @@
 //! Diagnostics, redacted reports, settings presentation and synthetic probes.
 use crate::{
-    Hook, VERSION, ICE, GOLD, GREEN, ACCOUNT, ACTION_EPOCH, ARCHIVE, BOARD,
-    BOARD_REJECTED, BOARD_STATUS, DIAGNOSTIC_DETAILS, DIAGNOSTIC_SECTION,
-    EXTRA_RANK, EXTRA_RANK_STATUS, HISTORY, HISTORY_STATUS, JOURNAL, JOURNAL_STATUS,
-    OWNER_FOREIGN, OWNER_UNVERIFIED, OWNER_VERIFIED, PAGE, PERF, PERF_ENABLED,
-    PREFERENCES, PREF_STATUS, QUICK_ENTRY, QUICK_STATUS, RESTORED_SKIPPED,
-    SAVE_STATUS, SHOP_STATUS, SHORTCUT_HANDLE, SHORTCUT_PRESSES, SHORTCUT_STATUS,
-    TRACKER, UI_ERRORS, UPDATE_IGNORED, UPDATE_ROUTED, UPDATE_UNCERTAIN,
-    archive, board, history, journal, performance, ui_state, decimal_ui,
+    Hook, VERSION, ICE, GOLD, GREEN, ACCOUNT, ACTION_EPOCH, PAGE, PREFERENCES, PREF_STATUS, QUICK_ENTRY, QUICK_STATUS, SHORTCUT_HANDLE, SHORTCUT_PRESSES, SHORTCUT_STATUS,
+    UI_ERRORS, archive, board, history, journal, performance, ui_state, decimal_ui,
     custom_shortcut, diagnostics_active, grouped, notify, rank_count, russian, sync_account, tr, update,
 };
 use crate::board::Metric;
@@ -20,23 +14,23 @@ use super::overview::freshness_details;
 
 pub(crate) fn copy_diagnostics()->Result<(),String>{
     let account=sync_account();
-    if DIAGNOSTIC_SECTION.get()==Hook::DiagnosticSettings||!PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()&&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account)){return Ok(());}
-    if DIAGNOSTIC_SECTION.get()==Hook::DiagnosticPerformance{
-        let data=PERF.with_borrow(|r|r.render(VERSION,&sunbird_version(),PERF_ENABLED.get()));
+    if crate::account_state(|owned|owned.diagnostic_section.get())==Hook::DiagnosticSettings||!PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()&&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account)){return Ok(());}
+    if crate::account_state(|owned|owned.diagnostic_section.get())==Hook::DiagnosticPerformance{
+        let data=crate::account_state(|owned|crate::read_field(&owned.perf,|r|r.render(VERSION,&sunbird_version(),crate::account_state(|owned|owned.perf_enabled.get()))));
         copy(&data);notify("Redacted diagnostics copy requested");return Ok(());
     }
-    let t=TRACKER.with_borrow(|t|t.view());
-    let board_counts=BOARD.with_borrow(|b|std::array::from_fn(|i|b[i].as_ref().map_or(0,|b|b.rows.len())));
+    let t=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.view()));
+    let board_counts=crate::public_boards(|owned|crate::read_field(&owned.board,|b|std::array::from_fn(|i|b[i].as_ref().map_or(0,|b|b.rows.len()))));
     let rank_counts=Metric::ALL.map(rank_count);
-    let (journal_count,journal_total)=JOURNAL.with_borrow(|j|j.as_ref().map_or((0,0),|j|(j.entries.len(),j.cumulative().observations)));
+    let (journal_count,journal_total)=crate::account_state(|owned|crate::read_field(&owned.journal,|j|j.as_ref().map_or((0,0),|j|(j.entries.len(),j.cumulative().observations))));
     let report=ui_state::DiagnosticReport{
         account_available:account.is_some(),live_state:t.state.is_some(),stale:t.stale.is_some(),rejection_present:t.last_rejection.is_some(),
         parser:[u64::from(t.accepted),u64::from(t.duplicates),u64::from(t.rejected),t.seen_len() as u64,u64::from(t.cooldowns)],
-        updates:[UPDATE_ROUTED.get(),UPDATE_IGNORED.get(),UPDATE_UNCERTAIN.get()],
-        owners:[OWNER_VERIFIED.get(),OWNER_FOREIGN.get(),OWNER_UNVERIFIED.get()],
-        restored_skipped:RESTORED_SKIPPED.get(),board_rejected:BOARD_REJECTED.with_borrow(|n|*n),
-        board_counts,rank_counts,archive_count:ARCHIVE.with_borrow(|a|a.as_ref().map_or(0,|a|a.records.len())),
-        journal_count,journal_total,quote_count:HISTORY.with_borrow(|h|h.as_ref().map_or(0,|h|h.quotes.len())),
+        updates:[crate::account_state(|owned|owned.update_routed.get()),crate::account_state(|owned|owned.update_ignored.get()),crate::account_state(|owned|owned.update_uncertain.get())],
+        owners:[crate::account_state(|owned|owned.owner_verified.get()),crate::account_state(|owned|owned.owner_foreign.get()),crate::account_state(|owned|owned.owner_unverified.get())],
+        restored_skipped:crate::account_state(|owned|owned.restored_skipped.get()),board_rejected:crate::public_boards(|owned|crate::read_field(&owned.board_rejected,|n|*n)),
+        board_counts,rank_counts,archive_count:crate::account_state(|owned|crate::read_field(&owned.archive,|a|a.as_ref().map_or(0,|a|a.records.len()))),
+        journal_count,journal_total,quote_count:crate::account_state(|owned|crate::read_field(&owned.history,|h|h.as_ref().map_or(0,|h|h.quotes.len()))),
         ui_errors:UI_ERRORS.get(),composer_registered:QUICK_ENTRY.with_borrow(|q|q.is_some()),
         shortcut_registered:SHORTCUT_HANDLE.with_borrow(|h|h.is_some()),shortcut_callbacks:SHORTCUT_PRESSES.get(),
     };
@@ -47,8 +41,8 @@ pub(crate) fn copy_diagnostics()->Result<(),String>{
 }
 pub(crate) const DIAGNOSTIC_SECTIONS:[(Hook,&str);4]=[(Hook::DiagnosticStatus,"Status"),(Hook::DiagnosticStorage,"Storage"),(Hook::DiagnosticPerformance,"Performance"),(Hook::DiagnosticSettings,"Settings")];
 fn diagnostic_storage_statuses()->[ui_state::StorageStatus;8]{
-    let boards=BOARD_STATUS.with_borrow(|s|*s);let ranks=EXTRA_RANK_STATUS.with_borrow(|s|*s);
-    [SAVE_STATUS.with_borrow(|s|*s),JOURNAL_STATUS.with_borrow(|s|*s),HISTORY_STATUS.with_borrow(|s|*s),
+    let boards=crate::public_boards(|owned|crate::read_field(&owned.board_status,|s|*s));let ranks=crate::account_state(|owned|crate::read_field(&owned.extra_rank_status,|s|*s));
+    [crate::account_state(|owned|crate::read_field(&owned.save_status,|s|*s)),crate::account_state(|owned|crate::read_field(&owned.journal_status,|s|*s)),crate::account_state(|owned|crate::read_field(&owned.history_status,|s|*s)),
         boards[0],boards[1],boards[2],ranks[0],ranks[1]]
 }
 fn diagnostics_status_view(root:&Node,t:&TrackerView)->Result<(),String>{
@@ -74,31 +68,31 @@ fn diagnostics_status_view(root:&Node,t:&TrackerView)->Result<(),String>{
     if let Some(reason)=t.last_rejection{let reason=tr(reason);text(root,&lf!("Last rejection (this account session): {reason}","Последнее отклонение (сеанс аккаунта): {reason}"),TextStyle::Body,Some(GOLD))?;}
     divider(root)?;text(root,"Message updates",TextStyle::Heading,Some(ICE))?;
     let updates=grid_node(3)?;
-    for (label,n) in [("ROUTED",UPDATE_ROUTED.get()),("IGNORED",UPDATE_IGNORED.get()),("UNCERTAIN",UPDATE_UNCERTAIN.get())]{
+    for (label,n) in [("ROUTED",crate::account_state(|owned|owned.update_routed.get())),("IGNORED",crate::account_state(|owned|owned.update_ignored.get())),("UNCERTAIN",crate::account_state(|owned|owned.update_uncertain.get()))]{
         let col=metric_column()?;text(&col,label,TextStyle::Label,None)?;text(&col,&grouped(u128::from(n)),TextStyle::Heading,Some(if label=="UNCERTAIN"&&n>0{GOLD}else{ICE}))?;updates.insert(&col,None);
     }
     root.insert(&updates,None);
-    if DIAGNOSTIC_DETAILS.get(){text(root,"Routed is not accepted. Partial patches are not merged; uncertain known edits require fresh stats.",TextStyle::Muted,None)?;}
+    if crate::account_state(|owned|owned.diagnostic_details.get()){text(root,"Routed is not accepted. Partial patches are not merged; uncertain known edits require fresh stats.",TextStyle::Muted,None)?;}
     divider(root)?;text(root,"Stats owner checks",TextStyle::Heading,Some(ICE))?;
     let owners=grid_node(3)?;
-    for (label,n) in [("VERIFIED",OWNER_VERIFIED.get()),("FOREIGN",OWNER_FOREIGN.get()),("UNVERIFIED",OWNER_UNVERIFIED.get())]{
+    for (label,n) in [("VERIFIED",crate::account_state(|owned|owned.owner_verified.get())),("FOREIGN",crate::account_state(|owned|owned.owner_foreign.get())),("UNVERIFIED",crate::account_state(|owned|owned.owner_unverified.get()))]{
         let col=metric_column()?;text(&col,label,TextStyle::Label,None)?;text(&col,&grouped(u128::from(n)),TextStyle::Heading,Some(if label=="UNVERIFIED"&&n>0{GOLD}else{ICE}))?;owners.insert(&col,None);
     }
     root.insert(&owners,None);
-    if DIAGNOSTIC_DETAILS.get(){text(root,"Verified means subject identity matched, not that numeric fields were accepted. No subject IDs are logged.",TextStyle::Muted,None)?;}
-    text(root,&lf!("Saved-history boundary · {} old personal responses skipped","Граница истории · пропущено старых личных ответов: {}",RESTORED_SKIPPED.get()),TextStyle::Body,None)?;
-    if DIAGNOSTIC_DETAILS.get(){text(root,"On account load, the newer valid archive or journal message sets the boundary. History is not live state; fresh stats are required.",TextStyle::Muted,None)?;}
-    if DIAGNOSTIC_DETAILS.get(){text(root,"See Storage for counts and write status; queued writes are not disk confirmation.",TextStyle::Muted,None)?;}
+    if crate::account_state(|owned|owned.diagnostic_details.get()){text(root,"Verified means subject identity matched, not that numeric fields were accepted. No subject IDs are logged.",TextStyle::Muted,None)?;}
+    text(root,&lf!("Saved-history boundary · {} old personal responses skipped","Граница истории · пропущено старых личных ответов: {}",crate::account_state(|owned|owned.restored_skipped.get())),TextStyle::Body,None)?;
+    if crate::account_state(|owned|owned.diagnostic_details.get()){text(root,"On account load, the newer valid archive or journal message sets the boundary. History is not live state; fresh stats are required.",TextStyle::Muted,None)?;}
+    if crate::account_state(|owned|owned.diagnostic_details.get()){text(root,"See Storage for counts and write status; queued writes are not disk confirmation.",TextStyle::Muted,None)?;}
     Ok(())
 }
 fn diagnostics_storage_view(root:&Node)->Result<(),String>{
     text(root,"Local storage",TextStyle::Heading,Some(ICE))?;
     let statuses=diagnostic_storage_statuses();
-    let archive=ARCHIVE.with_borrow(|a|a.as_ref().map(|a|a.records.len()));
-    let journal=JOURNAL.with_borrow(|j|j.as_ref().map(|j|(j.entries.len(),j.cumulative().observations)));
-    let catalog=HISTORY.with_borrow(|h|h.as_ref().map(|h|(h.quotes.len(),h.ranks.len())));
-    let boards:[Option<usize>;3]=BOARD.with_borrow(|b|std::array::from_fn(|i|b[i].as_ref().map(|b|b.rows.len())));
-    let ranks:[Option<usize>;2]=EXTRA_RANK.with_borrow(|r|std::array::from_fn(|i|r[i].as_ref().map(|r|r.ranks.len())));
+    let archive=crate::account_state(|owned|crate::read_field(&owned.archive,|a|a.as_ref().map(|a|a.records.len())));
+    let journal=crate::account_state(|owned|crate::read_field(&owned.journal,|j|j.as_ref().map(|j|(j.entries.len(),j.cumulative().observations))));
+    let catalog=crate::account_state(|owned|crate::read_field(&owned.history,|h|h.as_ref().map(|h|(h.quotes.len(),h.ranks.len()))));
+    let boards:[Option<usize>;3]=crate::public_boards(|owned|crate::read_field(&owned.board,|b|std::array::from_fn(|i|b[i].as_ref().map(|b|b.rows.len()))));
+    let ranks:[Option<usize>;2]=crate::account_state(|owned|crate::read_field(&owned.extra_rank,|r|std::array::from_fn(|i|r[i].as_ref().map(|r|r.ranks.len()))));
     let count=|v:Option<usize>,limit:usize|v.map_or(("—".to_owned(),false),|n|(
         format!("{} / {}",grouped(n as u128),grouped(limit as u128)),n.saturating_mul(5)>=limit.saturating_mul(4)));
     let labels=["Segment archive","Event journal","Catalog","Hits rank history","Hits snapshots","Coins snapshots","Pelted snapshots","Coins rank history","Pelted rank history"];
@@ -131,14 +125,14 @@ fn diagnostics_storage_view(root:&Node)->Result<(),String>{
     }
     text(root,"Segment archive · prior eviction count unknown.",TextStyle::Muted,None)?;
     for (label,status) in labels.into_iter().zip(row_statuses){
-        if DIAGNOSTIC_DETAILS.get()&&ui_state::storage_display(status).1{
+        if crate::account_state(|owned|owned.diagnostic_details.get())&&ui_state::storage_display(status).1{
             text(root,&format!("{}: {}",tr(label),tr(status.label())),TextStyle::Muted,Some(GOLD))?;
         }
     }
     text(root,"A missing storage result can mean absent data or a read error; queued writes are not disk confirmation.",TextStyle::Muted,None)?;
     divider(root)?;text(root,"Observation validation",TextStyle::Heading,Some(ICE))?;
-    text(root,&lf!("Leaderboard: {} rejected","Рейтинг: отклонено {}",BOARD_REJECTED.with_borrow(|n|*n)),TextStyle::Body,None)?;
-    text(root,SHOP_STATUS.with_borrow(|s|*s),TextStyle::Body,None)?;
+    text(root,&lf!("Leaderboard: {} rejected","Рейтинг: отклонено {}",crate::public_boards(|owned|crate::read_field(&owned.board_rejected,|n|*n))),TextStyle::Body,None)?;
+    text(root,crate::account_state(|owned|crate::read_field(&owned.shop_status,|s|*s)),TextStyle::Body,None)?;
     Ok(())
 }
 // The base Toggle component sends the requested Toggled state. Use the
@@ -218,7 +212,7 @@ fn settings_view(root:&Node)->Result<(),String>{
     Ok(())
 }
 fn performance_view(root:&Node)->Result<(),String>{
-    let enabled=PERF_ENABLED.get();
+    let enabled=crate::account_state(|owned|owned.perf_enabled.get());
     text(root,"Economy performance",TextStyle::Heading,Some(ICE))?;
     text(root,"Opt-in local measurements; cleared on account change or reload.",TextStyle::Muted,None)?;
     let native=switch(root,Hook::PerfCheckbox,"Enable measurements",enabled)?;
@@ -226,14 +220,14 @@ fn performance_view(root:&Node)->Result<(),String>{
     if !native{
         planner_button(&controls,Hook::PerfToggle,if enabled{"Disable measurements"}else{"Enable measurements"},enabled,false)?;
     }
-    let has_samples=PERF.with_borrow(|r|performance::Metric::ALL.into_iter().any(|m|r.sample(m).present()));
+    let has_samples=crate::account_state(|owned|crate::read_field(&owned.perf,|r|performance::Metric::ALL.into_iter().any(|m|r.sample(m).present())));
     if has_samples{planner_button(&controls,Hook::PerfReset,"Reset measurements",false,false)?;}
     if !native||has_samples{root.insert(&controls,None);}
     text(root,"Guest timings only; host clock has millisecond resolution and may jump.",TextStyle::Muted,None)?;
     text(root,"Tree construction excludes host layout and visible frame latency.",TextStyle::Muted,None)?;
     divider(root)?;
     text(root,"Measurement results",TextStyle::Heading,Some(ICE))?;
-    PERF.with_borrow(|report|{
+    crate::account_state(|owned|crate::read_field(&owned.perf,|report|{
         if !performance::Metric::ALL.into_iter().any(|m|report.sample(m).present()){
             text(root,"No measurements yet.",TextStyle::Muted,None)?;
         }
@@ -248,7 +242,7 @@ fn performance_view(root:&Node)->Result<(),String>{
             if v.max_actions>0{text(root,&lf!("Max simulated actions: {}","Макс. действий модели: {}",grouped(u128::from(v.max_actions))),TextStyle::Muted,None)?;}
         }
         Ok::<(),String>(())
-    })?;
+    }))?;
     if enabled{
         divider(root)?;
         text(root,"Isolated synthetic probes",TextStyle::Heading,Some(ICE))?;
@@ -259,7 +253,7 @@ fn performance_view(root:&Node)->Result<(),String>{
         root.insert(&controls,None);
         text(root,"One task per press; may briefly block UI. No live account or game actions.",TextStyle::Muted,None)?;
     }else{text(root,"Enable measurements to run synthetic probes.",TextStyle::Body,None)?;}
-    if DIAGNOSTIC_DETAILS.get(){
+    if crate::account_state(|owned|owned.diagnostic_details.get()){
         text(root,"Zero means below clock resolution; backward samples and unsuccessful requests are counted separately.",TextStyle::Muted,None)?;
         text(root,"Unavailable Endgame comparisons also count as unsuccessful; this does not imply a calculation error.",TextStyle::Muted,None)?;
         text(root,"Fixed new-player fixture; strategy = Fastest MAX; 1h at 5s or 12h at 3s. MAX uses a fixed full plan, not a search.",TextStyle::Muted,None)?;
@@ -268,17 +262,17 @@ fn performance_view(root:&Node)->Result<(),String>{
     Ok(())
 }
 pub(crate) fn performance_checked(checked:bool)->Result<(),String>{
-    if !diagnostics_active()||DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticPerformance{return Ok(());}
-    if PERF_ENABLED.get()==checked{return Ok(());}
-    PERF_ENABLED.set(checked);
+    if !diagnostics_active()||crate::account_state(|owned|owned.diagnostic_section.get())!=Hook::DiagnosticPerformance{return Ok(());}
+    if crate::account_state(|owned|owned.perf_enabled.get())==checked{return Ok(());}
+    crate::account_state(|owned|owned.perf_enabled.set(checked));
     update(Hook::Diagnostics)
 }
 pub(crate) fn performance_press(tag:Hook)->Result<(),String>{
-    if !diagnostics_active()||DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticPerformance{return Ok(());}
+    if !diagnostics_active()||crate::account_state(|owned|owned.diagnostic_section.get())!=Hook::DiagnosticPerformance{return Ok(());}
     match tag{
-        Hook::PerfToggle=>PERF_ENABLED.set(!PERF_ENABLED.get()),
-        Hook::PerfReset=>PERF.set(performance::Report::new()),
-        _ if !PERF_ENABLED.get()=>return Ok(()),
+        Hook::PerfToggle=>crate::account_state(|owned|owned.perf_enabled.set(!crate::account_state(|owned|owned.perf_enabled.get()))),
+        Hook::PerfReset=>crate::account_state(|owned|*owned.perf.borrow_mut()=performance::Report::new()),
+        _ if !crate::account_state(|owned|owned.perf_enabled.get())=>return Ok(()),
         _=>{
             let probe=match tag{
                 Hook::PerfHour=>performance::Probe::Hour,
@@ -287,7 +281,7 @@ pub(crate) fn performance_press(tag:Hook)->Result<(),String>{
                 Hook::PerfPayback=>performance::Probe::Payback,
                 _=>return Ok(()),
             };
-            let ok=PERF.with_borrow_mut(|report|performance::run_probe(probe,now,report));
+            let ok=crate::account_state(|owned|crate::mutate_field(&owned.perf,|report|performance::run_probe(probe,now,report)));
             if !ok{notify("Synthetic probe unsuccessful.");}
         }
     }
@@ -295,19 +289,19 @@ pub(crate) fn performance_press(tag:Hook)->Result<(),String>{
 }
 pub(crate) fn diagnostics_view(root:&Node,t:&TrackerView)->Result<(),String>{
 
-    if DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticSettings{
+    if crate::account_state(|owned|owned.diagnostic_section.get())!=Hook::DiagnosticSettings{
         // Keep diagnostic actions above long scrollable tables, without
         // making Copy the modal's primary/Enter action.
         let actions=row()?;
         actions.insert(&node(Hook::CopyDiagnostics,button("Copy diagnostics",false))?,None);
-        actions.insert(&node(Hook::DiagnosticDetails,button(if DIAGNOSTIC_DETAILS.get(){"Hide details"}else{"Show details"},false))?,None);
+        actions.insert(&node(Hook::DiagnosticDetails,button(if crate::account_state(|owned|owned.diagnostic_details.get()){"Hide details"}else{"Show details"},false))?,None);
         root.insert(&actions,None);
-        if DIAGNOSTIC_DETAILS.get(){
+        if crate::account_state(|owned|owned.diagnostic_details.get()){
             text(root,"Copy: aggregate counts only · no IDs, raw messages or paths.",TextStyle::Muted,None)?;
         }
         divider(root)?;
     }
-    match DIAGNOSTIC_SECTION.get(){
+    match crate::account_state(|owned|owned.diagnostic_section.get()){
         Hook::DiagnosticStorage=>diagnostics_storage_view(root),
         Hook::DiagnosticPerformance=>performance_view(root),
         Hook::DiagnosticSettings=>settings_view(root),

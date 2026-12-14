@@ -1,7 +1,6 @@
 //! Page-owned typed scenario draft. Only Apply changes model inputs.
 use crate::{
-    Hook, EconomySection, ECONOMY_SECTION, ENDGAME_SETTINGS, PLANNER_SETTINGS, PLANNER_OBJECTIVE,
-    PAGE, ICE, GOLD, PREFERENCES, locale, next_ui_generation, notify, russian, scoped_tag, tr, ui_state, update,
+    Hook, EconomySection, PAGE, ICE, GOLD, PREFERENCES, locale, next_ui_generation, notify, russian, scoped_tag, tr, ui_state, update,
     endgame, planner, optimizer::Objective, progression::CollectPolicy,
     scenario::{Values,Field,Edit,EditorState},
 };
@@ -305,7 +304,7 @@ pub(crate) fn scenario_input(tag:Hook,raw:&str)->Result<(),String>{
     })
 }
 pub(crate) fn scenario_apply()->Result<(),String>{
-    let section=ECONOMY_SECTION.with_borrow(|s|*s);
+    let section=crate::account_state(|owned|crate::read_field(&owned.economy_section,|s|*s));
     if !matches!(section,EconomySection::Planner|EconomySection::Endgame)||!economy_section_active(section){return Ok(());}
     if !PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.scenario.editor_valid)){
         notify("Refresh the scenario editor before applying.");return Ok(());
@@ -315,8 +314,8 @@ pub(crate) fn scenario_apply()->Result<(),String>{
         if p.scenario.dirty(){p.scenario.selected()}else{None}
     });
     match (section,values){
-        (EconomySection::Planner,Some(Values::Planner(s,o)))=>{PLANNER_SETTINGS.set(s);PLANNER_OBJECTIVE.set(o);},
-        (EconomySection::Endgame,Some(Values::Endgame(s)))=>ENDGAME_SETTINGS.set(s),
+        (EconomySection::Planner,Some(Values::Planner(s,o)))=>{crate::account_state(|owned|owned.planner_settings.set(s));crate::account_state(|owned|owned.planner_objective.set(o));},
+        (EconomySection::Endgame,Some(Values::Endgame(s)))=>crate::account_state(|owned|owned.endgame_settings.set(s)),
         _=>return Ok(()),
     }
     update(Hook::Economy)

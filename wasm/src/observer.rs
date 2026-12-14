@@ -2,10 +2,7 @@
 use crate::core::Outcome;
 use crate::ui_state::StorageStatus;
 use crate::{
-    Hook, VERSION, BOARD, BOARD_REJECTED, BOARD_STATUS, FRESHNESS, MODEL_CACHE,
-    OBSERVATION_SPAN, OWNER_FOREIGN, OWNER_UNVERIFIED, OWNER_VERIFIED, PERSONAL,
-    PLANNER, RESTORED_SKIPPED, SHOP, SHOP_EVIDENCE, SHOP_STATUS, TRACKER,
-    UPDATE_IGNORED, UPDATE_ROUTED, UPDATE_UNCERTAIN, core, journal,
+    Hook, VERSION, core, journal,
     planner_observe, request_live_refresh, ui_state,
 };
 use crate::board::{Change, Metric, Snapshot, parse_board};
@@ -41,23 +38,23 @@ fn observe_board(v:&Value,meta:&Value,me:u64,flags:u64){
     if recognized.next().is_some(){return;}
     let i=metric.index();
     let Some(parsed)=named(&e,"description").and_then(|d|parse_board(metric,&d)) else{
-        BOARD_REJECTED.with_borrow_mut(|n|*n=n.saturating_add(1));
+        crate::public_boards(|owned|crate::mutate_field(&owned.board_rejected,|n|*n=n.saturating_add(1)));
         // A routed, recognized bot response with invalid rows no longer
         // supports an exact personal rank. Preserve previously accepted
         // public snapshots as historical observations, not live proof.
         if message!=0{
             invalidate_rank(me,metric,message);
-            PERSONAL.with_borrow_mut(|slot|{clear_exact_live(&mut slot[i],message);});
+            crate::account_state(|owned|crate::mutate_field(&owned.personal,|slot|{clear_exact_live(&mut slot[i],message);}));
         }
         write(Level::Warn,"Snowball: invalid leaderboard rows");return;
     };
     let scores=parsed.scores;
     let time=now();
-    let (change,observed_at)=BOARD.with_borrow_mut(|slot|{
+    let (change,observed_at)=crate::public_boards(|owned|crate::mutate_field(&owned.board,|slot|{
         let Some(b)=slot[i].as_mut() else{return (Change::Invalid,time);};
-        let initial_missing=BOARD_STATUS.with_borrow(|s|ui_state::needs_initial_storage_check(s[i]));
+        let initial_missing=crate::public_boards(|owned|crate::read_field(&owned.board_status,|s|ui_state::needs_initial_storage_check(s[i])));
         if initial_missing&&storage_key_present(metric.key()){
-            slot[i]=None;BOARD_STATUS.with_borrow_mut(|s|s[i]=StorageStatus::ReloadRequired);
+            slot[i]=None;crate::public_boards(|owned|crate::mutate_field(&owned.board_status,|s|s[i]=StorageStatus::ReloadRequired));
             return (Change::Invalid,time);
         }
         let change=Rc::make_mut(b).push(Snapshot{id:message,time,scores});
@@ -68,10 +65,10 @@ fn observe_board(v:&Value,meta:&Value,me:u64,flags:u64){
                 Err(_) if initial_missing=>{slot[i]=None;StorageStatus::InitialUncertain},
                 Err(_)=>StorageStatus::BoardError,
             };
-            BOARD_STATUS.with_borrow_mut(|s|s[i]=status);
+            crate::public_boards(|owned|crate::mutate_field(&owned.board_status,|s|s[i]=status));
         }
         (change,observed_at)
-    });
+    }));
     if matches!(change,Change::Added|Change::Replaced|Change::Duplicate){
         // A public footer belongs to its verified interaction caller, not to
         // every viewer. Top-ten membership must independently agree.
@@ -79,15 +76,15 @@ fn observe_board(v:&Value,meta:&Value,me:u64,flags:u64){
         let p=if own{e.get("footer").and_then(|f|named(&f,"text")).and_then(|s|parsed.personal(metric,&s,me))}else{None};
         if let Some(p)=p{
             record_rank(me,metric,&p,message,observed_at);
-            PERSONAL.with_borrow_mut(|slot|slot[i]=Some(Rank{message,time:observed_at,rank:p.rank,hits:p.hits}));
+            crate::account_state(|owned|crate::mutate_field(&owned.personal,|slot|slot[i]=Some(Rank{message,time:observed_at,rank:p.rank,hits:p.hits})));
         }else{
             // Same-message edits can invalidate an old rank even if the
             // numeric position totals were unchanged.
             if own||matches!(change,Change::Replaced|Change::Duplicate){
                 invalidate_rank(me,metric,message);
-                PERSONAL.with_borrow_mut(|slot|{
+                crate::account_state(|owned|crate::mutate_field(&owned.personal,|slot|{
                     if own{slot[i]=None;}else{clear_exact_live(&mut slot[i],message);}
-                });
+                }));
             }
         }
     }
@@ -161,7 +158,7 @@ fn interaction_context(v:&Value)->(Option<Value>,Option<String>){
 }
 fn gate_update(v:&Value,me:u64)->Option<RoutedUpdate>{
     let message=id(v,"id").filter(|n|*n!=0)?;
-    let known=TRACKER.with_borrow(|t|t.knows_message(message));
+    let known=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.knows_message(message)));
     let author=v.get("author").and_then(|a|id(&a,"id"));
     if !known&&author!=Some(BOT){return None;}
     let (meta,command)=interaction_context(v);
@@ -181,19 +178,19 @@ fn gate_update(v:&Value,me:u64)->Option<RoutedUpdate>{
         nonempty_content,has_embeds};
     match facts.decision(){
         UpdateDecision::Route=>{
-            UPDATE_ROUTED.set(UPDATE_ROUTED.get().saturating_add(1));
+            crate::account_state(|owned|owned.update_routed.set(crate::account_state(|owned|owned.update_routed.get()).saturating_add(1)));
             // Route guarantees a named interaction and flags. Personal routes
             // also guarantee own caller and a nonzero interaction key.
             Some(RoutedUpdate{meta:meta?,command:command?,flags:flags?,
                 identity:UpdateIdentity{message,caller,key}})
         }
         UpdateDecision::Ignore=>{
-            UPDATE_IGNORED.set(UPDATE_IGNORED.get().saturating_add(1));None
+            crate::account_state(|owned|owned.update_ignored.set(crate::account_state(|owned|owned.update_ignored.get()).saturating_add(1)));None
         }
         UpdateDecision::Uncertain=>{
-            if TRACKER.with_borrow_mut(|t|t.note_partial_update(message)){
-                UPDATE_UNCERTAIN.set(UPDATE_UNCERTAIN.get().saturating_add(1));
-                SHOP.set(None);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());SHOP_STATUS.set("State stale; refresh stats and shop");
+            if crate::account_state(|owned|crate::mutate_field(&owned.tracker,|t|t.note_partial_update(message))){
+                crate::account_state(|owned|owned.update_uncertain.set(crate::account_state(|owned|owned.update_uncertain.get()).saturating_add(1)));
+                crate::account_state(|owned|*owned.shop.borrow_mut()=None);crate::account_state(|owned|*owned.model_cache.borrow_mut()=None);crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.clear()));crate::account_state(|owned|*owned.shop_status.borrow_mut()="State stale; refresh stats and shop");
                 write(Level::Warn,"Snowball Lab: incomplete update to known response; refresh stats");
                 request_live_refresh();
             }
@@ -223,20 +220,20 @@ pub(super) fn observe(tag:Hook,payload:&Payload){
         Some(u)=>u.message,
         None=>{let Some(message)=id(&v,"id").filter(|n|*n!=0) else{return;};message}
     };
-    if TRACKER.with_borrow(|t|t.predates_saved(message)){
-        RESTORED_SKIPPED.set(RESTORED_SKIPPED.get().saturating_add(1));return;
+    if crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.predates_saved(message))){
+        crate::account_state(|owned|owned.restored_skipped.set(crate::account_state(|owned|owned.restored_skipped.get()).saturating_add(1)));return;
     }
     let stats=if command=="stats"{
         let e=stats_embed(&v);
         let owner=verify_stats_owner(&v,e.as_ref(),me);
         match owner{
-            StatsOwner::Verified=>OWNER_VERIFIED.set(OWNER_VERIFIED.get().saturating_add(1)),
-            StatsOwner::Foreign=>OWNER_FOREIGN.set(OWNER_FOREIGN.get().saturating_add(1)),
-            StatsOwner::Unverified=>OWNER_UNVERIFIED.set(OWNER_UNVERIFIED.get().saturating_add(1)),
+            StatsOwner::Verified=>crate::account_state(|owned|owned.owner_verified.set(crate::account_state(|owned|owned.owner_verified.get()).saturating_add(1))),
+            StatsOwner::Foreign=>crate::account_state(|owned|owned.owner_foreign.set(crate::account_state(|owned|owned.owner_foreign.get()).saturating_add(1))),
+            StatsOwner::Unverified=>crate::account_state(|owned|owned.owner_unverified.set(crate::account_state(|owned|owned.owner_unverified.get()).saturating_add(1))),
         }
         if owner!=StatsOwner::Verified{
-            if TRACKER.with_borrow_mut(|t|t.note_stats_owner_conflict(message)){
-                SHOP.set(None);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());SHOP_STATUS.set("State stale; refresh stats and shop");
+            if crate::account_state(|owned|crate::mutate_field(&owned.tracker,|t|t.note_stats_owner_conflict(message))){
+                crate::account_state(|owned|*owned.shop.borrow_mut()=None);crate::account_state(|owned|*owned.model_cache.borrow_mut()=None);crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.clear()));crate::account_state(|owned|*owned.shop_status.borrow_mut()="State stale; refresh stats and shop");
                 request_live_refresh();
             }
             write(Level::Info,if owner==StatsOwner::Foreign{"Snowball Lab: foreign stats subject ignored"}else{"Snowball Lab: unverified stats subject ignored"});
@@ -250,54 +247,54 @@ pub(super) fn observe(tag:Hook,payload:&Payload){
     let key=match update{Some(u)=>u.key,None=>id(&meta,"id")}.unwrap_or(message);
     let result=response(&v,&command,stats.as_ref());
     let event=if let Response::Purchase(p)=&result{
-        TRACKER.with_borrow(|t|t.state.as_ref().and_then(|s|s.coins.checked_sub(p.balance)))
+        crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.state.as_ref().and_then(|s|s.coins.checked_sub(p.balance))))
             .filter(|cost|*cost>0).and_then(|cost|u8::try_from(p.index).ok().map(|index|journal::Event::Purchase{index,cost}))
     }else{journal::Event::from_response(&result,&command)};
     let is_purchase=matches!(&result,Response::Purchase(_));
     let needs_quote=is_purchase||matches!(&result,Response::InsufficientCoins{..});
     let quote=if let Response::ShopQuote(s)=&result{Some(s.clone())}else{None};
     let had_quote=quote.is_some();
-    let stale_before=TRACKER.with_borrow(|t|t.stale);
-    let outcome=TRACKER.with_borrow_mut(|t|{
-        if needs_quote{SHOP.with_borrow(|q|t.apply_with_shop(message,key,result,q.as_ref()))}
+    let stale_before=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.stale));
+    let outcome=crate::account_state(|owned|crate::mutate_field(&owned.tracker,|t|{
+        if needs_quote{crate::account_state(|owned|crate::read_field(&owned.shop,|q|t.apply_with_shop(message,key,result,q.as_ref())))}
         else{t.apply(message,key,result)}
-    });
+    }));
     if is_purchase&&outcome==Outcome::EventAccepted{
-        SHOP.set(None);MODEL_CACHE.set(None);SHOP_STATUS.set("Purchase verified; refresh shop for next quote");
+        crate::account_state(|owned|*owned.shop.borrow_mut()=None);crate::account_state(|owned|*owned.model_cache.borrow_mut()=None);crate::account_state(|owned|*owned.shop_status.borrow_mut()="Purchase verified; refresh shop for next quote");
     }
     if outcome==Outcome::ShopObserved {
         if let Some(q)=quote{
             // The legacy quote slot still follows the original validation
             // rules. The reference models retain a separate conflict latch.
-            let mut evidence=SHOP_EVIDENCE.get();
-            TRACKER.with_borrow(|t|evidence.observe(t.state.as_ref().filter(|_|t.stale.is_none()),&q));
-            SHOP_EVIDENCE.set(evidence);
-            let valid=TRACKER.with_borrow(|t|t.stale.is_none()&&t.state.as_ref().is_some_and(|s|q.input(s).is_some()&&q.coins==s.coins));
+            let mut evidence=crate::account_state(|owned|owned.shop_evidence.get());
+            crate::account_state(|owned|crate::read_field(&owned.tracker,|t|evidence.observe(t.state.as_ref().filter(|_|t.stale.is_none()),&q)));
+            crate::account_state(|owned|owned.shop_evidence.set(evidence));
+            let valid=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.stale.is_none()&&t.state.as_ref().is_some_and(|s|q.input(s).is_some()&&q.coins==s.coins)));
             if valid{update_history(me,|h|h.observe_shop(&q,message,now()));}
-            SHOP.set(if valid{Some(q)}else{None});
-            SHOP_STATUS.set(if valid{"Validated shop quote"}else{"Shop differs from stats; refresh both"});
+            crate::account_state(|owned|*owned.shop.borrow_mut()=if valid{Some(q)}else{None});
+            crate::account_state(|owned|*owned.shop_status.borrow_mut()=if valid{"Validated shop quote"}else{"Shop differs from stats; refresh both"});
             // Identical validated model inputs can reuse results; changed
             // input (including coins/inventory/offers) misses the cache.
-            if !valid{MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());}
+            if !valid{crate::account_state(|owned|*owned.model_cache.borrow_mut()=None);crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.clear()));}
         }
     }
-    if TRACKER.with_borrow(|t|t.stale.is_some()) {
-        SHOP.set(None);MODEL_CACHE.set(None);PLANNER.with_borrow_mut(|w|w.clear());SHOP_STATUS.set("State stale; refresh stats and shop");
+    if crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.stale.is_some())) {
+        crate::account_state(|owned|*owned.shop.borrow_mut()=None);crate::account_state(|owned|*owned.model_cache.borrow_mut()=None);crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.clear()));crate::account_state(|owned|*owned.shop_status.borrow_mut()="State stale; refresh stats and shop");
     }else if outcome==Outcome::StatsAccepted{
-        let valid=SHOP.with_borrow(|q|q.as_ref().is_some_and(|q|TRACKER.with_borrow(|t|t.state.as_ref().is_some_and(|s|q.input(s).is_some()))));
-        if !valid{SHOP.set(None);MODEL_CACHE.set(None);SHOP_STATUS.set("Waiting for fresh shop");}
+        let valid=crate::account_state(|owned|crate::read_field(&owned.shop,|q|q.as_ref().is_some_and(|q|crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.state.as_ref().is_some_and(|s|q.input(s).is_some()))))));
+        if !valid{crate::account_state(|owned|*owned.shop.borrow_mut()=None);crate::account_state(|owned|*owned.model_cache.borrow_mut()=None);crate::account_state(|owned|*owned.shop_status.borrow_mut()="Waiting for fresh shop");}
     }
     let receipt=now();
     if outcome.accepted(){
-        let mut freshness=FRESHNESS.get();freshness.observe(outcome,receipt);FRESHNESS.set(freshness);
-        let mut span=OBSERVATION_SPAN.get();
-        span.observe(TRACKER.with_borrow(|t|t.segment),outcome,receipt);
-        OBSERVATION_SPAN.set(span);
+        let mut freshness=crate::account_state(|owned|owned.freshness.get());freshness.observe(outcome,receipt);crate::account_state(|owned|owned.freshness.set(freshness));
+        let mut span=crate::account_state(|owned|owned.observation_span.get());
+        span.observe(crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.segment)),outcome,receipt);
+        crate::account_state(|owned|owned.observation_span.set(span));
         persist(me,message,receipt);
     }
     if let Some(event)=event{persist_journal(me,event,outcome,message,receipt);}
     planner_observe();
-    let stale_changed=TRACKER.with_borrow(|t|t.stale)!=stale_before;
+    let stale_changed=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.stale))!=stale_before;
     if ui_state::live_observation(outcome,stale_changed,had_quote){request_live_refresh();}
     if outcome!=Outcome::Duplicate {write(Level::Info,&format!("Snowball {VERSION}: {command}: {}",outcome.label()));}
 }

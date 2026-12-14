@@ -93,7 +93,144 @@ struct Page {
     scenario_action: Option<Node>,
     root_generation:u32,
 }
+// Own all account-local data and view choices together. Inner cells preserve
+// the existing short independent borrows; only account switching replaces the owner.
+struct AccountState {
+    update_ignored: Cell<u32>,
+    update_uncertain: Cell<u32>,
+    update_routed: Cell<u32>,
+    owner_verified: Cell<u32>,
+    owner_foreign: Cell<u32>,
+    owner_unverified: Cell<u32>,
+    restored_skipped: Cell<u32>,
+    perf_enabled: Cell<bool>,
+    perf: RefCell<performance::Report>,
+    freshness: Cell<ui_state::Freshness>,
+    observation_span: Cell<ui_state::ObservationSpan>,
+    trend_chart: Cell<(PlotSize,bool)>,
+    balance_chart: Cell<(PlotSize,bool)>,
+    balance_scope: Cell<Hook>,
+    balance_axis: Cell<journal::BalanceAxis>,
+    board_details: Cell<bool>,
+    diagnostic_details: Cell<bool>,
+    session_details: Cell<bool>,
+    session_local_time: Cell<bool>,
+    economy_details: Cell<bool>,
+    diagnostic_section: Cell<Hook>,
+    last_screen: Cell<ui_state::NavigationMemory<Hook>>,
+    journal_page: Cell<usize>,
+    rank_page: Cell<usize>,
+    archive_page: Cell<usize>,
+    journal_filter: Cell<journal::EventFilter>,
+    archive_throws: Cell<bool>,
+    tracker: RefCell<Tracker>,
+    archive: RefCell<Option<Archive>>,
+    journal: RefCell<Option<Journal>>,
+    journal_coverage: Cell<endgame::Coverage>,
+    journal_status: RefCell<StorageStatus>,
+    session_section: RefCell<SessionSection>,
+    history: RefCell<Option<History>>,
+    history_status: RefCell<StorageStatus>,
+    board_section: RefCell<BoardSection>,
+    personal: RefCell<[Option<Rank>;3]>,
+    extra_rank: RefCell<[Option<History>;2]>,
+    extra_rank_status: RefCell<[StorageStatus;2]>,
+    board_metric: RefCell<Metric>,
+    board_window: RefCell<Window>,
+    shop: RefCell<Option<Shop>>,
+    shop_evidence: Cell<catalog::ShopEvidence>,
+    economy_section: RefCell<EconomySection>,
+    timing: RefCell<Timing>,
+    model_cache: RefCell<Option<ModelCache>>,
+    planner: RefCell<planner::Workspace>,
+    planner_settings: Cell<planner::Settings>,
+    planner_objective: Cell<optimizer::Objective>,
+    planner_pane: Cell<PlannerPane>,
+    planner_payback: Cell<usize>,
+    endgame_settings: Cell<endgame::Settings>,
+    shop_status: RefCell<&'static str>,
+    save_status: RefCell<StorageStatus>,
+}
+impl AccountState{
+    fn new()->Self{Self{
+        update_ignored: Cell::new(0),
+        update_uncertain: Cell::new(0),
+        update_routed: Cell::new(0),
+        owner_verified: Cell::new(0),
+        owner_foreign: Cell::new(0),
+        owner_unverified: Cell::new(0),
+        restored_skipped: Cell::new(0),
+        perf_enabled: Cell::new(false),
+        perf: RefCell::new(performance::Report::new()),
+        freshness: Cell::new(ui_state::Freshness::default()),
+        observation_span: Cell::new(ui_state::ObservationSpan::default()),
+        trend_chart: Cell::new((PlotSize::Wide,false)),
+        balance_chart: Cell::new((PlotSize::Wide,true)),
+        balance_scope: Cell::new(Hook::BalanceAll),
+        balance_axis: Cell::new(journal::BalanceAxis::Observations),
+        board_details: Cell::new(false),
+        diagnostic_details: Cell::new(false),
+        session_details: Cell::new(false),
+        session_local_time: Cell::new(false),
+        economy_details: Cell::new(false),
+        diagnostic_section: Cell::new(Hook::DiagnosticStatus),
+        last_screen: Cell::new(ui_state::NavigationMemory::new(Hook::Overview)),
+        journal_page: Cell::new(0),
+        rank_page: Cell::new(0),
+        archive_page: Cell::new(0),
+        journal_filter: Cell::new(journal::EventFilter::All),
+        archive_throws: Cell::new(false),
+        tracker: RefCell::new(Tracker::default()),
+        archive: RefCell::new(None),
+        journal: RefCell::new(None),
+        journal_coverage: Cell::new(endgame::Coverage::new()),
+        journal_status: RefCell::new(StorageStatus::NotLoaded),
+        session_section: RefCell::new(SessionSection::Review),
+        history: RefCell::new(None),
+        history_status: RefCell::new(StorageStatus::NotLoaded),
+        board_section: RefCell::new(BoardSection::Scores),
+        personal: RefCell::new([None,None,None]),
+        extra_rank: RefCell::new([None,None]),
+        extra_rank_status: RefCell::new([StorageStatus::NotLoaded;2]),
+        board_metric: RefCell::new(Metric::Hits),
+        board_window: RefCell::new(Window::H1),
+        shop: RefCell::new(None),
+        shop_evidence: Cell::new(catalog::ShopEvidence::new()),
+        economy_section: RefCell::new(EconomySection::Shop),
+        timing: RefCell::new(Timing::DEFAULT),
+        model_cache: RefCell::new(None),
+        planner: RefCell::new(planner::Workspace::new()),
+        planner_settings: Cell::new(planner::Settings::DEFAULT),
+        planner_objective: Cell::new(optimizer::Objective::Hits),
+        planner_pane: Cell::new(PlannerPane::Strategy),
+        planner_payback: Cell::new(0),
+        endgame_settings: Cell::new(endgame::Settings::DEFAULT),
+        shop_status: RefCell::new("Waiting for shop"),
+        save_status: RefCell::new(StorageStatus::NotLoaded),
+    }}
+}
+
+// Public history survives an account switch; private ranks do not.
+struct PublicBoards {
+    board: RefCell<[Option<Rc<Board>>;3]>,
+    board_status: RefCell<[StorageStatus;3]>,
+    board_rejected: RefCell<u32>,
+}
+impl PublicBoards{
+    fn new()->Self{Self{
+        board: RefCell::new([None,None,None]),
+        board_status: RefCell::new([StorageStatus::Unloaded;3]),
+        board_rejected: RefCell::new(0),
+    }}
+}
+
+fn account_state<R>(f:impl FnOnce(&AccountState)->R)->R{ACCOUNT_STATE.with_borrow(f)}
+fn public_boards<R>(f:impl FnOnce(&PublicBoards)->R)->R{PUBLIC_BOARDS.with(f)}
+fn read_field<T,R>(field:&RefCell<T>,f:impl FnOnce(&T)->R)->R{f(&field.borrow())}
+fn mutate_field<T,R>(field:&RefCell<T>,f:impl FnOnce(&mut T)->R)->R{f(&mut field.borrow_mut())}
 thread_local! {
+    static ACCOUNT_STATE: RefCell<AccountState> = RefCell::new(AccountState::new());
+    static PUBLIC_BOARDS: PublicBoards = PublicBoards::new();
     static UI_GENERATION: Cell<u32> = const { Cell::new(0) };
     static HEADER: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
     static QUICK_ENTRY: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
@@ -105,22 +242,7 @@ thread_local! {
     // Independent in-memory chart choices: (size, text renderer).
     // Trends prioritizes compact visual presentation; Balance defaults to
     // the registry-independent text renderer. Both offer a manual fallback.
-    static TREND_CHART: Cell<(PlotSize,bool)> = const { Cell::new((PlotSize::Wide,false)) };
-    static BALANCE_CHART: Cell<(PlotSize,bool)> = const { Cell::new((PlotSize::Wide,true)) };
     // Index, not a stored segment ID: resolve Current at render time.
-    static BALANCE_SCOPE: Cell<Hook> = const { Cell::new(Hook::BalanceAll) };
-    static BALANCE_AXIS: Cell<journal::BalanceAxis> = const { Cell::new(journal::BalanceAxis::Observations) };
-    static DIAGNOSTIC_DETAILS: Cell<bool> = const { Cell::new(false) };
-    static BOARD_DETAILS: Cell<bool> = const { Cell::new(false) };
-    static SESSION_DETAILS: Cell<bool> = const { Cell::new(false) };
-    static SESSION_LOCAL_TIME: Cell<bool> = const { Cell::new(false) };
-    static ECONOMY_DETAILS: Cell<bool> = const { Cell::new(false) };
-    static DIAGNOSTIC_SECTION: Cell<Hook> = const { Cell::new(Hook::DiagnosticStatus) };
-    static JOURNAL_PAGE: Cell<usize> = const { Cell::new(0) };
-    static JOURNAL_FILTER: Cell<journal::EventFilter> = const { Cell::new(journal::EventFilter::All) };
-    static ARCHIVE_THROWS: Cell<bool> = const { Cell::new(false) };
-    static RANK_PAGE: Cell<usize> = const { Cell::new(0) };
-    static ARCHIVE_PAGE: Cell<usize> = const { Cell::new(0) };
     static QUICK_STATUS: RefCell<&'static str> = const { RefCell::new("Not registered") };
     static SHORTCUT_HANDLE: RefCell<Option<Mounted>> = const { RefCell::new(None) };
     static SHORTCUT_GENERATION: Cell<u32> = const { Cell::new(0) };
@@ -128,51 +250,9 @@ thread_local! {
     static SHORTCUT_PRESSES: Cell<u32> = const { Cell::new(0) };
     static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
     static LIVE_REFRESH: Cell<ui_state::LiveRefresh> = const { Cell::new(ui_state::LiveRefresh::new()) };
-    static LAST_SCREEN: Cell<ui_state::NavigationMemory<Hook>> = const { Cell::new(ui_state::NavigationMemory::new(Hook::Overview)) };
-    static TRACKER: RefCell<Tracker> = RefCell::new(Tracker::default());
-    static FRESHNESS: Cell<ui_state::Freshness> = Cell::new(ui_state::Freshness::default());
-    static OBSERVATION_SPAN: Cell<ui_state::ObservationSpan> = Cell::new(ui_state::ObservationSpan::default());
     // Counts only in-scope bot updates or updates to a known personal response.
-    static UPDATE_IGNORED: Cell<u32> = const { Cell::new(0) };
-    static UPDATE_UNCERTAIN: Cell<u32> = const { Cell::new(0) };
-    static UPDATE_ROUTED: Cell<u32> = const { Cell::new(0) };
-    static OWNER_VERIFIED: Cell<u32> = const { Cell::new(0) };
-    static OWNER_FOREIGN: Cell<u32> = const { Cell::new(0) };
-    static OWNER_UNVERIFIED: Cell<u32> = const { Cell::new(0) };
-    static RESTORED_SKIPPED: Cell<u32> = const { Cell::new(0) };
     static ACCOUNT: RefCell<Option<u64>> = const { RefCell::new(None) };
     static ACTION_EPOCH: Cell<ui_state::ActionEpoch> = Cell::new(ui_state::ActionEpoch::default());
-    static ARCHIVE: RefCell<Option<Archive>> = const { RefCell::new(None) };
-    static SAVE_STATUS: RefCell<StorageStatus> = const { RefCell::new(StorageStatus::NotLoaded) };
-    static BOARD: RefCell<[Option<Rc<Board>>;3]> = const { RefCell::new([None,None,None]) };
-    static BOARD_METRIC: RefCell<Metric> = const { RefCell::new(Metric::Hits) };
-    static BOARD_WINDOW: RefCell<Window> = const { RefCell::new(Window::H1) };
-    static BOARD_STATUS: RefCell<[StorageStatus;3]> = const { RefCell::new([StorageStatus::Unloaded;3]) };
-    static BOARD_REJECTED: RefCell<u32> = const { RefCell::new(0) };
-    static JOURNAL: RefCell<Option<Journal>> = const { RefCell::new(None) };
-    static JOURNAL_COVERAGE: Cell<endgame::Coverage> = const { Cell::new(endgame::Coverage::new()) };
-    static JOURNAL_STATUS: RefCell<StorageStatus> = const { RefCell::new(StorageStatus::NotLoaded) };
-    static SESSION_SECTION: RefCell<SessionSection> = const { RefCell::new(SessionSection::Review) };
-    static HISTORY: RefCell<Option<History>> = const { RefCell::new(None) };
-    static HISTORY_STATUS: RefCell<StorageStatus> = const { RefCell::new(StorageStatus::NotLoaded) };
-    static BOARD_SECTION: RefCell<BoardSection> = const { RefCell::new(BoardSection::Scores) };
-    static PERSONAL: RefCell<[Option<Rank>;3]> = const { RefCell::new([None,None,None]) };
-    static EXTRA_RANK: RefCell<[Option<History>;2]> = const { RefCell::new([None,None]) };
-    static EXTRA_RANK_STATUS: RefCell<[StorageStatus;2]> = const { RefCell::new([StorageStatus::NotLoaded;2]) };
-    static SHOP: RefCell<Option<Shop>> = const { RefCell::new(None) };
-    static SHOP_EVIDENCE: Cell<catalog::ShopEvidence> = const { Cell::new(catalog::ShopEvidence::new()) };
-    static ECONOMY_SECTION: RefCell<EconomySection> = const { RefCell::new(EconomySection::Shop) };
-    static TIMING: RefCell<Timing> = const { RefCell::new(Timing::DEFAULT) };
-    static MODEL_CACHE: RefCell<Option<ModelCache>> = const { RefCell::new(None) };
-    static PLANNER: RefCell<planner::Workspace> = const { RefCell::new(planner::Workspace::new()) };
-    static PERF_ENABLED: Cell<bool> = const { Cell::new(false) };
-    static PERF: RefCell<performance::Report> = const { RefCell::new(performance::Report::new()) };
-    static PLANNER_SETTINGS: Cell<planner::Settings> = const { Cell::new(planner::Settings::DEFAULT) };
-    static PLANNER_OBJECTIVE: Cell<optimizer::Objective> = const { Cell::new(optimizer::Objective::Hits) };
-    static PLANNER_PANE: Cell<PlannerPane> = const { Cell::new(PlannerPane::Strategy) };
-    static PLANNER_PAYBACK: Cell<usize> = const { Cell::new(0) };
-    static ENDGAME_SETTINGS: Cell<endgame::Settings> = const { Cell::new(endgame::Settings::DEFAULT) };
-    static SHOP_STATUS: RefCell<&'static str> = const { RefCell::new("Waiting for shop") };
     static SUBS: RefCell<Vec<Subscription>> = const { RefCell::new(Vec::new()) };
 }
 fn russian()->bool{PREFERENCES.get().language==Language::Russian}
@@ -203,8 +283,8 @@ const WINDOW_TABS:[(Hook,Window);5]=[(Hook::Board15m,Window::ALL[0]),(Hook::Boar
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum HistoryKind{Journal,Rank,Archive}
 impl HistoryKind{
-    fn page(self)->usize{match self{Self::Journal=>JOURNAL_PAGE.get(),Self::Rank=>RANK_PAGE.get(),Self::Archive=>ARCHIVE_PAGE.get()}}
-    fn set(self,index:usize){match self{Self::Journal=>JOURNAL_PAGE.set(index),Self::Rank=>RANK_PAGE.set(index),Self::Archive=>ARCHIVE_PAGE.set(index)}}
+    fn page(self)->usize{match self{Self::Journal=>crate::account_state(|owned|owned.journal_page.get()),Self::Rank=>crate::account_state(|owned|owned.rank_page.get()),Self::Archive=>crate::account_state(|owned|owned.archive_page.get())}}
+    fn set(self,index:usize){match self{Self::Journal=>crate::account_state(|owned|owned.journal_page.set(index)),Self::Rank=>crate::account_state(|owned|owned.rank_page.set(index)),Self::Archive=>crate::account_state(|owned|owned.archive_page.set(index))}}
     fn hooks(self)->[Hook;4]{match self{
         Self::Journal=>[Hook::JournalNewest,Hook::JournalNewer,Hook::JournalOlder,Hook::JournalOldest],
         Self::Rank=>[Hook::RankNewest,Hook::RankNewer,Hook::RankOlder,Hook::RankOldest],
@@ -234,11 +314,11 @@ const JOURNAL_FILTERS:[(Hook,journal::EventFilter,&str);5]=[
     (Hook::JournalFilterPurchases,journal::EventFilter::Purchases,"Purchases"),
     (Hook::JournalFilterStats,journal::EventFilter::Stats,"Stats"),
 ];
-fn journal_count(j:&Journal)->usize{let f=JOURNAL_FILTER.get();j.entries.iter().filter(|r|f.matches(r.event)).count()}
-fn archive_count(a:&Archive)->usize{let only=ARCHIVE_THROWS.get();a.records.iter().filter(|r|!only||r.has_throws()).count()}
+fn journal_count(j:&Journal)->usize{let f=crate::account_state(|owned|owned.journal_filter.get());j.entries.iter().filter(|r|f.matches(r.event)).count()}
+fn archive_count(a:&Archive)->usize{let only=crate::account_state(|owned|owned.archive_throws.get());a.records.iter().filter(|r|!only||r.has_throws()).count()}
 fn rank_count(metric:Metric)->usize{
-    if metric==Metric::Hits{HISTORY.with_borrow(|h|h.as_ref().map_or(0,|h|h.ranks.len()))}
-    else{EXTRA_RANK.with_borrow(|h|h[metric.index()-1].as_ref().map_or(0,|h|h.ranks.len()))}
+    if metric==Metric::Hits{crate::account_state(|owned|crate::read_field(&owned.history,|h|h.as_ref().map_or(0,|h|h.ranks.len())))}
+    else{crate::account_state(|owned|crate::read_field(&owned.extra_rank,|h|h[metric.index()-1].as_ref().map_or(0,|h|h.ranks.len())))}
 }
 fn move_history(tag:Hook)->Result<(),String>{
     // Do not apply a queued body action to a different account.
@@ -248,16 +328,16 @@ fn move_history(tag:Hook)->Result<(),String>{
     if account!=previous{return if let Some(screen)=screen{update(screen)}else{Ok(())};}
     if account.is_none(){return Ok(());}
     let kind=match screen{
-        Some(Hook::Leaderboard) if BOARD_SECTION.with_borrow(|s|*s==BoardSection::History)=>HistoryKind::Rank,
-        Some(Hook::Session) if SESSION_SECTION.with_borrow(|s|*s==SessionSection::Journal)=>HistoryKind::Journal,
-        Some(Hook::Session) if SESSION_SECTION.with_borrow(|s|*s==SessionSection::Review)=>HistoryKind::Archive,
+        Some(Hook::Leaderboard) if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s==BoardSection::History))=>HistoryKind::Rank,
+        Some(Hook::Session) if crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Journal))=>HistoryKind::Journal,
+        Some(Hook::Session) if crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Review))=>HistoryKind::Archive,
         _=>return Ok(()),
     };
     let Some(i)=kind.hooks().iter().position(|&h|h==tag)else{return Ok(());};
     let total=match kind{
-        HistoryKind::Journal=>JOURNAL.with_borrow(|j|j.as_ref().map_or(0,journal_count)),
-        HistoryKind::Rank=>rank_count(BOARD_METRIC.with_borrow(|m|*m)),
-        HistoryKind::Archive=>ARCHIVE.with_borrow(|a|a.as_ref().map_or(0,archive_count)),
+        HistoryKind::Journal=>crate::account_state(|owned|crate::read_field(&owned.journal,|j|j.as_ref().map_or(0,journal_count))),
+        HistoryKind::Rank=>rank_count(crate::account_state(|owned|crate::read_field(&owned.board_metric,|m|*m))),
+        HistoryKind::Archive=>crate::account_state(|owned|crate::read_field(&owned.archive,|a|a.as_ref().map_or(0,archive_count))),
     };
     let current=kind.slice(total);
     let p=current.moved([ui_state::PageMove::Newest,ui_state::PageMove::Newer,ui_state::PageMove::Older,ui_state::PageMove::Oldest][i]);
@@ -274,24 +354,24 @@ fn receipt_label(time:u64,clock:u64)->String{
 fn planner_context(t:&TrackerView)->Result<planner::Context,planner::ContextError>{
     let account=ACCOUNT.with_borrow(|a|*a).ok_or(planner::ContextError::NoAccount)?;
     let scope=planner::Scope{account,epoch:ACTION_EPOCH.get().account};
-    SHOP.with_borrow(|q|HISTORY.with_borrow(|h|{
+    crate::account_state(|owned|crate::read_field(&owned.shop,|q|crate::account_state(|owned|crate::read_field(&owned.history,|h|{
         let quotes=h.as_ref().filter(|h|h.account==account).map(|h|h.quotes.as_slice()).unwrap_or(&[]);
         let saved_available=h.as_ref().is_some_and(|h|h.account==account)&&
-            ui_state::storage_count_known(HISTORY_STATUS.with_borrow(|s|*s));
-        planner::Context::from_evidence(scope,t,q.as_ref(),quotes,PLANNER_SETTINGS.get(),
-            SHOP_EVIDENCE.get(),saved_available)
-    }))
+            ui_state::storage_count_known(crate::account_state(|owned|crate::read_field(&owned.history_status,|s|*s)));
+        planner::Context::from_evidence(scope,t,q.as_ref(),quotes,crate::account_state(|owned|owned.planner_settings.get()),
+            crate::account_state(|owned|owned.shop_evidence.get()),saved_available)
+    }))))
 }
 // No implicit heavy Planner calculation on gateway events. Discard invalid
 // evidence even with the panel closed; retain valid same-account snapshots.
 fn perf_begin()->Option<(u64,u64)>{
-    PERF_ENABLED.get().then(||(now(),ACTION_EPOCH.get().account))
+    crate::account_state(|owned|owned.perf_enabled.get()).then(||(now(),ACTION_EPOCH.get().account))
 }
 fn perf_end(ticket:Option<(u64,u64)>,metric:performance::Metric,ok:bool,actions:u64){
     if let Some((start,epoch))=ticket{
-        if PERF_ENABLED.get()&&epoch==ACTION_EPOCH.get().account{
+        if crate::account_state(|owned|owned.perf_enabled.get())&&epoch==ACTION_EPOCH.get().account{
             let end=now();
-            PERF.with_borrow_mut(|r|r.record(metric,start,end,ok,actions));
+            crate::account_state(|owned|crate::mutate_field(&owned.perf,|r|r.record(metric,start,end,ok,actions)));
         }
     }
 }
@@ -304,10 +384,10 @@ fn perf_task(ticket:Option<(u64,u64)>,task:planner::Task,result:&Result<planner:
     perf_end(ticket,metric,result.is_ok(),actions);
 }
 fn planner_observe(){
-    if !PLANNER.with_borrow(|w|w.has_snapshot()){return;}
+    if !crate::account_state(|owned|crate::read_field(&owned.planner,|w|w.has_snapshot())){return;}
     let ticket=perf_begin();
-    let c=TRACKER.with_borrow(|t|planner_context(&t.view())).ok();
-    PLANNER.with_borrow_mut(|w|w.observe(c.as_ref()));
+    let c=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|planner_context(&t.view()))).ok();
+    crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.observe(c.as_ref())));
     // A revalidation that clears invalid evidence still completed its work.
     perf_end(ticket,performance::Metric::Revalidate,true,0);
 }
@@ -319,19 +399,19 @@ fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
     let nav=node(Hook::Static,Component::Row(stack(Space::Xs,Align::Center,true)))?;
     match screen{
         Hook::Leaderboard=>{
-            let section=BOARD_SECTION.with_borrow(|s|*s);
+            let section=crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s));
             for (tag,s,label) in BOARD_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
         },
         Hook::Session=>{
-            let section=SESSION_SECTION.with_borrow(|s|*s);
+            let section=crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s));
             for (tag,s,label) in SESSION_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
         },
         Hook::Economy=>{
-            let section=ECONOMY_SECTION.with_borrow(|s|*s);
+            let section=crate::account_state(|owned|crate::read_field(&owned.economy_section,|s|*s));
             for (tag,s,label) in ECONOMY_SECTIONS{nav.insert(&node(tag,button(label,s==section))?,None);}
         },
         Hook::Diagnostics=>{
-            for (tag,label) in DIAGNOSTIC_SECTIONS{nav.insert(&node(tag,button(label,DIAGNOSTIC_SECTION.get()==tag))?,None);}
+            for (tag,label) in DIAGNOSTIC_SECTIONS{nav.insert(&node(tag,button(label,crate::account_state(|owned|owned.diagnostic_section.get())==tag))?,None);}
         },
         _=>{},
     }
@@ -341,12 +421,12 @@ fn secondary_navigation(screen:Hook)->Result<Option<Node>,String>{
 // Category and window are independent choices; history has no window filter.
 fn leaderboard_filters(root:&Node)->Result<(),String>{
     let controls=node(Hook::Static,Component::Row(stack(Space::Sm,Align::Center,true)))?;
-    let metric=BOARD_METRIC.with_borrow(|m|*m);
+    let metric=crate::account_state(|owned|crate::read_field(&owned.board_metric,|m|*m));
     text(&controls,"Metric",TextStyle::Label,None)?;
     for (tag,m) in METRIC_TABS{controls.insert(&node(tag,button(m.label(),m==metric))?,None);}
-    if BOARD_SECTION.with_borrow(|s|*s!=BoardSection::History){
+    if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s!=BoardSection::History)){
         text(&controls,"Period",TextStyle::Label,None)?;
-        let window=BOARD_WINDOW.with_borrow(|w|*w);
+        let window=crate::account_state(|owned|crate::read_field(&owned.board_window,|w|*w));
         for (tag,w) in WINDOW_TABS{controls.insert(&node(tag,button(w.label(),w==window))?,None);}
     }
     root.insert(&controls,None);
@@ -356,9 +436,9 @@ fn leaderboard_filters(root:&Node)->Result<(),String>{
 // the content even on empty/unavailable views so they remain reachable.
 fn content_actions(root:&Node,screen:Hook)->Result<(),String>{
     let details=match screen{
-        Hook::Leaderboard if BOARD_SECTION.with_borrow(|s|*s!=BoardSection::History)=>Some((Hook::BoardDetails,BOARD_DETAILS.get())),
-        Hook::Session if SESSION_SECTION.with_borrow(|s|*s!=SessionSection::Journal)=>Some((Hook::SessionDetails,SESSION_DETAILS.get())),
-        Hook::Economy=>Some((Hook::EconomyDetails,ECONOMY_DETAILS.get())),
+        Hook::Leaderboard if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s!=BoardSection::History))=>Some((Hook::BoardDetails,crate::account_state(|owned|owned.board_details.get()))),
+        Hook::Session if crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s!=SessionSection::Journal))=>Some((Hook::SessionDetails,crate::account_state(|owned|owned.session_details.get()))),
+        Hook::Economy=>Some((Hook::EconomyDetails,crate::account_state(|owned|owned.economy_details.get()))),
         _=>None,
     };
     if let Some((tag,expanded))=details{
@@ -370,9 +450,9 @@ fn content_actions(root:&Node,screen:Hook)->Result<(),String>{
     Ok(())
 }
 fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
-    let t=TRACKER.with_borrow(|t|t.view());
+    let t=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|t.view()));
     let root=compact_column()?;
-    let save_status=SAVE_STATUS.with_borrow(|s|*s);
+    let save_status=crate::account_state(|owned|crate::read_field(&owned.save_status,|s|*s));
     // The modal title carries the version; all screens start with their
     // own navigation/content, not a duplicate build label.
     if screen==Hook::Diagnostics{
@@ -386,14 +466,14 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
     }
     if screen==Hook::Session{
         session_time_controls(&root)?;
-        let section=SESSION_SECTION.with_borrow(|v|*v);
+        let section=crate::account_state(|owned|crate::read_field(&owned.session_section,|v|*v));
 
         if section==SessionSection::Journal{
             journal_view(&root)?;return Ok(root);
         }
         if section==SessionSection::Analytics{journal_summary_view(&root)?;return Ok(root);}
     }
-    let archive=if screen==Hook::Session||t.state.is_none(){ARCHIVE.with_borrow(Clone::clone)}else{None};
+    let archive=if screen==Hook::Session||t.state.is_none(){crate::account_state(|owned|crate::read_field(&owned.archive,Clone::clone))}else{None};
     let Some(s)=t.state.as_ref() else{
         if let Some(r)=archive.as_ref().and_then(Archive::last){
             text(&root,"HISTORICAL · Not current · Fresh /stats required",TextStyle::Heading,Some(GOLD))?;
@@ -436,13 +516,13 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft) -> Result<Node,String>{
         Hook::Session=>session_review(&root,&t,s,archive.as_ref(),save_status)?,
         _=>{}
     }
-    if screen==Hook::Session&&SESSION_DETAILS.get(){
+    if screen==Hook::Session&&crate::account_state(|owned|owned.session_details.get()){
         divider(&root)?;text(&root,save_status.label(),TextStyle::Muted,None)?;
     }
     Ok(root)
 }
 fn remember_screen(screen:Hook){
-    let mut n=LAST_SCREEN.get();n.commit(screen);LAST_SCREEN.set(n);
+    let mut n=crate::account_state(|owned|owned.last_screen.get());n.commit(screen);crate::account_state(|owned|owned.last_screen.set(n));
 }
 fn show() -> Result<(), String> {show_at(None)}
 // Keep fixed Hook IDs for long-lived routes and use a non-reused generation
@@ -461,7 +541,7 @@ fn show_at(explicit:Option<Hook>) -> Result<(), String> {
     PAGE.set(None);
     LIVE_REFRESH.set(ui_state::LiveRefresh::new());
     sync_account();
-    let screen=LAST_SCREEN.get().resolve(explicit);
+    let screen=crate::account_state(|owned|owned.last_screen.get()).resolve(explicit);
     let root_generation=next_ui_generation()?;
     let root=Node::create(scoped_tag(root_generation,Hook::Root)?,&Component::Column(stack(Space::Sm,Align::Stretch,false)))
         .map_err(|e|e.name().to_owned())?;
@@ -494,9 +574,9 @@ fn build_screen(screen:Hook,previous:Option<(Option<u64>,u64,scenario::Values)>)
     let account=sync_account();
     let epoch=ACTION_EPOCH.get().account;
     let ticket=if screen==Hook::Economy{perf_begin()}else{None};
-    let applied=if screen==Hook::Economy{match ECONOMY_SECTION.with_borrow(|s|*s){
-        EconomySection::Planner=>Some(scenario::Values::Planner(PLANNER_SETTINGS.get(),PLANNER_OBJECTIVE.get())),
-        EconomySection::Endgame=>Some(scenario::Values::Endgame(ENDGAME_SETTINGS.get())),
+    let applied=if screen==Hook::Economy{match crate::account_state(|owned|crate::read_field(&owned.economy_section,|s|*s)){
+        EconomySection::Planner=>Some(scenario::Values::Planner(crate::account_state(|owned|owned.planner_settings.get()),crate::account_state(|owned|owned.planner_objective.get()))),
+        EconomySection::Endgame=>Some(scenario::Values::Endgame(crate::account_state(|owned|owned.endgame_settings.get()))),
         _=>None,
     }}else{None};
     let mut scenario=match applied{
@@ -565,7 +645,7 @@ fn update(screen: Hook) -> Result<(), String> {
 // pagination, graphs, diagnostics and scenario editors manual.
 fn live_scope(screen:Hook)->bool{
     screen==Hook::Overview||(screen==Hook::Session
-        &&SESSION_SECTION.with_borrow(|s|*s==SessionSection::Review)&&ARCHIVE_PAGE.get()==0)
+        &&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Review))&&crate::account_state(|owned|owned.archive_page.get())==0)
 }
 // Inline the native switch alongside existing status/time controls.
 // Do not turn an unavailable switch back into a large action button.
@@ -598,7 +678,7 @@ fn live_screen()->Option<Hook>{
 fn live_setting(enabled:bool)->Result<(),String>{
     let screen=PAGE.with_borrow(|slot|slot.as_ref().map(|p|p.screen));
     let Some(screen)=screen else{return Ok(());};
-    if screen!=Hook::Overview&&!(screen==Hook::Session&&SESSION_SECTION.with_borrow(|s|*s==SessionSection::Review)){return Ok(());}
+    if screen!=Hook::Overview&&!(screen==Hook::Session&&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Review))){return Ok(());}
     let mut live=LIVE_REFRESH.get();
     if live.enabled()==enabled{return Ok(());}
     live.set_enabled(enabled);LIVE_REFRESH.set(live);
@@ -670,7 +750,7 @@ fn diagnostics_active()->bool{
     PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Diagnostics&&p.view.body_valid()))
 }
 fn settings_active()->bool{
-    diagnostics_active()&&DIAGNOSTIC_SECTION.get()==Hook::DiagnosticSettings
+    diagnostics_active()&&crate::account_state(|owned|owned.diagnostic_section.get())==Hook::DiagnosticSettings
 }
 fn unmount_quick_entry(){
     if QUICK_ENTRY.with_borrow(|q|q.is_some()){
@@ -798,7 +878,7 @@ fn native_settings_action(key:&str)->Result<(),String>{
     if QUICK_OPEN.get(){return Ok(());}
     sync_account();
     let screen=match key{
-        OPEN_SETTINGS=>{DIAGNOSTIC_SECTION.set(Hook::DiagnosticSettings);Hook::Diagnostics},
+        OPEN_SETTINGS=>{crate::account_state(|owned|owned.diagnostic_section.set(Hook::DiagnosticSettings));Hook::Diagnostics},
         OPEN_STATISTICS=>Hook::Overview,
         _=>return Ok(()),
     };
@@ -942,7 +1022,7 @@ impl Plugin for Preview {
             (Hook::ShortcutEight,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Eight),
             (Hook::ShortcutNine,Event::Press)=>shortcut_select(ui_state::ShortcutPreset::Nine),
             (Hook::DiagnosticStatus|Hook::DiagnosticStorage|Hook::DiagnosticSettings|Hook::DiagnosticPerformance,Event::Press)=>{
-                if diagnostics_active(){DIAGNOSTIC_SECTION.set(tag);update(Hook::Diagnostics)}else{Ok(())}
+                if diagnostics_active(){crate::account_state(|owned|owned.diagnostic_section.set(tag));update(Hook::Diagnostics)}else{Ok(())}
             },
             (Hook::PerfToggle|Hook::PerfReset|Hook::PerfHour|Hook::PerfLong|Hook::PerfForecast|Hook::PerfPayback,Event::Press)=>performance_press(tag),
             (Hook::PreferencesReset,Event::Press)=>preferences_reset(),
@@ -956,26 +1036,26 @@ impl Plugin for Preview {
             (Hook::ExportJournalJson | Hook::ExportJournalCsv, Event::Press) => export_journal(tag),
             (Hook::CopyDiagnostics,Event::Press)=>copy_diagnostics(),
             (Hook::DiagnosticDetails,Event::Press)=>{
-                if diagnostics_active()&&DIAGNOSTIC_SECTION.get()!=Hook::DiagnosticSettings{
-                    DIAGNOSTIC_DETAILS.set(!DIAGNOSTIC_DETAILS.get());update(Hook::Diagnostics)
+                if diagnostics_active()&&crate::account_state(|owned|owned.diagnostic_section.get())!=Hook::DiagnosticSettings{
+                    crate::account_state(|owned|owned.diagnostic_details.set(!crate::account_state(|owned|owned.diagnostic_details.get())));update(Hook::Diagnostics)
                 }else{Ok(())}
             },
             (Hook::JournalFilterAll|Hook::JournalFilterThrows|Hook::JournalFilterCollects|Hook::JournalFilterPurchases|Hook::JournalFilterStats,Event::Press)=>{
-                if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))&&SESSION_SECTION.with_borrow(|s|*s==SessionSection::Journal){
-                    if let Some((_,f,_))=JOURNAL_FILTERS.iter().find(|(h,_,_)|*h==tag){JOURNAL_FILTER.set(*f);JOURNAL_PAGE.set(0);}
+                if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))&&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Journal)){
+                    if let Some((_,f,_))=JOURNAL_FILTERS.iter().find(|(h,_,_)|*h==tag){crate::account_state(|owned|owned.journal_filter.set(*f));crate::account_state(|owned|owned.journal_page.set(0));}
                     update(Hook::Session)
                 }else{Ok(())}
             },
             (Hook::SessionUtc|Hook::SessionLocal,Event::Press)=>{
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session)){
                     let local=tag==Hook::SessionLocal;
-                    if SESSION_LOCAL_TIME.get()==local{Ok(())}
-                    else{SESSION_LOCAL_TIME.set(local);update(Hook::Session)}
+                    if crate::account_state(|owned|owned.session_local_time.get())==local{Ok(())}
+                    else{crate::account_state(|owned|owned.session_local_time.set(local));update(Hook::Session)}
                 }else{Ok(())}
             },
             (Hook::ArchiveFilterAll|Hook::ArchiveFilterThrows,Event::Press)=>{
-                if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))&&SESSION_SECTION.with_borrow(|s|*s==SessionSection::Review){
-                    ARCHIVE_THROWS.set(tag==Hook::ArchiveFilterThrows);ARCHIVE_PAGE.set(0);update(Hook::Session)
+                if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))&&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Review)){
+                    crate::account_state(|owned|owned.archive_throws.set(tag==Hook::ArchiveFilterThrows));crate::account_state(|owned|owned.archive_page.set(0));update(Hook::Session)
                 }else{Ok(())}
             },
             (Hook::JournalNewest | Hook::JournalNewer | Hook::JournalOlder | Hook::JournalOldest |
@@ -983,28 +1063,28 @@ impl Plugin for Preview {
              Hook::ArchiveNewest | Hook::ArchiveNewer | Hook::ArchiveOlder | Hook::ArchiveOldest,Event::Press)=>move_history(tag),
             (Hook::BalanceTimeAxis|Hook::BalanceObservationAxis,Event::Press)=>{
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))
-                    &&SESSION_SECTION.with_borrow(|s|*s==SessionSection::Analytics){
+                    &&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Analytics)){
                     let axis=if tag==Hook::BalanceTimeAxis{journal::BalanceAxis::Time}else{journal::BalanceAxis::Observations};
-                    if BALANCE_AXIS.get()!=axis{BALANCE_AXIS.set(axis);update(Hook::Session)}else{Ok(())}
+                    if crate::account_state(|owned|owned.balance_axis.get())!=axis{crate::account_state(|owned|owned.balance_axis.set(axis));update(Hook::Session)}else{Ok(())}
                 }else{Ok(())}
             },
             (Hook::BalanceAll|Hook::Balance15m|Hook::Balance1h|Hook::BalanceCurrent,Event::Press)=>{
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session))
-                    &&SESSION_SECTION.with_borrow(|s|*s==SessionSection::Analytics){
-                    BALANCE_SCOPE.set(tag);update(Hook::Session)
+                    &&crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Analytics)){
+                    crate::account_state(|owned|owned.balance_scope.set(tag));update(Hook::Session)
                 }else{Ok(())}
             },
             (Hook::BoardDetails|Hook::SessionDetails|Hook::EconomyDetails,Event::Press)=>{
                 let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|p.screen));
                 match (tag,screen){
                     (Hook::EconomyDetails,Some(Hook::Economy))=>{
-                        ECONOMY_DETAILS.set(!ECONOMY_DETAILS.get());update(Hook::Economy)
+                        crate::account_state(|owned|owned.economy_details.set(!crate::account_state(|owned|owned.economy_details.get())));update(Hook::Economy)
                     },
-                    (Hook::BoardDetails,Some(Hook::Leaderboard)) if BOARD_SECTION.with_borrow(|s|*s!=BoardSection::History)=>{
-                        BOARD_DETAILS.set(!BOARD_DETAILS.get());update(Hook::Leaderboard)
+                    (Hook::BoardDetails,Some(Hook::Leaderboard)) if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s!=BoardSection::History))=>{
+                        crate::account_state(|owned|owned.board_details.set(!crate::account_state(|owned|owned.board_details.get())));update(Hook::Leaderboard)
                     },
-                    (Hook::SessionDetails,Some(Hook::Session)) if SESSION_SECTION.with_borrow(|s|*s!=SessionSection::Journal)=>{
-                        SESSION_DETAILS.set(!SESSION_DETAILS.get());update(Hook::Session)
+                    (Hook::SessionDetails,Some(Hook::Session)) if crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s!=SessionSection::Journal))=>{
+                        crate::account_state(|owned|owned.session_details.set(!crate::account_state(|owned|owned.session_details.get())));update(Hook::Session)
                     },
                     _=>Ok(()),
                 }
@@ -1013,50 +1093,50 @@ impl Plugin for Preview {
                 let screen=PAGE.with_borrow(|p|p.as_ref().map(|p|p.screen));
                 let mode=(if tag==Hook::ChartCompact{PlotSize::Compact}else{PlotSize::Wide},tag==Hook::ChartTextToggle);
                 match screen{
-                    Some(Hook::Leaderboard) if BOARD_SECTION.with_borrow(|s|*s==BoardSection::Trends)=>{
-                        TREND_CHART.set(mode);update(Hook::Leaderboard)
+                    Some(Hook::Leaderboard) if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s==BoardSection::Trends))=>{
+                        crate::account_state(|owned|owned.trend_chart.set(mode));update(Hook::Leaderboard)
                     },
-                    Some(Hook::Session) if SESSION_SECTION.with_borrow(|s|*s==SessionSection::Analytics)=>{
-                        BALANCE_CHART.set(mode);update(Hook::Session)
+                    Some(Hook::Session) if crate::account_state(|owned|crate::read_field(&owned.session_section,|s|*s==SessionSection::Analytics))=>{
+                        crate::account_state(|owned|owned.balance_chart.set(mode));update(Hook::Session)
                     },
                     _=>Ok(()),
                 }
             },
             (Hook::SessionReview | Hook::SessionAnalytics | Hook::SessionJournal, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Session)){
-                    if let Some((_,section,_))=SESSION_SECTIONS.iter().find(|(h,_,_)|*h==tag){SESSION_SECTION.set(*section);}
+                    if let Some((_,section,_))=SESSION_SECTIONS.iter().find(|(h,_,_)|*h==tag){crate::account_state(|owned|*owned.session_section.borrow_mut()=*section);}
                     update(Hook::Session)
                 }else{Ok(())}
             },
             (Hook::BoardHits | Hook::BoardCoins | Hook::BoardPelted | Hook::Board15m | Hook::Board1h | Hook::Board6h | Hook::Board24h | Hook::BoardAll, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Leaderboard)){
                     if let Some((_,metric))=METRIC_TABS.iter().find(|(h,_)|*h==tag){
-                        if BOARD_METRIC.with_borrow(|m|*m)!=*metric{RANK_PAGE.set(0);}
-                        BOARD_METRIC.set(*metric);
+                        if crate::account_state(|owned|crate::read_field(&owned.board_metric,|m|*m))!=*metric{crate::account_state(|owned|owned.rank_page.set(0));}
+                        crate::account_state(|owned|*owned.board_metric.borrow_mut()=*metric);
                     }
                     if let Some((_,window))=WINDOW_TABS.iter().find(|(h,_)|*h==tag){
-                        if BOARD_SECTION.with_borrow(|s|*s==BoardSection::History){return;}
-                        BOARD_WINDOW.set(*window);
+                        if crate::account_state(|owned|crate::read_field(&owned.board_section,|s|*s==BoardSection::History)){return;}
+                        crate::account_state(|owned|*owned.board_window.borrow_mut()=*window);
                     }
                     update(Hook::Leaderboard)
                 }else{Ok(())}
             },
             (Hook::BoardScores | Hook::BoardTrends | Hook::BoardHistory, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Leaderboard)){
-                    if let Some((_,section,_))=BOARD_SECTIONS.iter().find(|(h,_,_)|*h==tag){BOARD_SECTION.set(*section);}
+                    if let Some((_,section,_))=BOARD_SECTIONS.iter().find(|(h,_,_)|*h==tag){crate::account_state(|owned|*owned.board_section.borrow_mut()=*section);}
                     update(Hook::Leaderboard)
                 }else{Ok(())}
             },
             (Hook::EconomyCatalog, Event::Press) => {
                 if PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy)){
-                    ECONOMY_SECTION.set(EconomySection::Catalog);update(Hook::Economy)
+                    crate::account_state(|owned|*owned.economy_section.borrow_mut()=EconomySection::Catalog);update(Hook::Economy)
                 }else{Ok(())}
             },
             (Hook::EconomyShop | Hook::EconomyCompare | Hook::EconomySimulation | Hook::EconomyTiming | Hook::EconomyPlanner | Hook::EconomyEndgame, Event::Press) => {
                 let active=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy));
                 if !active{Ok(())}else{
                     if let Some((_,section,_))=ECONOMY_SECTIONS.iter().find(|(hook,_,_)|*hook==tag){
-                        ECONOMY_SECTION.set(*section);
+                        crate::account_state(|owned|*owned.economy_section.borrow_mut()=*section);
                     }
                     update(Hook::Economy)
                 }
@@ -1065,13 +1145,13 @@ impl Plugin for Preview {
             (Hook::EndgameIntervalDown|Hook::EndgameIntervalUp|Hook::EndgameHorizonDown|Hook::EndgameHorizonUp|Hook::EndgameBallsDown|Hook::EndgameBallsUp|Hook::EndgameEmpty|Hook::EndgameFull|Hook::EndgameCopyInventory|Hook::EndgameReset|Hook::EndgameCollectAny|Hook::EndgameCollectFull,Event::Press)=>endgame_press(tag),
             (Hook::TimingAMinus | Hook::TimingAPlus | Hook::TimingBMinus | Hook::TimingBPlus | Hook::TimingCMinus | Hook::TimingCPlus | Hook::TimingReset, Event::Press) => {
                 let active=PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy));
-                if !active||ECONOMY_SECTION.with_borrow(|s|*s!=EconomySection::Timing){Ok(())}else{
-                    TIMING.with_borrow_mut(|t|match tag{
+                if !active||crate::account_state(|owned|crate::read_field(&owned.economy_section,|s|*s!=EconomySection::Timing)){Ok(())}else{
+                    crate::account_state(|owned|crate::mutate_field(&owned.timing,|t|match tag{
                         Hook::TimingAMinus=>t.adjust(0,-1),Hook::TimingAPlus=>t.adjust(0,1),
                         Hook::TimingBMinus=>t.adjust(1,-1),Hook::TimingBPlus=>t.adjust(1,1),
                         Hook::TimingCMinus=>t.adjust(2,-1),Hook::TimingCPlus=>t.adjust(2,1),
                         Hook::TimingReset=>*t=Timing::DEFAULT,_=>{}
-                    });
+                    }));
                     update(Hook::Economy)
                 }
             },

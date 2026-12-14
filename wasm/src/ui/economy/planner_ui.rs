@@ -1,7 +1,6 @@
 //! Strategy, MAX forecast and payback presentation and explicit local requests.
 use crate::{
-    Hook, PlannerPane, ECONOMY_DETAILS, PLANNER, PLANNER_OBJECTIVE, PLANNER_PANE,
-    PLANNER_PAYBACK, PREFERENCES, TRACKER, ICE, GOLD, GREEN,
+    Hook, PlannerPane, PREFERENCES, ICE, GOLD, GREEN,
     catalog, forecast, locale, optimizer, planner, progression,
     display_span, effect_change, grouped, notify, perf_begin, perf_task,
     planner_context, russian, tr, update,
@@ -36,7 +35,7 @@ fn planner_snapshot(root:&Node,c:planner::Context)->Result<(),String>{
     text(root,&lf!("Balance: {} · Snowballs: {}","Баланс: {} · Снежки: {}",grouped(u128::from(start.coins())),start.balls()),TextStyle::Body,None)?;
     text(root,&lf!("{}s · {} · {}","{} с · {} · {}",s.interval(),locale::horizon_label(PREFERENCES.get().language,s.horizon()),tr(collect_policy_label(s.collect_policy()))),TextStyle::Body,None)?;
     let r=c.remaining();
-    if ECONOMY_DETAILS.get(){
+    if crate::account_state(|owned|owned.economy_details.get()){
         text(root,&lf!("{} reference · {} saved · {} matching shop","{} справочных · {} сохранённых · {} из магазина",r.reference_count,r.saved_count,r.shop_count),TextStyle::Muted,None)?;
     }
     if !r.shovel_checked{text(root,"Shovel yield assumed from level; no matching shop.",TextStyle::Muted,None)?;}
@@ -71,7 +70,7 @@ fn planner_result(root:&Node,c:planner::Context,r:&optimizer::SearchResult)->Res
     let a=r.held_out;let b=r.held_out_baseline;
     let mean=|sum:u64,n:u32|locale::grouped_fixed(PREFERENCES.get().language,&format!("{:.1}",sum as f64/f64::from(n.max(1))));
     text(root,"Strategy results",TextStyle::Heading,Some(ICE))?;
-    let compact_max=c.remaining().count()==0&&r.plan.is_empty()&&a==b&&!ECONOMY_DETAILS.get();
+    let compact_max=c.remaining().count()==0&&r.plan.is_empty()&&a==b&&!crate::account_state(|owned|owned.economy_details.get());
     if compact_max{
         text(root,"Snapshot starts at MAX.",TextStyle::Body,Some(GREEN))?;
         grid_metrics(root,2,&[
@@ -146,7 +145,7 @@ fn planner_result(root:&Node,c:planner::Context,r:&optimizer::SearchResult)->Res
         text(root,&lf!("Reduced search · beam {} · {} training runs","Сокращённый поиск · ширина {} · {} поисковых прогонов",r.beam_width,r.training.samples),TextStyle::Label,Some(GOLD))?;
         text(root,"Reduced search may find a weaker plan; full horizon and validation unchanged.",TextStyle::Muted,None)?;
     }
-    if ECONOMY_DETAILS.get(){
+    if crate::account_state(|owned|owned.economy_details.get()){
         text(root,&lf!("{} candidates · beam {} · {} training actions","{} вариантов · ширина {} · {} поисковых действий",r.candidates,r.beam_width,grouped(u128::from(r.training_actions))),TextStyle::Muted,None)?;
         text(root,"No forecast of rank or guaranteed rewards.",TextStyle::Muted,None)?;
     }
@@ -227,7 +226,7 @@ fn planner_payback_result(root:&Node,r:&planner::Results,index:usize)->Result<()
 pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->Result<(),String>{
     text(root,"Strategy planner",TextStyle::Heading,Some(ICE))?;
     text(root,"Offline model · Refresh does not calculate. No automatic game actions.",TextStyle::Muted,None)?;
-    let pane=PLANNER_PANE.get();
+    let pane=crate::account_state(|owned|owned.planner_pane.get());
     let nav=row()?;
     for (tag,label,p) in [(Hook::PlannerStrategyPane,"Strategy",PlannerPane::Strategy),
         (Hook::PlannerForecastPane,"MAX forecast",PlannerPane::Forecast),
@@ -235,22 +234,22 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         draft.action_button(&nav,tag,label,pane==p,false)?;
     }
     root.insert(&nav,None);
-    let objective=PLANNER_OBJECTIVE.get();
+    let objective=crate::account_state(|owned|owned.planner_objective.get());
     let current=match planner_context(t){
         Ok(c)=>c,
         Err(e)=>{
-            PLANNER.with_borrow_mut(|w|w.observe(None));
+            crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.observe(None)));
             text(root,"Planner reference estimate unavailable.",TextStyle::Body,Some(GOLD))?;
             text(root,&planner_reason(e),TextStyle::Muted,None)?;
             draft.planner_form(root,pane==PlannerPane::Strategy)?;
             return Ok(());
         }
     };
-    PLANNER.with_borrow_mut(|w|w.observe(Some(&current)));
-    let index=PLANNER_PAYBACK.get();
+    crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.observe(Some(&current))));
+    let index=crate::account_state(|owned|owned.planner_payback.get());
     // A compact preview of the exact retained result, never of the draft.
     // Leave detailed tables below the editable form.
-    PLANNER.with_borrow(|w|->Result<(),String>{
+    crate::account_state(|owned|crate::read_field(&owned.planner,|w|->Result<(),String>{
         let (r,outdated)=match w.view(Some(&current)){
             planner::View::Empty=>return Ok(()),
             planner::View::Current(r)=>(r,false),
@@ -276,7 +275,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             divider(root)?;
         }
         Ok(())
-    })?;
+    }))?;
     draft.planner_form(root,pane==PlannerPane::Strategy)?;
     let task=match pane{
         PlannerPane::Strategy=>planner::Task::Strategy(objective),
@@ -294,7 +293,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             draft.calculation_button(root,Hook::PlannerCalculate,"Calculate strategy",true,allowed)?;
         },
         PlannerPane::Forecast=>{
-            let (ready,frozen)=PLANNER.with_borrow(|w|(planner::max_ready(w,&current),planner::frozen_max_ready(w,&current)));
+            let (ready,frozen)=crate::account_state(|owned|crate::read_field(&owned.planner,|w|(planner::max_ready(w,&current),planner::frozen_max_ready(w,&current))));
             if current.remaining().count()==0{
                 text(root,"Current account already MAX.",TextStyle::Body,Some(GREEN))?;
             }else if !ready{
@@ -323,7 +322,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
     }
     if !allowed{text(root,"Choose a shorter horizon: synchronous work limit.",TextStyle::Body,Some(GOLD))?;}
     text(root,"Both cooldowns initially ready; network delay excluded.",TextStyle::Muted,None)?;
-    if ECONOMY_DETAILS.get(){
+    if crate::account_state(|owned|owned.economy_details.get()){
         text(root,&lf!("Work bound: {} / {} simulated actions","Оценка нагрузки: {} / {} действий модели",grouped(u128::from(bound)),grouped(u128::from(planner::INTERACTIVE_ACTION_LIMIT))),TextStyle::Muted,None)?;
     }
     divider(root)?;
@@ -344,7 +343,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             PlannerPane::Payback=>planner_payback_result(root,r,index),
         }
     };
-    PLANNER.with_borrow(|w|{
+    crate::account_state(|owned|crate::read_field(&owned.planner,|w|{
         match w.view(Some(&current)){
             planner::View::Empty=>{
                 text(root,"Planner reference snapshot",TextStyle::Label,None)?;
@@ -376,7 +375,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             }
         }
         Ok::<(),String>(())
-    })?;
+    }))?;
     Ok(())
 }
 pub(crate) fn planner_press(tag:Hook)->Result<(),String>{
@@ -384,7 +383,7 @@ pub(crate) fn planner_press(tag:Hook)->Result<(),String>{
     if matches!(tag,Hook::PlannerCalculate|Hook::PlannerForecastCalculate|Hook::PlannerFrozenMaxCalculate|Hook::PlannerPaybackCalculate0|Hook::PlannerPaybackCalculate1|Hook::PlannerPaybackCalculate2|Hook::PlannerPaybackCalculate3)&&!require_applied(){return Ok(());}
     use optimizer::Objective;
     let edit=match tag{
-        Hook::PlannerHits|Hook::PlannerCoins|Hook::PlannerMax if PLANNER_PANE.get()==PlannerPane::Strategy=>Some(Edit::Goal(match tag{Hook::PlannerHits=>Objective::Hits,Hook::PlannerCoins=>Objective::Coins,_=>Objective::FastestMax})),
+        Hook::PlannerHits|Hook::PlannerCoins|Hook::PlannerMax if crate::account_state(|owned|owned.planner_pane.get())==PlannerPane::Strategy=>Some(Edit::Goal(match tag{Hook::PlannerHits=>Objective::Hits,Hook::PlannerCoins=>Objective::Coins,_=>Objective::FastestMax})),
         Hook::PlannerIntervalDown=>Some(Edit::Step(Field::Interval,-1)),
         Hook::PlannerIntervalUp=>Some(Edit::Step(Field::Interval,1)),
         Hook::PlannerHorizonDown=>Some(Edit::Step(Field::Horizon,-1)),
@@ -396,19 +395,19 @@ pub(crate) fn planner_press(tag:Hook)->Result<(),String>{
     };
     if let Some(edit)=edit{return scenario_edit(edit);}
     match tag{
-        Hook::PlannerStrategyPane=>PLANNER_PANE.set(PlannerPane::Strategy),
-        Hook::PlannerForecastPane=>PLANNER_PANE.set(PlannerPane::Forecast),
-        Hook::PlannerPaybackPane=>PLANNER_PANE.set(PlannerPane::Payback),
-        Hook::PlannerFindMax if PLANNER_PANE.get()==PlannerPane::Forecast=>{
-            scenario_edit(Edit::Goal(Objective::FastestMax))?;PLANNER_PANE.set(PlannerPane::Strategy);
+        Hook::PlannerStrategyPane=>crate::account_state(|owned|owned.planner_pane.set(PlannerPane::Strategy)),
+        Hook::PlannerForecastPane=>crate::account_state(|owned|owned.planner_pane.set(PlannerPane::Forecast)),
+        Hook::PlannerPaybackPane=>crate::account_state(|owned|owned.planner_pane.set(PlannerPane::Payback)),
+        Hook::PlannerFindMax if crate::account_state(|owned|owned.planner_pane.get())==PlannerPane::Forecast=>{
+            scenario_edit(Edit::Goal(Objective::FastestMax))?;crate::account_state(|owned|owned.planner_pane.set(PlannerPane::Strategy));
         },
-        Hook::PlannerPayback0|Hook::PlannerPayback1|Hook::PlannerPayback2|Hook::PlannerPayback3 if PLANNER_PANE.get()==PlannerPane::Payback=>{
-            PLANNER_PAYBACK.set(match tag{Hook::PlannerPayback0=>0,Hook::PlannerPayback1=>1,Hook::PlannerPayback2=>2,_=>3});
+        Hook::PlannerPayback0|Hook::PlannerPayback1|Hook::PlannerPayback2|Hook::PlannerPayback3 if crate::account_state(|owned|owned.planner_pane.get())==PlannerPane::Payback=>{
+            crate::account_state(|owned|owned.planner_payback.set(match tag{Hook::PlannerPayback0=>0,Hook::PlannerPayback1=>1,Hook::PlannerPayback2=>2,_=>3}));
         },
-        Hook::PlannerFrozenMaxCalculate if PLANNER_PANE.get()==PlannerPane::Forecast=>{
-            let current=TRACKER.with_borrow(|t|planner_context(&t.view())).ok();
+        Hook::PlannerFrozenMaxCalculate if crate::account_state(|owned|owned.planner_pane.get())==PlannerPane::Forecast=>{
+            let current=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|planner_context(&t.view()))).ok();
             let ticket=perf_begin();
-            let result=PLANNER.with_borrow_mut(|w|w.calculate_frozen_max(current.as_ref()));
+            let result=crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.calculate_frozen_max(current.as_ref())));
             perf_task(ticket,planner::Task::MaxForecast,&result,true);
             match result{
                 Ok(planner::RunStatus::Computed{actions})=>write(Level::Info,&format!("Snowball Lab: frozen MAX calculation actions={actions}")),
@@ -418,18 +417,18 @@ pub(crate) fn planner_press(tag:Hook)->Result<(),String>{
             }
         },
         Hook::PlannerCalculate|Hook::PlannerForecastCalculate|Hook::PlannerPaybackCalculate0|Hook::PlannerPaybackCalculate1|Hook::PlannerPaybackCalculate2|Hook::PlannerPaybackCalculate3=>{
-            let task=match (PLANNER_PANE.get(),tag){
-                (PlannerPane::Strategy,Hook::PlannerCalculate)=>planner::Task::Strategy(PLANNER_OBJECTIVE.get()),
+            let task=match (crate::account_state(|owned|owned.planner_pane.get()),tag){
+                (PlannerPane::Strategy,Hook::PlannerCalculate)=>planner::Task::Strategy(crate::account_state(|owned|owned.planner_objective.get())),
                 (PlannerPane::Forecast,Hook::PlannerForecastCalculate)=>planner::Task::MaxForecast,
                 (PlannerPane::Payback,tag)=>{
                     let i=match tag{Hook::PlannerPaybackCalculate0=>0,Hook::PlannerPaybackCalculate1=>1,
                         Hook::PlannerPaybackCalculate2=>2,Hook::PlannerPaybackCalculate3=>3,_=>return Ok(())};
-                    if i!=PLANNER_PAYBACK.get(){return Ok(());}
+                    if i!=crate::account_state(|owned|owned.planner_payback.get()){return Ok(());}
                     planner::Task::Payback(i)
                 },
                 _=>return Ok(()),
             };
-            let c=TRACKER.with_borrow(|t|planner_context(&t.view()));
+            let c=crate::account_state(|owned|crate::read_field(&owned.tracker,|t|planner_context(&t.view())));
             match c{
                 Ok(c)=>{
                     if task==planner::Task::MaxForecast&&c.remaining().count()==0{return update(Hook::Economy);}
@@ -437,10 +436,10 @@ pub(crate) fn planner_press(tag:Hook)->Result<(),String>{
                         if c.remaining().levels[i]==0{return update(Hook::Economy);}
                     }
                     let ticket=perf_begin();
-                    let result=PLANNER.with_borrow_mut(|w|match task{
+                    let result=crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|match task{
                         planner::Task::Strategy(o)=>w.calculate_strategy_interactive(c,o),
                         _=>w.calculate_interactive(c,task),
-                    });
+                    }));
                     perf_task(ticket,task,&result,false);
                     match result{
                         Ok(planner::RunStatus::Computed{actions})=>write(Level::Info,&format!("Snowball Lab: planner calculation actions={actions}")),
@@ -450,7 +449,7 @@ pub(crate) fn planner_press(tag:Hook)->Result<(),String>{
                         Err(_)=>notify("Planner calculation unavailable."),
                     }
                 },
-                Err(_)=>{PLANNER.with_borrow_mut(|w|w.observe(None));notify("Planner calculation unavailable.");}
+                Err(_)=>{crate::account_state(|owned|crate::mutate_field(&owned.planner,|w|w.observe(None)));notify("Planner calculation unavailable.");}
             }
         },
         _=>return Ok(()),
