@@ -1,17 +1,33 @@
-# ❄️ Snowball Lab 2.2.1-rc.2 — Native live-update continuity
+# ❄️ Snowball Lab 2.2.1-rc.2 — A more refined experience
 
-**Published prerelease (2026-12-15).** RC.2 keeps the native Overview controls mounted during compatible live observations, updating changed values and progress through the existing node APIs. Primary navigation uses a persistent native Segmented Control, with Refresh alongside it. Secondary navigation, filters, chart modes and Planner/Endgame choices use the same native control, with existing button fallback if unavailable. The maintainer observed no tab selection animation in the prior host build; no animation is claimed. No guest frame timer, simulated number tween, whole-screen animation or new animation API. CI #187 passed, but host screenshots showed crowded navigation and wrapped secondary labels. CI #188 improved separation but multiword labels still wrapped and overlapped archive text. A focused follow-up uses single-word native-only EN/RU labels, preserves complete descriptions, groups Session controls, reduces redundant dividers, and harmonizes metric and supporting text. CI #189 host screenshots confirmed single-line visible English controls and no previous archive overlap; final polish aligns cumulative Analytics metrics, groups receipt metadata and improves spacing and upgrade-effect readability. CI #190 passed and the maintainer accepted the sampled visual checks and all seven agreed functional checks, including Russian presentation, navigation, live updates and scenario Apply. Subsequent Wide Trends screenshots revealed coarse rectangular SVG fragments. The focused correction retains the bounded palette, simplifies connected near-straight fragments within quantization tolerance, and uses small occupied-cell marks for genuinely complex fragments. CI #191 passed; three subsequent host screenshots (Wide 24h, Wide All, Compact All) confirm the observed rectangular fragments are gone. Minor tile-seam variation and finite-resolution limits remain. Actual host interpolation is not promised. The published RC.1 remains available. Stable [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) and its installation URL remain unchanged. RC.2 was published after the verified release workflow and maintainer approval. The tagged binary passed its own CI and asset checks; exact released binary has not separately been host-tested.
+RC.2 builds on the redesign introduced in RC.1, with cleaner navigation, more consistent layouts, improved live updates and better-looking leaderboard charts.
 
-- Redesigned desktop navigation, account overview, leaderboard tables, session history and economy screens. Native progress, sliders, dropdowns, switches and explicit scenario Apply.
-- Overview and Shop show known upgrade effects and levels without requiring a current shop quote solely to display progress. An eligible reference shovel effect is labelled as such; observed offers still require matching evidence.
-- Planner shows a compact preview of the retained calculation above the editor, including original inputs and outdated state. Calculate remains explicit. Endgame keeps its applied projection separate from draft settings.
-- Saved analytics shows recorded financial totals above balance history, with independent chart period and axis choices; observation order is the default, elapsed time remains available. Cumulative totals are not lifetime history.
-- Optional live updates on Overview and the latest Session Segments page, enabled through a native switch for the open panel (below Overview statistics, or after Session Review timezone controls). No polling, game commands or background heavy calculations.
-- English/Russian presentation, native plugin settings and shortcut editor (session opt-in), local/UTC session timestamps and guest performance diagnostics.
-- Account-owned state, typed observation/storage results, generation-scoped callbacks and shared pure gameplay scheduling across the two existing model contracts.
+## What's new since RC.1
 
-**Host requirement:** Current rolling Prerelease Sunbird/Phoenix desktop with native `settings.define-shortcuts`. Published stable v0.8.2 lacks this import; do not install this candidate on that host. Candidate uses the pinned SDK main revision `1bdb51fca03045775a9509744d8b0505ead288ba`, Rust nightly required by upstream and Binaryen 134.a. The version floor is metadata; RC.2 CI #190 passed the agreed desktop host acceptance; the subsequent CI #191 Trends correction passed the targeted visual check. This is not exhaustive platform coverage. Windows desktop is the tested development environment; Linux/macOS are not independently verified. Older host compatibility is not a goal.
+- **Cleaner navigation.** Native tab and segmented controls now unify navigation, filters and chart settings across the plugin. Refresh sits alongside the main tabs.
+- **A more consistent interface.** Refined spacing, shorter control labels in English and Russian, and clearer visual hierarchy across Overview, Leaderboard, Session, Economy and Diagnostics.
+- **Improved live updates.** Overview updates its existing statistics and progress bars in place whenever possible, rather than rebuilding the entire screen for routine changes.
+- **Clearer session analytics.** Recorded earnings, spending, net observed flow and purchases now have dedicated metrics. Chart and archive controls are easier to scan.
+- **Refined leaderboard charts.** Fixed thick rectangular artifacts in Wide and Compact trend charts while retaining the bounded SVG renderer.
+- **Polished economy screens.** More consistent balance and upgrade displays, with clearer Planner and Endgame scenario controls.
 
-The observer, account-scoped storage identity and economy model contracts are preserved. Update in place after closing Phoenix normally and backing up plugin storage. No automatic game actions, new grants, or history import. SVG limitations and the text fallback remain documented; slider endpoint clipping is host-owned. This prerelease does not update the stable installation URL.
+## Installation
 
-See [current candidate handoff](https://github.com/01M/snowball-lab/blob/main/wasm/NEXT.md), [integration audit](https://github.com/01M/snowball-lab/blob/main/wasm/SUNBIRD_INTEGRATION.md) and [user guide](https://github.com/01M/snowball-lab/blob/main/USER_GUIDE.md) for details.
+> [!IMPORTANT]
+> This is a prerelease for a compatible **Sunbird/Phoenix Prerelease** desktop build. Sunbird stable 0.8.2 does not support the required native shortcut API. Stable users should stay on [Snowball Lab 2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0).
+
+Use the plugin manager's **+ URL** option with the prerelease channel:
+
+```text
+https://raw.githubusercontent.com/01M/snowball-lab/distribution-prerelease/snowball-lab.wasm
+```
+
+Already using RC.1? Update the existing plugin in place to preserve your history. You can also [download the WASM directly](https://github.com/01M/snowball-lab/releases/download/v2.2.1-rc.2/snowball-lab.wasm).
+
+## Good to know
+
+- Existing history, storage format and economy calculations are unchanged. Snowball Lab remains a passive analytics plugin.
+- Charts are approximate; if SVG charts become blank, switch to Text mode.
+- Tested on Windows with Sunbird Prerelease. Linux and macOS have not been independently verified.
+
+[User guide](https://github.com/01M/snowball-lab/blob/main/USER_GUIDE.md) · [Full changelog](https://github.com/01M/snowball-lab/blob/main/CHANGELOG.md) · [Report an issue](https://github.com/01M/snowball-lab/issues/new/choose)

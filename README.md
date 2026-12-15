@@ -86,7 +86,7 @@ Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/late
 
 ### Prerelease channel
 
-For users on current compatible Sunbird/Phoenix **Prerelease**, Snowball Lab [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) is the selected release for the separate **+ URL** channel (see [NEXT.md](wasm/NEXT.md) for synchronization status):
+For users on current compatible Sunbird/Phoenix **Prerelease**, Snowball Lab [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) is available through the separate **+ URL** channel:
 
 ```text
 https://raw.githubusercontent.com/01M/snowball-lab/distribution-prerelease/snowball-lab.wasm
