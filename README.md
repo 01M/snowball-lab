@@ -86,13 +86,13 @@ Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/late
 
 ### Prerelease channel
 
-For users on current compatible Sunbird/Phoenix **Prerelease**, Snowball Lab [2.2.1-rc.1](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.1) is also available through **+ URL**:
+For users on current compatible Sunbird/Phoenix **Prerelease**, Snowball Lab [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) is the selected release for the separate **+ URL** channel (see [NEXT.md](wasm/NEXT.md) for synchronization status):
 
 ```text
 https://raw.githubusercontent.com/01M/snowball-lab/distribution-prerelease/snowball-lab.wasm
 ```
 
-This separate channel mirrors the exact verified, published RC binary; no rebuild is performed. Choose one channel and update the existing plugin in place, preserving history. Reinstall using the same chosen URL to obtain a subsequently distributed release. Published Sunbird stable 0.8.2 lacks the RC's native shortcut API; use the stable link above on that host. Direct [WASM download](https://github.com/01M/snowball-lab/releases/download/v2.2.1-rc.1/snowball-lab.wasm) remains available for manual file installation.
+This separate channel mirrors the exact verified, published RC binary; no rebuild is performed. Choose one channel and update the existing plugin in place, preserving history. Reinstall using the same chosen URL to obtain a subsequently distributed release. Published Sunbird stable 0.8.2 lacks the RC's native shortcut API; use the stable link above on that host. Direct [WASM download](https://github.com/01M/snowball-lab/releases/download/v2.2.1-rc.2/snowball-lab.wasm) remains available for manual file installation.
 
 ### Start playing
 
@@ -137,7 +137,7 @@ Want to explore the source, build the plugin yourself or understand how its numb
 | Project direction | [Roadmap](wasm/ROADMAP.md), [changelog](CHANGELOG.md) |
 | Historical evidence | [Release records](wasm/RELEASE_VALIDATION.md), [redesign log](wasm/REDESIGN_WORKING_NOTES.md), [experiments](experiments/README.md), [benchmarks](benchmarks/README.md) |
 
-> **Stable vs development:** [v2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) is the published stable release. The published [2.2.1-rc.1 prerelease](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.1) introduces redesigned screens, explicit scenario Apply, optional live updates and a simplified architecture. Its current artifact, test evidence and host requirements are in [NEXT.md](wasm/NEXT.md). In particular, 2.2.1-rc.1 needs Sunbird Prerelease with the native shortcut import; the published Sunbird 0.8.2 is not sufficient. The stable URL remains unchanged; the separate [Prerelease channel](#prerelease-channel) serves the verified RC.
+> **Stable vs development:** [v2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) is the published stable release. The published [2.2.1-rc.2 prerelease](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) introduces redesigned screens, explicit scenario Apply, optional live updates and a simplified architecture. Its current artifact, test evidence and host requirements are in [NEXT.md](wasm/NEXT.md). In particular, 2.2.1-rc.2 needs Sunbird Prerelease with the native shortcut import; the published Sunbird 0.8.2 is not sufficient. The stable URL remains unchanged; the separate [Prerelease channel](#prerelease-channel) serves the verified RC.
 
 The historical, unmaintained [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available as a separate legacy implementation.
 
