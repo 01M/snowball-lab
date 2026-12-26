@@ -6,13 +6,13 @@ For installation, use the [user guide](../USER_GUIDE.md). This guide covers sour
 
 | Track | Status |
 | --- | --- |
-| Stable | [v2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) remains Latest and is served by the [Stable URL](https://raw.githubusercontent.com/01M/snowball-lab/distribution/snowball-lab.wasm). |
+| Stable | [v2.2.1](https://github.com/01M/snowball-lab/releases/tag/v2.2.1) is Latest and is served by the [Stable URL](https://raw.githubusercontent.com/01M/snowball-lab/distribution/snowball-lab.wasm). |
 | Prerelease | [v2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) is served by the separate [prerelease URL](https://raw.githubusercontent.com/01M/snowball-lab/distribution-prerelease/snowball-lab.wasm). |
-| Source on `main` | 2.2.1, prepared for Stable. Tag creation and publication require separate approvals. See [NEXT.md](NEXT.md) for the current build and checks. |
+| Source on `main` | The [v2.2.1 tag](https://github.com/01M/snowball-lab/tree/v2.2.1) is the published source. Later commits record the release inventory, checks and documentation. |
 
-The maintainer accepted the [CI #190](https://github.com/01M/snowball-lab/actions/runs/49422005940) functional checks and the [CI #191](https://github.com/01M/snowball-lab/actions/runs/49423697644) Trends correction on Sunbird Prerelease. The [acceptance record](https://github.com/01M/snowball-lab/blob/8c0dd0854efe78191bbdc03eda6d8e04ccac9df7/wasm/NEXT.md) distinguishes those artifacts from the tagged RC.2 binary. Verify the exact Stable draft on current Sunbird Stable.
+The [2026 release record](NEXT.md) covers the exact published component, client evidence on Sunbird Prerelease and interface checks on Sunbird Stable. The [earlier acceptance record](https://github.com/01M/snowball-lab/blob/8c0dd0854efe78191bbdc03eda6d8e04ccac9df7/wasm/NEXT.md) covers the functional checks and Trends correction before RC.2.
 
-Use [NEXT.md](NEXT.md) for current acceptance and publication gates, [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md) for historical 2.2.0 evidence, [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md) for audit history, and [CHANGELOG.md](../CHANGELOG.md) for version history. See [Planner](PLANNER.md), [Optimizer](OPTIMIZER.md), [Forecast](FORECAST.md), [Endgame](ENDGAME.md), [Performance](PERFORMANCE.md) and [Architecture](../ARCHITECTURE.md) for methodology and limits.
+See [RELEASE_VALIDATION.md](RELEASE_VALIDATION.md) for historical 2.2.0 evidence, [ECONOMY_AUDIT.md](ECONOMY_AUDIT.md) for audit history, and [CHANGELOG.md](../CHANGELOG.md) for version history. See [Planner](PLANNER.md), [Optimizer](OPTIMIZER.md), [Forecast](FORECAST.md), [Endgame](ENDGAME.md), [Performance](PERFORMANCE.md) and [Architecture](../ARCHITECTURE.md) for methodology and limits.
 
 ## Before updating
 
@@ -28,13 +28,13 @@ See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for historical stable release e
 
 - PowerShell 7 and Git
 - Rust via rustup, with the Windows MSVC linker (Visual Studio Build Tools if needed)
-- Binaryen's `wasm-opt` on PATH (134.a for the current candidate)
+- Binaryen's `wasm-opt` on PATH (134.a for 2.2.1)
 - Python 3.11+ for manifest and release tools
 - Authenticated GitHub CLI and Rust documentation for release-specific operations
 
 The build pins [Sunbird SDK revision 1bdb51fca](https://github.com/sunbird-tools/sunbird/tree/1bdb51fca03045775a9509744d8b0505ead288ba), Rust `nightly-2026-11-20` and, in CI, Binaryen `version_134.a`. The SDK still reports 0.8.2 and includes `settings.define-shortcuts`. Published Sunbird Desktop 0.8.2 lacks the import, which the component needs even with shortcuts off.
 
-[Sunbird Desktop 0.8.3](https://github.com/sunbird-tools/sunbird/blob/v0.8.3/wit/settings.wit#L50-L80) is the first compatible Stable by interface. The [loader compares build strings lexicographically](https://github.com/sunbird-tools/sunbird/blob/v0.8.8/crates/runtime/src/update.rs#L720-L727), so `min_sunbird` is the first compatible Stable build prefix `2026.12.14.2141`. A value like `0.8.3` would also admit the older date-based builds. The floor can exclude earlier experimental hosts with the API. Use current Stable ([0.8.8 on 2026-12-26](https://github.com/sunbird-tools/sunbird/releases/tag/v0.8.8)) with its supported Phoenix client. The published RC components passed interface checks against 0.8.3 through 0.8.8. Client acceptance remains a separate check.
+[Sunbird Desktop 0.8.3](https://github.com/sunbird-tools/sunbird/blob/v0.8.3/wit/settings.wit#L50-L80) is the first compatible Stable by interface. The [loader compares build strings lexicographically](https://github.com/sunbird-tools/sunbird/blob/v0.8.8/crates/runtime/src/update.rs#L720-L727), so `min_sunbird` is the first compatible Stable build prefix `2026.12.14.2141`. A value like `0.8.3` would also admit the older date-based builds. The floor can exclude earlier experimental hosts with the API. Use current Stable ([0.8.8 on 2026-12-26](https://github.com/sunbird-tools/sunbird/releases/tag/v0.8.8)) with its supported Phoenix client. The published Stable and RC components passed interface checks against 0.8.3 through 0.8.8. Client acceptance remains a separate check.
 
 For older SDK comparisons and experiments see the [integration audit](SUNBIRD_INTEGRATION.md) and [working notes](REDESIGN_WORKING_NOTES.md).
 
@@ -139,36 +139,39 @@ The [release checklist](RELEASE_CHECKLIST.md) preserves the initial end-to-end s
 
 ### Stable build identity
 
-Prepare `wasm/licenses/v2.2.1.json` only after the authorized tag has produced its successful **Release draft** run. The stable workflow supplies `snowball-lab.wasm` and `SHA256SUMS.txt`. The `snowball-release-identity` artifact and [release_identity.py](tools/release_identity.py) CLI are RC-only. Never copy an RC identity, package list, checksum or notice ZIP.
+The [2.2.1 inventory](licenses/v2.2.1.json) and [public archive](https://github.com/01M/snowball-lab/releases/download/v2.2.1/THIRD_PARTY_LICENSES.zip) record the completed [tagged build](https://github.com/01M/snowball-lab/actions/runs/51947503493/job/160611710009). Use the [release hashes](NEXT.md#published-files) to check existing downloads.
 
-1. From the repository root, confirm the unpublished draft is for `v2.2.1` and has the prerelease flag off. Check the Release draft run's head SHA against `git rev-parse 'v2.2.1^{commit}'`. Record the numeric run ID and the successful `build / build` job ID for the attempt that supplied the draft.
+The following procedure is for a **new, approved Stable draft**. Set `$tag` to its exact `vX.Y.Z` tag and use the matching source and toolchain. Prepare `wasm/licenses/<tag>.json` after the successful **Release draft** run. The stable workflow supplies `snowball-lab.wasm` and `SHA256SUMS.txt`. The `snowball-release-identity` artifact and [release_identity.py](tools/release_identity.py) CLI are RC-only. Never copy an RC identity, package list, checksum or notice ZIP.
+
+1. From the repository root, confirm the unpublished draft is for `$tag` and has the prerelease flag off. Check the Release draft run's head SHA against `git rev-parse "${tag}^{commit}"`. Record the numeric run ID and the successful `build / build` job ID for the attempt that supplied the draft.
 2. Download `snowball-wasm` from that run and both draft assets into separate fresh directories. Compare them byte for byte. Check the component header, length, SHA-256 against the single checksum line, and both asset digests against GitHub. Run `check_manifest.py` from the tagged source on that exact WASM with the tagged `wasm/Cargo.toml`.
-3. Inspect the complete job log, including **Build optimized WASM**. Strip only the Actions job, step and timestamp prefixes. Pass the clean text to `guest_packages(log, "2.2.1")` from the tagged identity module. It finds the single `plugin-pack` invocation, excludes the preceding host build and checks for SDK and guest compilation. Review the registry entries including guest build dependencies. Stop on a missing, truncated or ambiguous log. There is no predetermined package count.
+3. Inspect the complete job log, including **Build optimized WASM**. Strip only the Actions job, step and timestamp prefixes. Pass the clean text to `guest_packages(log, version)` from the tagged identity module. It finds the single `plugin-pack` invocation, excludes the preceding host build and checks for SDK and guest compilation. Review the registry entries including guest build dependencies. Stop on a missing, truncated or ambiguous log. There is no predetermined package count.
 4. Create a fresh UTF-8 JSON object with the fields below. Compare every value with the tagged build before collecting notices.
 
 | Fields | Source |
 | --- | --- |
-| `repository`, `tag`, `source_commit` | `01M/snowball-lab`, `v2.2.1` and the full resolved tag commit |
+| `repository`, `tag`, `source_commit` | `01M/snowball-lab`, the full tag name and the resolved tag commit |
 | `run_id`, `build_job_id` | Numeric Release draft run and build job IDs |
 | `wasm_size`, `wasm_sha256` | Draft component length in bytes and lowercase SHA-256 hex without a prefix |
-| `sdk_commit` | Full pin from `git show v2.2.1:wasm/build.ps1`, cross-checked against the build log |
-| `rust_toolchain`, `rust_commit` | Tagged Rust nightly selector and full `commit-hash` from `rustc +nightly-2026-11-20 --version --verbose`, matched to the logged compiler |
+| `sdk_commit` | Full pin from `git show "${tag}:wasm/build.ps1"`, cross-checked against the build log |
+| `rust_toolchain`, `rust_commit` | Tagged Rust nightly selector and full `commit-hash` from `rustc "+$toolchain" --version --verbose`, matched to the logged compiler |
 | `scope`, `packages` | `SCOPE` and the returned package array from `release_identity.py` |
 
-For the inventory step, set `$buildJob` to the verified job ID. This PowerShell 7 example prints only the scope and packages. Keep the complete log available for review.
+For the inventory step, set `$buildJob` to the verified job ID and `$toolchain` to the tagged Rust selector. This PowerShell 7 example prints only the scope and packages. Keep the complete log available for review.
 
 ```powershell
+if ($tag -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Set the approved Stable tag first' }
 $jobLog = gh run view --repo 01M/snowball-lab --job $buildJob --log
 if ($LASTEXITCODE -ne 0 -or -not $jobLog) { throw 'Missing tag build log' }
-$cleanLog = $jobLog -replace '^[^\t]*\t[^\t]*\t[0-9T.:-]+Z ', ''
+$cleanLog = $jobLog -replace '^[^\t]*\t[^\t]*\t\uFEFF?[0-9T.:-]+Z ', ''
 $extractInventory = @'
 import json, sys
 sys.path.insert(0, 'wasm/tools')
 from release_identity import SCOPE, guest_packages
-packages = guest_packages(sys.stdin.read(), '2.2.1')
+packages = guest_packages(sys.stdin.read(), sys.argv[1])
 print(json.dumps(dict(scope=SCOPE, packages=packages), indent=2))
 '@
-$cleanLog | python -B -X utf8 -c $extractInventory
+$cleanLog | python -B -X utf8 -c $extractInventory ($tag.Substring(1))
 if ($LASTEXITCODE -ne 0) { throw 'Guest inventory failed' }
 ```
 
@@ -177,11 +180,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Guest inventory failed' }
 Use an authenticated GitHub CLI, the matching local tag and Rust documentation for the pinned compiler. The collector downloads the draft assets and published dependency sources and checks them against the manifest and registry. A failed check, missing `COPYRIGHT-library.html` or incomplete inventory blocks upload.
 
 ```powershell
-$manifest = './wasm/licenses/v2.2.1.json'
+$manifest = "./wasm/licenses/$tag.json"
 if (-not (Test-Path -LiteralPath $manifest)) { throw 'Create the exact draft manifest first' }
-rustup component add rust-docs --toolchain nightly-2026-11-20
+rustup component add rust-docs --toolchain $toolchain
 if ($LASTEXITCODE -ne 0) { throw 'Pinned Rust documentation unavailable' }
-$work = Join-Path $env:TEMP ("snowball-v2.2.1-" + [guid]::NewGuid().ToString("N"))
+$work = Join-Path $env:TEMP ("snowball-$tag-" + [guid]::NewGuid().ToString("N"))
 $bundle = Join-Path $work 'THIRD_PARTY_LICENSES.zip'
 python ./wasm/tools/collect_notices.py --manifest $manifest --out $bundle
 if ($LASTEXITCODE -ne 0) { throw 'Notice collection failed' }
@@ -191,15 +194,15 @@ Get-FileHash -LiteralPath $bundle -Algorithm SHA256
 Review `BUILD-IDENTITY.json`, `DEPENDENCIES.json`, source archives, notices and pinned source references inside the ZIP. Keep the exact basename `THIRD_PARTY_LICENSES.zip`. After review, confirm the matching Stable release is still a draft and attach the ZIP once without overwriting existing assets.
 
 ```powershell
-$draft = gh release view v2.2.1 --repo 01M/snowball-lab --json tagName,isDraft,isPrerelease | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0 -or $draft.tagName -cne 'v2.2.1' -or -not $draft.isDraft -or $draft.isPrerelease) { throw 'Expected Stable draft' }
-gh release upload v2.2.1 $bundle --repo 01M/snowball-lab
+$draft = gh release view $tag --repo 01M/snowball-lab --json tagName,isDraft,isPrerelease | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $draft.tagName -cne $tag -or -not $draft.isDraft -or $draft.isPrerelease) { throw 'Expected Stable draft' }
+gh release upload $tag $bundle --repo 01M/snowball-lab
 if ($LASTEXITCODE -ne 0) { throw 'Draft notice upload failed' }
 ```
 
 ## Pre-publication verification
 
-Run the tooling tests and verify the three uploaded assets from the repository root.
+From the repository root, run the tooling tests and verify the three uploaded assets using the manifest above. The Stable verifier requires an unpublished draft.
 
 ```powershell
 python ./wasm/tools/test_release_identity.py -v

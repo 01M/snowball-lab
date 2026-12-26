@@ -10,7 +10,9 @@ The 2.2.1 source and both published release candidates pin [Sunbird SDK 0.8.2, r
 
 The published prereleases have independent guest build inventories and notice archives. The [RC.1 workflow](https://github.com/01M/snowball-lab/actions/runs/49387562402) prepared the [RC.1 bundle](https://github.com/01M/snowball-lab/releases/download/v2.2.1-rc.1/THIRD_PARTY_LICENSES.zip). The [RC.2 workflow](https://github.com/01M/snowball-lab/actions/runs/49425562609) prepared the [RC.2 bundle](https://github.com/01M/snowball-lab/releases/download/v2.2.1-rc.2/THIRD_PARTY_LICENSES.zip). The [prerelease selection](wasm/prerelease-channel.json) records the current RC tag, source commit and hashes.
 
-For Stable, the [release workflow](.github/workflows/release.yml) prepares the draft WASM and checksum. The separate Stable manifest and `THIRD_PARTY_LICENSES.zip` must come from the exact tagged build. Follow the [release procedure](wasm/README.md#release-specific-notices) to review the guest compiler log, collect the package notices and sources, and verify all three assets before publication. Never substitute either RC inventory or archive. See [NEXT.md](wasm/NEXT.md) for the actual release status.
+The [Stable 2.2.1 archive](https://github.com/01M/snowball-lab/releases/download/v2.2.1/THIRD_PARTY_LICENSES.zip) was collected separately from the [tagged build](https://github.com/01M/snowball-lab/actions/runs/51947503493/job/160611710009). The [Stable manifest](wasm/licenses/v2.2.1.json) identifies the released WASM and the 43 registry packages compiled during the guest build, including build dependencies. The archive contains their source packages and notices, the tagged project notices and the pinned Rust toolchain notices.
+
+See the [collection and verification procedure](wasm/README.md#release-specific-notices) and [published file hashes](wasm/NEXT.md#published-files).
 
 ## Earlier SDK revisions
 

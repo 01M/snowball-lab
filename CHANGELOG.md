@@ -2,7 +2,9 @@
 
 Development entries record evidence at their named versions. The current status is in [NEXT.md](wasm/NEXT.md). Published release notes are on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
 
-## 2.2.1 — Your season in review (unreleased)
+## 2.2.1 — Your season in review (2026-12-26)
+
+[Stable release](https://github.com/01M/snowball-lab/releases/tag/v2.2.1) · [Verified distribution](https://github.com/01M/snowball-lab/actions/runs/51949608768) · Final release for Snowsgiving 2026
 
 - Bring together the [RC.1](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.1) redesign and [RC.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) refinements across all five screens. Highlights include native navigation and shortcuts, optional live updates, clearer balance and leaderboard charts, cumulative spending and earnings, local or UTC session timestamps, and explicit scenario controls.
 - Require Sunbird Desktop 0.8.3 or later on a supported Phoenix build. The manifest uses the corresponding Sunbird build timestamp, `2026.12.14.2141`, for the native shortcut API.

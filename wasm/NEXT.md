@@ -1,38 +1,34 @@
 # Current handoff for main
 
-**2026-12-26 · [Snowball Lab 2.2.1](https://github.com/01M/snowball-lab/tree/v2.2.1) is an unpublished Stable draft.** Tag creation was approved. Publication still needs separate, explicit owner approval after the client check. [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) is Latest. The [prerelease channel](prerelease-channel.json) still serves [RC.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2).
+**2026-12-26 · [Snowball Lab 2.2.1 Stable](https://github.com/01M/snowball-lab/releases/tag/v2.2.1) is Latest.** Published at 12:45 UTC with owner approval. The 2026 season is closed. No release tasks remain.
 
-## Exact draft
+## Published files
 
-- Annotated tag `v2.2.1` resolves to [78c73b9](https://github.com/01M/snowball-lab/commit/78c73b9d2bf6570fc86923e7e9b012021c539eab). [Release draft #6](https://github.com/01M/snowball-lab/actions/runs/51947503493) passed validation, [build](https://github.com/01M/snowball-lab/actions/runs/51947503493/job/160611710009) and draft creation. Draft ID `498390413`, prerelease flag off. Title and body match the [tagged release notes](https://github.com/01M/snowball-lab/blob/v2.2.1/wasm/RELEASE_NOTES.md).
-- [Artifact 17911288526](https://github.com/01M/snowball-lab/actions/runs/51947503493/artifacts/17911288526) matched the downloaded WASM and checksum byte for byte. Verified ZIP SHA-256 `a41683fcb236aae10fc44617a6c66d916d4eeaeb3550149e07ac6e225d83e39c`. Both files and the separately uploaded license archive were downloaded again and verified with `verify_release.py`. The plugin manifest passed `check_manifest.py`.
-- The [Stable manifest](licenses/v2.2.1.json) records the exact tagged build and 43 registry packages from its guest compiler log. `collect_notices.py` built a new archive. All 43 source archives, 137 extracted files, tagged notices, Rust notices and build identity passed review. Do not regenerate or replace the verified files for a documentation change.
+- Annotated tag `v2.2.1` resolves to [78c73b9](https://github.com/01M/snowball-lab/commit/78c73b9d2bf6570fc86923e7e9b012021c539eab). [Release draft #6](https://github.com/01M/snowball-lab/actions/runs/51947503493) produced the WASM and checksum. Later commits on `main` only record the inventory and documentation. The [tagged release notes](https://github.com/01M/snowball-lab/blob/v2.2.1/wasm/RELEASE_NOTES.md) match the published title and body.
+- The [Stable manifest](licenses/v2.2.1.json) records the [tagged build](https://github.com/01M/snowball-lab/actions/runs/51947503493/job/160611710009). `collect_notices.py` built a separate archive. All 43 registry source packages, 137 extracted files, project notices, Rust notices and build identity passed review. `verify_release.py` verified the three draft assets and `check_manifest.py` verified the embedded manifest. Public downloads matched the reviewed files byte for byte.
 
-| Draft asset | Bytes | SHA-256 |
+| Release asset | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `snowball-lab.wasm` | 486805 | `d9a5c5512fa150ce6b418daa0d77ad2d27a2c6dafb06ed6fd84dcdb5aecdde94` |
 | `SHA256SUMS.txt` | 85 | `01f7a0c6bbb9fc404206f74821357d34160e6717e506ba0f9c91590846d92168` |
 | `THIRD_PARTY_LICENSES.zip` | 4446391 | `79a0b2a937e0e9a20cfdb8214c6ec9d5e6be6e33afe4fe0e43211bbc6e82a6d8` |
 
-## Checks and boundaries
+- [Stable distribution #7](https://github.com/01M/snowball-lab/actions/runs/51949608768) updated only the WASM in [47c6ae6](https://github.com/01M/snowball-lab/commit/47c6ae66fe1fd104dcb99b813f3632d051f4929b). The [Stable URL](https://raw.githubusercontent.com/01M/snowball-lab/distribution/snowball-lab.wasm) and [Latest download](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) returned the exact release bytes.
+- The [prerelease URL](https://raw.githubusercontent.com/01M/snowball-lab/distribution-prerelease/snowball-lab.wasm) still serves [RC.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) at [cddd6da](https://github.com/01M/snowball-lab/commit/cddd6daa86686acac23018abd5c790cc0bac7b42). The WASM and published notice archive digests match the [unchanged selection](prerelease-channel.json).
 
-- [CI #192](https://github.com/01M/snowball-lab/actions/runs/51945346535) and [Release tooling #4](https://github.com/01M/snowball-lab/actions/runs/51945369379) passed on [286af7c](https://github.com/01M/snowball-lab/commit/286af7c3580069b249d65d89e51c3cb651663f37). The tag adds only the prior handoff. The tagged job passed 294 native tests, 14 manifest tests, both benchmarks and the optimized build. All 19 release tooling tests passed on the same tools. Keep SDK `1bdb51fca03045775a9509744d8b0505ead288ba`, Rust `nightly-2026-11-20` and Binaryen 134.a.
-- The draft and CI #192 WASM hashes differ. All 714 defined functions matched after mapping function indices. Use only the **draft** file for acceptance. Its WIT passed on the SDK pin and Sunbird Desktop 0.8.3–0.8.8. 0.8.2 lacks the required shortcut interface. The loader floor is `2026.12.14.2141`. See [integration](SUNBIRD_INTEGRATION.md).
-- The exact draft passed synthetic Wasmtime checks covering EN/RU navigation, saved history and exports, empty states, clock rollback, shortcut registration, account changes, Gateway fixtures and Planner. Separate source comparisons against 2.2.0 matched 26,136 simulations, chart data, history and exports. [Prior acceptance](https://github.com/01M/snowball-lab/blob/8c0dd0854efe78191bbdc03eda6d8e04ccac9df7/wasm/NEXT.md) covers the earlier functional checks and Trends correction. No full repeat needed.
+## Build and compatibility
+
+- [CI #192](https://github.com/01M/snowball-lab/actions/runs/51945346535) and [Release tooling #4](https://github.com/01M/snowball-lab/actions/runs/51945369379) passed on [286af7c](https://github.com/01M/snowball-lab/commit/286af7c3580069b249d65d89e51c3cb651663f37), the last code change. The tag adds only the prior handoff. The tagged job passed 294 native tests, 14 manifest tests, both benchmarks and the optimized build. All 19 release tooling tests passed on the same tools.
+- Keep SDK `1bdb51fca03045775a9509744d8b0505ead288ba`, Rust `nightly-2026-11-20` and Binaryen 134.a. The CI and tagged builds have distinct hashes. All 714 defined functions matched after mapping function indices. Use the published component for exact comparisons.
+- The released component passed WIT checks against the SDK pin and Sunbird Desktop 0.8.3–0.8.8. 0.8.2 lacks `settings.define-shortcuts`. The loader floor is `2026.12.14.2141`. See [integration](SUNBIRD_INTEGRATION.md).
+- Synthetic Wasmtime checks on that file covered EN/RU navigation, saved history, exports, empty states, clock rollback, shortcut registration, account changes, Gateway fixtures and Planner. Source comparisons with 2.2.0 matched 26,136 simulations, chart data, history and exports.
 
 ## Client evidence and limits
 
-The installed file matched the exact draft SHA-256. Owner screenshots on **Sunbird Prerelease** `2026.12.26.0243-ca1490b67-pre.1798253008` show all five sections, a verified personal stats reply, a recent leaderboard reply, saved segments, zero UI errors and no flagged storage records. The displayed window and score changes matched the retained snapshots. This confirms live stats and leaderboard ingestion on Prerelease only.
+The installed WASM matched the public SHA-256. Screenshots from **Sunbird Prerelease** `2026.12.26.0243-ca1490b67-pre.1798253008` showed the native plugin card, both settings actions, all five sections, saved segments, verified personal stats, leaderboard replies, zero UI errors and no flagged storage records. Wide Trends rendered for all three metrics and Text for Pelted. All 15 displayed changes, shared ranges and receipt spans matched retained observations. See [earlier acceptance](https://github.com/01M/snowball-lab/blob/8c0dd0854efe78191bbdc03eda6d8e04ccac9df7/wasm/NEXT.md) for the RC layout review.
 
-At MAX, the shovel effect was unknown. The exact WASM reproduced this with a shop reply before stats or with a different balance. A subsequent matching shop reply restored the observed effect in both synthetic cases. The original command order is unknown. No change to the tagged code.
+Direct Sunbird Stable use, a full client restart with this exact file, physical shortcut activation and a matching live shop refresh remain unconfirmed. The MAX shovel showed an unknown effect. Synthetic checks reproduced this when shop data preceded stats or had a different balance. A subsequent matching shop reply restored the effect in both cases. The original command order is unknown.
 
-The native plugin card shows 2.2.1, Gateway access and both settings actions. Wide Trends rendered for Hits, Coins and Pelted with All selected. Pelted also rendered in Text. All 15 displayed changes, three shared ranges and receipt spans matched the retained snapshots. A small change can appear flat on the common scale.
+## Returning next season
 
-## Next steps
-
-1. **Await the owner's decision on the existing draft.** The owner prefers to stay on Sunbird Prerelease. Stable compatibility was checked against WIT only. Direct Stable testing, client restart with the draft, physical shortcut activation and a live matching shop refresh remain unconfirmed. Keep those limits explicit. No repeat of the layout review is needed.
-2. After owner acceptance and **separate publication approval**, recheck the draft against the [manifest](licenses/v2.2.1.json) using [the verifier](README.md#pre-publication-verification). Publish the existing draft only. Verify Latest, all three public assets, [Stable distribution](../.github/workflows/distribution.yml), raw URL bytes and the unchanged [prerelease selection](prerelease-channel.json). Update channel labels, [changelog](../CHANGELOG.md) and this handoff.
-
-## Source map
-
-See [AGENTS.md](../AGENTS.md), [architecture](../ARCHITECTURE.md), [build and verification](README.md) and [roadmap](ROADMAP.md). Account and storage code lives in `src/{account,persistence,observer}.rs`. Screens live in `src/ui/`, with scenario state in `src/scenario.rs`. Keep observation passive, preserve keys and history, and leave experiments and upstream untouched. Use historical audits only for targeted evidence.
+Read [AGENTS.md](../AGENTS.md), then check the current host, Phoenix and bot behavior before revisiting the [roadmap](ROADMAP.md). Preserve passive observation, filenames, account keys and history. No need to repeat accepted checks on unchanged screens. See [architecture](../ARCHITECTURE.md) and [build and verification](README.md). Account and storage code lives in `src/{account,persistence,observer}.rs`. Screens live in `src/ui/`, with scenario state in `src/scenario.rs`. Leave experiments and upstream untouched.

@@ -31,9 +31,8 @@ Open a native panel to follow your progress, explore leaderboard trends and deci
 
 | Channel | Version | What's included |
 | :--- | :--- | :--- |
-| [Stable](#option-1-install-via-url-recommended) | [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) | Road to MAX and Beyond, with the full economy toolkit. |
-| [Prerelease](#prerelease-channel) | [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) | Redesigned screens, optional live updates and clearer charts. |
-| Source on `main` | [2.2.1 in preparation](wasm/RELEASE_NOTES.md) | Clearer guidance for saved history, more precise trend coverage and safer Planner controls. |
+| [Stable](#option-1-install-via-url-recommended) | [2.2.1](https://github.com/01M/snowball-lab/releases/tag/v2.2.1) | Your season in review · Final release for Snowsgiving 2026. |
+| [Prerelease](#prerelease-channel) | [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) | Earlier release candidate on a separate channel. |
 
 ## ✨ What's inside
 
@@ -51,24 +50,16 @@ Open a native panel to follow your progress, explore leaderboard trends and deci
 
 **Make it yours.** Switch between English and Russian, choose independent chart modes, or enable optional Composer Quick Actions and a keyboard shortcut to open your stats.
 
-## ❄️ Road to MAX and Beyond — 2.2.0
+## ❄️ Your season in review — 2.2.1
 
-<img src="assets/social-preview.svg" alt="Snowball Lab 2.2.0 — Road to MAX and Beyond" width="880">
+Sign in with the Discord account you used to play. Once Phoenix identifies your account, you can explore your saved history without a fresh bot reply.
 
-**Plan smarter. Upgrade faster. Go beyond MAX.**
+- **Session → Analytics** shows what you earned, what you spent and how your balance changed over time.
+- **Session → Journal** lets you export your retained events as JSON or CSV.
+- **Leaderboard → Trends** shows how scores changed at each position and how much time your observations cover.
+- **Economy → Endgame** lets you try a fully upgraded build even if you never reached MAX.
 
-Explore the economy tools introduced in [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0).
-
-| Feature | Explore |
-| :--- | :--- |
-| **Upgrade catalog** | All 30 levels, dated reference prices, observed quotes and remaining cost. |
-| **Strategy Planner** | Model purchase sequences for hits, ending coins or fastest progression to MAX. |
-| **MAX forecast & payback** | Explore model quantiles, incomplete runs and next-level cost recovery. |
-| **Endgame insights** | Project MAX gameplay and compare eligible retained observations with a same-span model. |
-| **Collection policies** | Any space or full shovel yield, with explicit interval and horizon controls. |
-| **Performance** | Opt-in local guest timings and isolated synthetic probes. |
-
-See the [user guide](USER_GUIDE.md) for worked examples. All calculations run locally. You choose which actions to take in the game.
+See the [user guide](USER_GUIDE.md) for chart controls, upgrade strategies and a worked MAX example.
 
 ## 📥 Get started
 
@@ -84,7 +75,7 @@ In Sunbird's plugin manager, choose **Install from URL** (**+ URL**) and paste t
 https://raw.githubusercontent.com/01M/snowball-lab/distribution/snowball-lab.wasm
 ```
 
-Install again from the same URL after a new stable build reaches the channel. If you're already on RC.2, wait for 2.2.1 to reach the stable channel before switching.
+Use this same URL to update from 2.2.0 or either release candidate. Open Snowball Lab and check that the title shows **2.2.1**.
 
 ### Option 2: Download and install manually
 
@@ -92,17 +83,17 @@ Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/late
 
 ### Prerelease channel
 
-To try [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) on Sunbird 0.8.3 or later, choose **Install from URL** and paste the separate prerelease link.
+The separate prerelease URL still serves [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2). Use the [stable URL](#option-1-install-via-url-recommended) for the final version.
 
 ```text
 https://raw.githubusercontent.com/01M/snowball-lab/distribution-prerelease/snowball-lab.wasm
 ```
 
-This channel mirrors the published RC. You can also [download RC.2](https://github.com/01M/snowball-lab/releases/download/v2.2.1-rc.2/snowball-lab.wasm) for manual installation. Sunbird Stable 0.8.2 lacks the required shortcut API despite the lower minimum shown in the RC metadata.
+RC.2 also requires Sunbird 0.8.3 or later despite the lower minimum shown in its metadata.
 
 ### Open your stats
 
-Open **Snowball Lab** from the channel header. On the account you used to play, visit **Session** to review saved events or **Leaderboard** to explore past rankings. These views work without a new bot reply.
+Open **Snowball Lab** from the channel header or choose **Open statistics** in Sunbird's plugin settings. To use a [keyboard shortcut](USER_GUIDE.md#language-and-keyboard-shortcut), enable it in **Diagnostics → Settings** after each plugin load.
 
 If Snowball Bot is still available, run the commands yourself in a supported game channel.
 
@@ -136,7 +127,7 @@ Want to explore the source, build the plugin yourself or understand how its numb
 | Contributing | [Agent/development instructions](AGENTS.md), [current handoff](wasm/NEXT.md), [build and release guide](wasm/README.md) |
 | Understanding the implementation | [Architecture](ARCHITECTURE.md), [game mechanics](GAME_MECHANICS.md), [storage](ARCHITECTURE.md#storage), [chart rendering](wasm/CHART_RENDERING.md) |
 | Understanding estimates | [Planner](wasm/PLANNER.md), [Optimizer](wasm/OPTIMIZER.md), [Forecast and payback](wasm/FORECAST.md), [Endgame](wasm/ENDGAME.md) |
-| Validation and release | [Performance](wasm/PERFORMANCE.md), [development release notes](wasm/RELEASE_NOTES.md), [third-party notices](THIRD_PARTY_NOTICES.md) |
+| Validation and release | [Performance](wasm/PERFORMANCE.md), [release notes](wasm/RELEASE_NOTES.md), [third-party notices](THIRD_PARTY_NOTICES.md) |
 | Project direction | [Roadmap](wasm/ROADMAP.md), [changelog](CHANGELOG.md) |
 | Historical evidence | [Release records](wasm/RELEASE_VALIDATION.md), [redesign log](wasm/REDESIGN_WORKING_NOTES.md), [experiments](experiments/README.md), [benchmarks](benchmarks/README.md) |
 
