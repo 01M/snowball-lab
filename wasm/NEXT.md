@@ -20,9 +20,15 @@
 - The draft and CI #192 WASM hashes differ. All 714 defined functions matched after mapping function indices. Use only the **draft** file for acceptance. Its WIT passed on the SDK pin and Sunbird Desktop 0.8.3–0.8.8. 0.8.2 lacks the required shortcut interface. The loader floor is `2026.12.14.2141`. See [integration](SUNBIRD_INTEGRATION.md).
 - The exact draft passed synthetic Wasmtime checks covering EN/RU navigation, saved history and exports, empty states, clock rollback, shortcut registration, account changes, Gateway fixtures and Planner. Separate source comparisons against 2.2.0 matched 26,136 simulations, chart data, history and exports. [Prior acceptance](https://github.com/01M/snowball-lab/blob/8c0dd0854efe78191bbdc03eda6d8e04ccac9df7/wasm/NEXT.md) covers the earlier functional checks and Trends correction. No full repeat needed.
 
+## Client check in progress
+
+The installed file matched the exact draft SHA-256. Owner screenshots on **Sunbird Prerelease** `2026.12.26.0243-ca1490b67-pre.1798253008` show all five sections, a verified personal stats reply, a recent leaderboard reply, saved segments, zero UI errors and no flagged storage records. The displayed window and score changes matched the retained snapshots. This confirms live stats and leaderboard ingestion on Prerelease only.
+
+At MAX, the shovel effect was unknown. The exact WASM reproduced this with a shop reply before stats or with a different balance. A subsequent matching shop reply restored the observed effect in both synthetic cases. The original command order is unknown. No change to the tagged code.
+
 ## Next steps
 
-1. **One owner check remains.** Use current Sunbird Stable (0.8.8 on 2026-12-26) and supported Phoenix. With Phoenix closed, back up plugin storage and settings. Update in place from the exact draft via Install from File. Check opening and version, existing history, navigation and one chart, empty-state help, shortcut on/off, restart, retained settings and errors. Live and shortcut activation reset by design. If possible, observe one natural event and check Apply and deliberate Calculate with fresh personal stats. Record unavailable live checks separately.
+1. **Finish the owner check on Sunbird Stable** (0.8.8 on 2026-12-26). Keep the installed file and history. After switching and restarting, confirm the runtime in Diagnostics, saved history and settings, a chart, shortcut on/off and errors. Live and shortcut activation reset by design. If available, check personal `/stats` followed by `/upgrade` and Refresh. Record untested live scenarios separately. No repeat of the full layout review is needed.
 2. After owner acceptance and **separate publication approval**, recheck the draft against the [manifest](licenses/v2.2.1.json) using [the verifier](README.md#pre-publication-verification). Publish the existing draft only. Verify Latest, all three public assets, [Stable distribution](../.github/workflows/distribution.yml), raw URL bytes and the unchanged [prerelease selection](prerelease-channel.json). Update channel labels, [changelog](../CHANGELOG.md) and this handoff.
 
 ## Source map
