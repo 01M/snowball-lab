@@ -283,7 +283,7 @@ impl StorageStatus {
         Self::BoardLoaded=>"Historical leaderboard loaded",
         Self::LegacyLoaded=>"Legacy hits loaded; original retained",
         Self::ArchiveMissing=>"Archive not returned (absent or read error)",
-        Self::JournalMissing=>"Journal v3 not returned (absent or read error)",
+        Self::JournalMissing=>"Journal not returned (absent or read error)",
         Self::HistoryMissing=>"Catalog/rank archive not returned (absent or read error)",
         Self::RankMissing=>"Rank archive not returned (absent or read error)",
         Self::BoardMissing=>"Board archive not returned (absent or read error)",

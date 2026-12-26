@@ -239,6 +239,9 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             text(root,"Planner reference estimate unavailable.",TextStyle::Body,Some(GOLD))?;
             text(root,&planner_reason(e),TextStyle::Muted,None)?;
             draft.planner_form(root,pane==PlannerPane::Strategy)?;
+            if account_state(|owned|owned.economy_details.get()){
+                text(root,"Planner needs fresh personal /stats. Endgame can model MAX without the bot.",TextStyle::Muted,None)?;
+            }
             return Ok(());
         }
     };
@@ -287,7 +290,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
                 text(root,&lf!("Reduced search · beam {} · {} training runs","Сокращённый поиск · ширина {} · {} поисковых прогонов",profile.beam_width,profile.training_samples),TextStyle::Label,Some(GOLD))?;
                 text(root,"Reduced search may find a weaker plan; full horizon and validation unchanged.",TextStyle::Muted,None)?;
             }
-            draft.calculation_button(root,Hook::PlannerCalculate,"Calculate strategy",true,allowed)?;
+            draft.calculation_button(root,Hook::PlannerCalculate,"Calculate strategy",allowed)?;
         },
         PlannerPane::Forecast=>{
             let (ready,frozen)=account_state(|owned|read_field(&owned.data.planner,|w|(planner::max_ready(w,&current),planner::frozen_max_ready(w,&current))));
@@ -299,7 +302,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
                 if frozen{text(root,"Alternatively, calculate from the retained original snapshot below.",TextStyle::Muted,None)?;}
             }
             if current.remaining().count()!=0{
-                draft.calculation_button(root,Hook::PlannerForecastCalculate,"Calculate MAX forecast",true,ready&&allowed)?;
+                draft.calculation_button(root,Hook::PlannerForecastCalculate,"Calculate MAX forecast",ready&&allowed)?;
             }
         },
         PlannerPane::Payback=>{
@@ -312,7 +315,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
                 text(root,"Selected upgrade already MAX.",TextStyle::Body,Some(GREEN))?;
             }else{
                 let tag=[Hook::PlannerPaybackCalculate0,Hook::PlannerPaybackCalculate1,Hook::PlannerPaybackCalculate2,Hook::PlannerPaybackCalculate3][index];
-                draft.calculation_button(root,tag,"Calculate payback",true,allowed)?;
+                draft.calculation_button(root,tag,"Calculate payback",allowed)?;
             }
         },
     }
@@ -365,7 +368,7 @@ pub(super) fn planner_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
                 planner_snapshot(root,r.context())?;
                 if pane==PlannerPane::Forecast&&planner::frozen_max_ready(w,&current){
                     text(root,"Only balance or inventory changed. Forecast uses the original inputs shown here, not the current account balance.",TextStyle::Body,Some(GOLD))?;
-                    draft.calculation_button(root,Hook::PlannerFrozenMaxCalculate,"Calculate MAX for this snapshot",false,true)?;
+                    draft.calculation_button(root,Hook::PlannerFrozenMaxCalculate,"Calculate MAX for this snapshot",true)?;
                 }
                 render(r.context(),r)?;
             }

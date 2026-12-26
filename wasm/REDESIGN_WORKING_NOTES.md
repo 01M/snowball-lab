@@ -1,6 +1,6 @@
 # Redesign evidence — historical record
 
-**Closed as an implementation workstream.** The redesign and architecture changes are in the dev.35 candidate; exact host acceptance remains pending. See [NEXT.md](NEXT.md) for active work, [architecture](../ARCHITECTURE.md) for current implementation and [changelog](../CHANGELOG.md) for version history.
+**Closed implementation workstream.** The notes below record the redesign at its original milestones. See [NEXT.md](NEXT.md) for current acceptance, [architecture](../ARCHITECTURE.md) for the implementation and [changelog](../CHANGELOG.md) for version history.
 
 The original working document grew to more than 200 KB through multiple review and acceptance rounds. The [complete immutable historical record](https://github.com/01M/snowball-lab/blob/af5a98db9c1b5e05cb63b39643d6ae091e4bd76a/wasm/REDESIGN_WORKING_NOTES.md) retains all original findings, decisions, screenshot descriptions, CI links, measured values and untested cases. This index replaces the temporary task queue; no old evidence was discarded from Git.
 

@@ -81,7 +81,7 @@ fn muted(value:&str)->Component{Component::Text(Text{value:tr(value).to_owned(),
 pub(crate) struct ScenarioDraft{
     baseline:Option<Values>,selected:Option<Values>,generation:u32,editor_valid:bool,
     primary_generation:Option<u32>,
-    controls:Vec<Control>,choices:Vec<ChoiceControl>,native_choices:Vec<NativeChoices>,calculations:Vec<(Node,&'static str,bool)>,
+    controls:Vec<Control>,choices:Vec<ChoiceControl>,native_choices:Vec<NativeChoices>,calculations:Vec<(Node,&'static str)>,
     goal_description:Option<Node>,policy_description:Option<Node>,status:Option<Node>,
 }
 impl ScenarioDraft{
@@ -106,10 +106,11 @@ impl ScenarioDraft{
     pub(super) fn action_button(&self,parent:&Node,tag:Hook,label:&str,active:bool,disabled:bool)->Result<(),String>{
         parent.insert(&self.action_node(tag,button_state(label,active,disabled))?,None);Ok(())
     }
-    pub(super) fn calculation_button(&mut self,parent:&Node,tag:Hook,label:&'static str,primary:bool,eligible:bool)->Result<(),String>{
+    // Sunbird 0.8.8 invokes a lone primary button on Enter. Keep calculations secondary.
+    pub(super) fn calculation_button(&mut self,parent:&Node,tag:Hook,label:&'static str,eligible:bool)->Result<(),String>{
         if !eligible{return Ok(());}
-        let n=self.action_node(tag,button_state(label,primary,self.editor_state()!=EditorState::Ready))?;
-        parent.insert(&n,None);self.calculations.push((n,label,primary));Ok(())
+        let n=self.action_node(tag,button_state(label,false,self.editor_state()!=EditorState::Ready))?;
+        parent.insert(&n,None);self.calculations.push((n,label));Ok(())
     }
     pub(crate) fn primary(&mut self)->Result<Option<Node>,String>{
         self.primary_generation=None;
@@ -291,8 +292,8 @@ impl ScenarioDraft{
         }
         if let Some(n)=&self.status{n.update(&self.status_component()).map_err(|e|e.name().to_owned())?;}
         if (previous!=applied)!=(next!=applied){
-            for (n,label,primary) in &self.calculations{
-                n.update(&button_state(label,*primary,next!=applied)).map_err(|e|e.name().to_owned())?;
+            for (n,label) in &self.calculations{
+                n.update(&button_state(label,false,next!=applied)).map_err(|e|e.name().to_owned())?;
             }
         }
         self.editor_valid=true;

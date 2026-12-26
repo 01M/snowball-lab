@@ -167,6 +167,17 @@ fn economy_section_active(section:EconomySection)->bool{
         PAGE.with_borrow(|p|p.as_ref().is_some_and(|p|p.screen==Hook::Economy&&p.view.body_valid()
             &&p.account==account&&p.account_epoch==ACTION_EPOCH.get().account))
 }
+fn offer_methodology(root:&Node,section:EconomySection)->Result<(),String>{
+    if account_state(|owned|owned.economy_details.get()){
+        let explanation=if section==EconomySection::Shop{
+            "Levels come from your /stats. Catalog also shows saved prices and reference values."
+        }else{
+            "Estimates use fresh /stats and matching /upgrade offers. Saved prices alone are insufficient."
+        };
+        text(root,explanation,TextStyle::Muted,None)?;
+    }
+    Ok(())
+}
 pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->Result<(),String>{
     let section=account_state(|owned|read_field(&owned.economy_section,|s|*s));
 
@@ -204,7 +215,8 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         return Ok(());
     }
     let Some(s)=t.state.as_ref().filter(|_|t.stale.is_none()) else{
-        text(root,if account_state(|owned|owned.data.user.is_some()){"Run /stats for yourself, then Refresh."}else{"Waiting for account"},TextStyle::Body,Some(GOLD))?;return Ok(());
+        text(root,if account_state(|owned|owned.data.user.is_some()){"Run /stats for yourself, then Refresh."}else{"Waiting for account"},TextStyle::Body,Some(GOLD))?;
+        return offer_methodology(root,section);
     };
     if section==EconomySection::Shop{
         let balance=metric_column()?;
@@ -226,15 +238,15 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
             if q.is_none(){text(root,"Run /upgrade, then Refresh.",TextStyle::Body,Some(GOLD))?;}
             remaining_view(root,t,false)?;
         }
-        return Ok(());
+        return offer_methodology(root,section);
     }
     let Some(q)=q else{
         text(root,"Run /upgrade, then Refresh.",TextStyle::Body,Some(GOLD))?;
-        return Ok(());
+        return offer_methodology(root,section);
     };
     let Some(i)=input else{
         text(root,"Shop no longer matches stats. Refresh both.",TextStyle::Body,Some(GOLD))?;
-        return Ok(());
+        return offer_methodology(root,section);
     };
     if section==EconomySection::Shop{
         text(root,"Upgrades",TextStyle::Heading,Some(ICE))?;
@@ -286,7 +298,10 @@ pub(crate) fn economy_view(root:&Node,t:&TrackerView,draft:&mut ScenarioDraft)->
         cell(&table,"Baseline gross coins",TextStyle::Body,None)?;
         for p in baseline{cell(&table,&model_number(p.earned),TextStyle::Body,None)?;}
         root.insert(&table,None);
-        if i.offers.is_empty(){text(root,"No next-level offers to compare.",TextStyle::Muted,None)?;return Ok(());}
+        if i.offers.is_empty(){
+            text(root,"No next-level offers to compare.",TextStyle::Muted,None)?;
+            return offer_methodology(root,section);
+        }
         let deltas:Vec<_>=i.offers.iter().map(|o|{
             let mut p=i.current;p[o.index]=o.value;
             let rows=scenarios.map(|scenario|project(p,i.balls,scenario));

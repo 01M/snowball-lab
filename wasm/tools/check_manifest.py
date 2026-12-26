@@ -76,9 +76,11 @@ def verify(data, package):
     m = json.loads(matches[0], object_pairs_hook=unique_object)
     if package["name"] != "snowball-lab":
         raise ValueError("Unexpected Cargo package identity")
+    # Sunbird compares build strings lexically. Stable 0.8.3 is the first
+    # release with settings.define-shortcuts. Omit the build's commit suffix.
     expected = {"version": package["version"], "author": "01M",
                 "description": DESCRIPTION, "platform": ["desktop"],
-                "min-sunbird": "0.8.2"}
+                "min-sunbird": "2026.12.14.2141"}
     if m != expected:
         raise ValueError(f"Unexpected manifest: {m!r}; expected {expected!r}")
     return m

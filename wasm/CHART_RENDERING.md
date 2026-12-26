@@ -1,6 +1,8 @@
 # Chart rendering
 
-## Current policy (2.2.1-rc.2)
+## Current policy (2.2.1)
+
+**Leaderboard time coverage.** Scores and Trends use the latest run of nondecreasing receipt times. If the clock moves backwards, **All** shows the number of usable snapshots out of the total retained, even when only one remains in that run. Older rows stay in storage. Changes require two distinct receipt times.
 
 | View | Default | Alternatives / meaning |
 | --- | --- | --- |

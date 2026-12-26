@@ -498,6 +498,9 @@ fn content(screen: Hook,scenario:&mut ScenarioDraft,overview_live:&mut Option<Ov
         else{text(&root,"Waiting for account",TextStyle::Heading,Some(GOLD))?;}
         if has_account{
             text(&root,if LIVE_REFRESH.get().enabled()&&live_scope(screen){"Run /stats with no target. Live updates show accepted observations."}else{"Run /stats with no target, then press Refresh."},TextStyle::Body,None)?;
+            if screen==Hook::Overview{
+                text(&root,"No bot response? Open Session → Analytics or Journal to review saved events.",TextStyle::Muted,None)?;
+            }
         }
         if let Some(reason)=t.stale{text(&root,reason,TextStyle::Body,Some(GOLD))?;}
         if screen==Hook::Session{archive_view(&root,archive.as_ref(),save_status)?;}
@@ -949,10 +952,10 @@ struct Preview;
 #[sunbird_sdk::plugin(
     grants: [gateway],
     description: "Snowball game statistics, leaderboard history and upgrade planner",
-    version: "2.2.1-rc.2",
+    version: "2.2.1",
     author: "01M",
     platform: "desktop",
-    min_sunbird: "0.8.2",
+    min_sunbird: "2026.12.14.2141",
 )]
 impl Plugin for Preview {
     async fn init() -> Result<(), String> {

@@ -24,10 +24,10 @@ def custom(name, data):
 
 class ManifestTests(unittest.TestCase):
     def setUp(self):
-        self.package = {"name": "snowball-lab", "version": "2.2.1-dev.12"}
+        self.package = {"name": "snowball-lab", "version": "2.2.1"}
         self.manifest = {"version": self.package["version"], "author": "01M",
                          "description": DESCRIPTION, "platform": ["desktop"],
-                         "min-sunbird": "0.8.2"}
+                         "min-sunbird": "2026.12.14.2141"}
 
     def component(self, m):
         return COMPONENT + section(1, CORE + custom(NAME, json.dumps(m).encode()))
@@ -49,8 +49,9 @@ class ManifestTests(unittest.TestCase):
             verify(raw + raw[8:], self.package)
 
     def test_wrong_version(self):
-        with self.assertRaisesRegex(ValueError, "Unexpected manifest"):
-            verify(self.component(dict(self.manifest, version="2.2.0")), self.package)
+        for version in ("2.2.0", "2.2.1-rc.2"):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "Unexpected manifest"):
+                verify(self.component(dict(self.manifest, version=version)), self.package)
 
     def test_missing_platform(self):
         m = dict(self.manifest)
@@ -59,8 +60,21 @@ class ManifestTests(unittest.TestCase):
             verify(self.component(m), self.package)
 
     def test_wrong_minimum(self):
+        for minimum in ("0.8.0", "0.8.2", "0.8.3", "2026.12.12.2131", "2026.12.26.0103"):
+            with self.subTest(minimum=minimum), self.assertRaisesRegex(ValueError, "Unexpected manifest"):
+                verify(self.component(dict(self.manifest, **{"min-sunbird": minimum})), self.package)
+
+    def test_missing_minimum(self):
+        m = dict(self.manifest)
+        del m["min-sunbird"]
         with self.assertRaisesRegex(ValueError, "Unexpected manifest"):
-            verify(self.component(dict(self.manifest, **{"min-sunbird": "0.8.0"})), self.package)
+            verify(self.component(m), self.package)
+
+    def test_stable_sunbird_build_boundary(self):
+        minimum = verify(self.component(self.manifest), self.package)["min-sunbird"]
+        self.assertLess("2026.12.12.2131-2282a20fd", minimum)          # 0.8.2
+        self.assertGreaterEqual("2026.12.14.2141-30a86732d", minimum)  # 0.8.3
+        self.assertGreaterEqual("2026.12.26.0103-836e0fd0b", minimum)  # 0.8.8
 
     def test_default_off(self):
         with self.assertRaisesRegex(ValueError, "Unexpected manifest"):

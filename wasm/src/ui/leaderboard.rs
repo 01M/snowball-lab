@@ -80,12 +80,23 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
     // Cheap immutable render snapshot; no RefCell borrow across host UI calls.
     let b=public_boards(|owned|read_field(&owned.board,|b|b[metric.index()].as_ref().map(Rc::clone)));
     let status=public_boards(|owned|read_field(&owned.board_status,|s|s[metric.index()]));
-    let Some(b)=b else{text(root,status.label(),TextStyle::Body,Some(GOLD))?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
-    let Some(last)=b.rows.last() else{text(root,status.label(),TextStyle::Muted,None)?;text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}return Ok(());};
+    let Some(b)=b else{
+        text(root,status.label(),TextStyle::Body,Some(GOLD))?;
+        if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}
+        return board_methodology(root);
+    };
+    let Some(last)=b.rows.last() else{
+        text(root,status.label(),TextStyle::Muted,None)?;
+        text(root,"Waiting for a public leaderboard response in this category. Refresh redraws local data only.",TextStyle::Body,None)?;
+        if section==BoardSection::Scores{personal_rank_view(root,metric,None)?;}
+        return board_methodology(root);
+    };
     let age=now().checked_sub(last.time).map_or_else(||tr("Receipt time is ahead of local clock").to_owned(),|ms|lf!("Received {} ago","Получено {} назад",display_span(ms)));
     text(&heading,&age,TextStyle::Muted,None)?;
     if account_state(|owned|owned.board_details.get()){text(root,&lf!("{} · {} / {} snapshots","{} · {} / {} снимков",utc(last.time),b.rows.len(),board::LIMIT),TextStyle::Muted,None)?;}
     let rows=window_rows(&b.rows,window);
+    let clock_notice=locale::board_clock_notice(preferences().language,window,rows.len(),b.rows.len());
+    if let Some(notice)=&clock_notice{text(root,notice,TextStyle::Body,Some(GOLD))?;}
     let first=rows.first().filter(|s|s.time<last.time);
     if let Some(first)=first{
         let span=last.time-first.time;
@@ -98,7 +109,9 @@ pub(crate) fn board_view(root:&Node)->Result<(),String>{
         if warning&&window.millis().is_some_and(|ms|span.abs_diff(ms)<1000)&&span%1000!=0{
             duration=lf!("{duration} + {}ms","{duration} + {} мс",span%1000);
         }
-        let range=if coverage==Coverage::All{
+        let range=if clock_notice.is_some(){
+            lf!("Observed span: {}","Интервал наблюдений: {}",duration)
+        }else if coverage==Coverage::All{
             lf!("All retained · actual {}","Все сохранённые · фактически {}",duration)
         }else{lf!("Requested: {} · Actual: {}","Запрошено: {} · Фактически: {}",tr(window.label()),duration)};
         text(root,&range,TextStyle::Body,if warning{Some(GOLD)}else{None})?;

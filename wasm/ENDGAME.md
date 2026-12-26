@@ -1,6 +1,6 @@
 # Endgame analytics
 
-Current independent controls, collection rules and evidence gates are described below. The candidate uses the shared gameplay scheduler, with a typed draft and explicit Apply. UI horizon presets: 15m, 30m, 1h, 3h, 6h, 12h; default 5s / 1h / 35 balls / Any space. Verified compatible MAX inventory may be copied when it is distinct from empty/full presets. The result uses applied values; incoming observations do not calculate it automatically. Previous dev.30 reference projections were accepted visually; exact dev.35 host smoke remains pending. See [NEXT.md](NEXT.md).
+Endgame uses the shared gameplay scheduler and an explicit Apply step. Time horizons are 15m, 30m, 1h, 3h, 6h and 12h. Defaults are 5s, 1h, 35 balls and Any space. Verified compatible MAX inventory may be copied when it differs from the empty and full presets. The result uses applied values. Incoming observations do not calculate it automatically. Previous dev.30 reference projections were accepted visually. See [NEXT.md](NEXT.md) for current acceptance.
 
 ## Independent reference projection
 

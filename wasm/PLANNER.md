@@ -1,6 +1,8 @@
 # Planner integration contract
 
-Current UI includes Strategy, MAX forecast, Payback, 8M bound-aware profiles and explicit frozen MAX requests. The typed scenario draft holds selected and applied settings separately. Apply commits the scenario; Refresh preserves an unapplied draft within the section; leaving it discards uncommitted changes. The existing selected-pane result preview appears above the editor with original inputs and current/outdated status, never calculated from a dirty draft. The explicit Calculate action remains necessary. See [NEXT.md](NEXT.md) for current acceptance. Version-specific implementation records below are historical.
+The three panes cover Strategy, MAX forecast and Payback. Interactive calculations respect the 8M work bound and support explicit frozen MAX requests. Selected and applied values are separate. Refresh preserves a draft within the section. Leaving it discards uncommitted changes. A retained preview shows the original inputs and current or outdated status.
+
+In 2.2.1, **Apply scenario values** is primary only while the draft has unapplied changes. Each **Calculate** action stays secondary, including after Apply, to avoid a default calculation on Enter in Sunbird 0.8.8. Calculations require applied values. See [NEXT.md](NEXT.md) for current acceptance. Version-specific records below are historical.
 
 ## Controls and computation
 

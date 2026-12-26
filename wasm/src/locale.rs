@@ -280,6 +280,9 @@ pub fn text(language:Language,value:&str)->&str{
         "Slow mode and network delay not modeled."=>"Медленный режим и задержка сети не учитываются.",
         "Last matching shop quote · not a live price guarantee."=>"Последнее подходящее предложение · цена может измениться.",
         "Prices and effects are observed offers, not purchase actions. Refresh redraws local state only."=>"Цены и эффекты — наблюдаемые предложения, не действия покупки. Обновление показывает локальные данные.",
+        "Levels come from your /stats. Catalog also shows saved prices and reference values."=>"Уровни берутся из ваших /stats. В разделе «Каталог» также есть сохранённые цены и справочные значения.",
+        "Estimates use fresh /stats and matching /upgrade offers. Saved prices alone are insufficient."=>"Для расчёта нужны свежие /stats и соответствующие им предложения /upgrade. Одних сохранённых цен недостаточно.",
+        "Planner needs fresh personal /stats. Endgame can model MAX without the bot."=>"Планировщику нужны свежие личные /stats. В разделе «Эндгейм» можно смоделировать MAX без бота.",
         "BASELINE"=>"БЕЗ ПОКУПКИ",
         "No next-level offers to compare."=>"Нет предложений следующего уровня для сравнения.",
         "Change versus no purchase"=>"Изменение относительно сценария без покупки",
@@ -556,7 +559,7 @@ pub fn text(language:Language,value:&str)->&str{
         "Cumulative journal analytics"=>"Накопительная аналитика журнала",
         "Journal unavailable; no historical totals inferred."=>"Журнал недоступен; исторические итоги не вычисляются.",
         "No retained observations yet."=>"Нет доступных наблюдений.",
-        "Cumulative from accepted events in the new journal generation. Older journals are not imported. Missing observations and gaps cannot be reconstructed. This is not lifetime account history."=>"Накопительные итоги принятых событий нового поколения журнала. Старые журналы не импортируются. Пропуски не восстанавливаются. Это не история аккаунта за всё время.",
+        "Totals cover recorded events only. The journal keeps the latest 1,024 entries. Missing activity cannot be recovered."=>"Итоги учитывают только записанные события. Журнал хранит последние 1 024 записи. Пропущенные события восстановить нельзя.",
         "Retained journal analytics"=>"Аналитика сохранённых записей",
         "Retained totals exclude evicted entries. Cumulative totals include recorded evictions, not unobserved activity. Net flow is not the difference between arbitrary balance snapshots."=>"Сохранённые итоги исключают вытесненные записи. Накопительные учитывают ранее записанные события, но не ненаблюдаемую активность. Чистый поток не равен разнице произвольных снимков баланса.",
         "Balance history"=>"История баланса",
@@ -607,6 +610,7 @@ pub fn text(language:Language,value:&str)->&str{
         "Historical segment is not resumed or added to the current session."=>"Исторический сегмент не возобновляется и не прибавляется к текущему сеансу.",
         "Waiting for a fresh self /stats"=>"Ожидание нового личного /stats",
         "Run /stats with no target, then press Refresh."=>"Выполните /stats без цели, затем нажмите «Обновить».",
+        "No bot response? Open Session → Analytics or Journal to review saved events."=>"Бот не отвечает? Сохранённые события доступны в разделе «Сеанс» → «Аналитика» или «Журнал».",
         "STALE · Last accepted snapshot; run /stats again"=>"УСТАРЕЛО · Последний принятый снимок; повторите /stats",
         "OBSERVED · Last accepted snapshot"=>"НАБЛЮДАЕМОЕ · Последний принятый снимок",
         "Not observed this account session"=>"Не наблюдалось в текущем сеансе аккаунта",
@@ -641,7 +645,7 @@ pub fn text(language:Language,value:&str)->&str{
         "Historical leaderboard loaded"=>"История рейтинга загружена",
         "Legacy hits loaded; original retained"=>"Старые данные попаданий загружены; оригинал сохранён",
         "Archive not returned (absent or read error)"=>"Архив не получен (отсутствие или ошибка чтения)",
-        "Journal v3 not returned (absent or read error)"=>"Журнал v3 не получен (отсутствие или ошибка чтения)",
+        "Journal not returned (absent or read error)"=>"Журнал не получен (отсутствует или не удалось прочитать)",
         "Catalog/rank archive not returned (absent or read error)"=>"Архив каталога/места не получен (отсутствие или ошибка чтения)",
         "Rank archive not returned (absent or read error)"=>"Архив мест не получен (отсутствие или ошибка чтения)",
         "Board archive not returned (absent or read error)"=>"Архив рейтинга не получен (отсутствие или ошибка чтения)",
@@ -787,6 +791,15 @@ pub fn forecast_quantile(language:Language,seconds:Option<u32>)->String{
     seconds.map(|s|precise_duration(language,u64::from(s)*1000))
         .unwrap_or_else(||"—".to_owned())
 }
+/// Only All can lose rows exclusively because the receipt clock went backwards.
+pub fn board_clock_notice(language:Language,window:crate::board::Window,shown:usize,total:usize)->Option<String>{
+    if window!=crate::board::Window::All||shown>=total{return None;}
+    let (shown,total)=(grouped(language,shown as u128),grouped(language,total as u128));
+    Some(match language{
+        Language::English=>format!("After the clock moved back · {shown} of {total} snapshots"),
+        Language::Russian=>format!("После перевода часов назад · снимков: {shown} из {total}"),
+    })
+}
 pub fn precise_duration(language:Language,ms:u64)->String{
     let sec=ms/1000;
     if sec<3600{return duration(language,ms);}
@@ -874,6 +887,18 @@ mod tests{
         assert_eq!(horizon_label(Ru,901),duration(Ru,901000));
         assert_eq!(duration(En,3600000),"1h 0m");
     }
+    #[test]fn all_reports_the_usable_segment_after_clock_rollback(){
+        use crate::board::{Snapshot,Window,window_rows};
+        use Language::{English as En,Russian as Ru};
+        let rows=[500,100,200].map(|time|Snapshot{id:time,time,scores:[0;10]});
+        let notice=|language,window,rows:&[Snapshot]|board_clock_notice(language,window,window_rows(rows,window).len(),rows.len());
+        assert_eq!(notice(En,Window::All,&rows).unwrap(),"After the clock moved back · 2 of 3 snapshots");
+        assert_eq!(notice(Ru,Window::All,&rows[..2]).unwrap(),"После перевода часов назад · снимков: 1 из 2");
+        assert_eq!(notice(En,Window::All,&rows[1..]),None);
+        assert_eq!(notice(Ru,Window::H1,&rows),None);
+        let equal=[rows[0].clone(),rows[0].clone()];
+        assert_eq!(notice(En,Window::All,&equal),None);
+    }
     #[test]fn native_segment_labels_are_single_words_in_both_languages(){
         // Actual primary/secondary, filter, chart and scenario group labels.
         for value in ["Overview","Leaderboard","Session","Economy","Diagnostics","Scores","Trends","My rank","Segments","Analytics","Journal","Shop","Planner","Endgame","Catalog","Comparison","Simulation","Timing","Status","Storage","Performance","Settings","Hits","Coins","Pelted","15m","1h","6h","24h","All","UTC","Local time","Current segment","Time","Observations","Wide","Compact","Text","Throws","Collects","Purchases","Stats","With throws","Strategy","MAX forecast","Payback","Maximum hits","Maximum coins","Fastest MAX","Any space","Full yield","Bigger Pockets","Snow Shovel","Aim Training","Warm Mittens"]{
@@ -930,7 +955,8 @@ mod tests{
             "Copy CSV",
             "Copy JSON",
             "Copy diagnostics",
-            "Cumulative from accepted events in the new journal generation. Older journals are not imported. Missing observations and gaps cannot be reconstructed. This is not lifetime account history.",
+            "Totals cover recorded events only. The journal keeps the latest 1,024 entries. Missing activity cannot be recovered.",
+            "Journal not returned (absent or read error)",
             "Cumulative journal analytics",
             "Current observation segment",
             "Current segment",
@@ -1037,6 +1063,9 @@ mod tests{
             "Position scores, not individual player trajectories.",
             "Position totals, not individual player trajectories. Coins are balance, not lifetime earnings. Dense history is thinned at the retention limit.",
             "Prices and effects are observed offers, not purchase actions. Refresh redraws local state only.",
+            "Levels come from your /stats. Catalog also shows saved prices and reference values.",
+            "Estimates use fresh /stats and matching /upgrade offers. Saved prices alone are insufficient.",
+            "Planner needs fresh personal /stats. Endgame can model MAX without the bot.",
             "Queued · unconfirmed",
             "Receipt age is not a freshness guarantee. Refresh redraws local data only.",
             "Record rejected",
@@ -1058,6 +1087,7 @@ mod tests{
             "Richest Snowballers",
             "Routed is not accepted. Partial patches are not merged; uncertain known edits require fresh stats.",
             "Run /stats with no target, then press Refresh.",
+            "No bot response? Open Session → Analytics or Journal to review saved events.",
             "Run /upgrade, then Refresh.",
             "Runtime and observation state",
             "STALE · Last accepted snapshot; run /stats again",

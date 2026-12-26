@@ -1,6 +1,15 @@
 # Changelog
 
-Development entries record evidence at their named versions; current status is in [NEXT.md](wasm/NEXT.md). Published release notes are on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
+Development entries record evidence at their named versions. The current status is in [NEXT.md](wasm/NEXT.md). Published release notes are on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
+
+## 2.2.1 — Your season in review (unreleased)
+
+- Bring together the [RC.1](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.1) redesign and [RC.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) refinements across all five screens. Highlights include native navigation and shortcuts, optional live updates, clearer balance and leaderboard charts, cumulative spending and earnings, local or UTC session timestamps, and explicit scenario controls.
+- Require Sunbird Desktop 0.8.3 or later on a supported Phoenix build. The manifest uses the corresponding Sunbird build timestamp, `2026.12.14.2141`, for the native shortcut API.
+- Guide users to saved analytics and the event journal when fresh stats are unavailable. Clarify the difference between cumulative totals and retained events, and improve help on empty screens in English and Russian.
+- Report the actual leaderboard span when a clock change limits the **All** window. Keep saved data and calculation rules unchanged.
+- Keep **Apply scenario values** as the primary Planner action. Strategy, forecast and payback calculations are no longer the default action for Enter.
+- Preserve the plugin identity, permissions, storage keys, history format and economy models from 2.2.0.
 
 ## 2.2.1-rc.2 — published prerelease
 

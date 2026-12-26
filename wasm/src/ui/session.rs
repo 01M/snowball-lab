@@ -44,6 +44,12 @@ fn balance_scope()->BalanceWindow{
         _=>BalanceWindow::All,
     }
 }
+fn journal_methodology(root:&Node,details:bool)->Result<(),String>{
+    if details{
+        text(root,"Totals cover recorded events only. The journal keeps the latest 1,024 entries. Missing activity cannot be recovered.",TextStyle::Muted,None)?;
+    }
+    Ok(())
+}
 pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     let (size,is_text)=account_state(|owned|owned.balance_chart.get());let window=balance_scope();let details=account_state(|owned|owned.session_details.get());
     let axis=account_state(|owned|owned.balance_axis.get());
@@ -54,13 +60,15 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
             _=>j.balance_plot_axis(size,window,axis),
         },j.balance_coverage(window)))));
     let Some((total,s,plot,coverage))=data else{
-        text(root,account_state(|owned|read_field(&owned.data.journal_status,|s|s.label())),TextStyle::Muted,None)?;text(root,"Journal unavailable; no historical totals inferred.",TextStyle::Muted,None)?;return Ok(());
+        text(root,account_state(|owned|read_field(&owned.data.journal_status,|s|s.label())),TextStyle::Muted,None)?;
+        text(root,"Journal unavailable; no historical totals inferred.",TextStyle::Muted,None)?;
+        return journal_methodology(root,details);
     };
     let status=account_state(|owned|read_field(&owned.data.journal_status,|s|*s));
     if s.observations==0{
         text(root,status.label(),TextStyle::Muted,None)?;
         text(root,if ui_state::storage_count_known(status){"No retained observations yet."}else{"Journal unavailable; no historical totals inferred."},TextStyle::Muted,None)?;
-        return Ok(());
+        return journal_methodology(root,details);
     }
     if ui_state::storage_display(status).1{text(root,status.label(),TextStyle::Muted,Some(GOLD))?;}
     let all_retained=ui_state::all_events_retained(total.observations,s.observations);
@@ -124,7 +132,7 @@ pub(crate) fn journal_summary_view(root:&Node)->Result<(),String>{
     let throw_count=grouped(throws);let hits=grouped(u128::from(total.hits));let collected=grouped(u128::from(total.collected));
     grid_metrics(root,4,&[("THROWS",&throw_count,ICE),("HITS",&hits,GREEN),("ACCURACY",&accuracy,VIOLET),("COLLECTED",&collected,GREEN)])?;
     text(root,"Accepted journal events only · not lifetime history.",TextStyle::Muted,None)?;
-    if details{text(root,"Cumulative from accepted events in the new journal generation. Older journals are not imported. Missing observations and gaps cannot be reconstructed. This is not lifetime account history.",TextStyle::Muted,None)?;}
+    journal_methodology(root,details)?;
     if !all_retained{
         divider(root)?;
         text(root,"Retained journal analytics",TextStyle::Heading,Some(ICE))?;
@@ -232,6 +240,12 @@ pub(crate) fn journal_view(root:&Node)->Result<(),String>{
     if ui_state::storage_display(status).1{text(root,status.label(),TextStyle::Muted,Some(GOLD))?;}
     Ok(())
 }
+fn archive_methodology(root:&Node)->Result<(),String>{
+    if account_state(|owned|owned.session_details.get()){
+        text(root,"Archive rows record gross throw earnings only, not net flow or full purchase history.",TextStyle::Muted,None)?;
+    }
+    Ok(())
+}
 pub(crate) fn archive_view(root:&Node,archive:Option<&Archive>,save_status:ui_state::StorageStatus)->Result<(),String>{
     divider(root)?;
     text(root,"Saved segments",TextStyle::Heading,Some(ICE))?;
@@ -240,11 +254,13 @@ pub(crate) fn archive_view(root:&Node,archive:Option<&Archive>,save_status:ui_st
     let p=kind.slice(archive.map_or(0,archive_count));
     let Some(a)=archive else{
         text(root,save_status.label(),TextStyle::Body,Some(GOLD))?;
-        return text(root,"Saved observation segments unavailable.",TextStyle::Muted,None);
+        text(root,"Saved observation segments unavailable.",TextStyle::Muted,None)?;
+        return archive_methodology(root);
     };
     if ui_state::storage_display(save_status).1{text(root,save_status.label(),TextStyle::Body,Some(GOLD))?;}
     if a.records.is_empty(){
-        return text(root,if ui_state::storage_count_known(save_status){"No saved observation segments yet."}else{"Saved observation segments unavailable."},TextStyle::Muted,None);
+        text(root,if ui_state::storage_count_known(save_status){"No saved observation segments yet."}else{"Saved observation segments unavailable."},TextStyle::Muted,None)?;
+        return archive_methodology(root);
     }
     let filter_section=node(Hook::Static,Component::Column(stack(Space::Sm,Align::Start,false)))?;
     let filters=row()?;
@@ -272,8 +288,7 @@ pub(crate) fn archive_view(root:&Node,archive:Option<&Archive>,save_status:ui_st
     }
     // A zero-throw row can still contain accepted collections/purchases.
     text(root,"Zero throws does not establish zero activity.",TextStyle::Muted,None)?;
-    if account_state(|owned|owned.session_details.get()){text(root,"Archive rows record gross throw earnings only, not net flow or full purchase history.",TextStyle::Muted,None)?;}
-    Ok(())
+    archive_methodology(root)
 }
 pub(crate) fn session_review(root:&Node,t:&TrackerView,s:&Stats,archive:Option<&Archive>,save_status:ui_state::StorageStatus)->Result<(),String>{
     let details=account_state(|owned|owned.session_details.get());

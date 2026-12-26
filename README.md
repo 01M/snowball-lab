@@ -27,9 +27,13 @@ Developed by [**01M**](https://github.com/01M) · Built with Rust and WebAssembl
 
 Snowball Lab is a [Sunbird](https://github.com/sunbird-tools/sunbird) plugin for Discord Phoenix, built for the 2026 Snowsgiving snowball game.
 
-Instead of scrolling through bot messages to see how you're doing, open a native panel to follow your progress, explore historical statistics and decide which upgrade to save up for next.
+Open a native panel to follow your progress, explore leaderboard trends and decide which upgrade to save up for next. Even after the bot stops taking commands, you can revisit saved sessions, export your journal and try a fully upgraded build in Endgame.
 
-Whether you're casually collecting snowballs or chasing the leaderboard, Snowball Lab makes your progress easier to understand.
+| Channel | Version | What's included |
+| :--- | :--- | :--- |
+| [Stable](#option-1-install-via-url-recommended) | [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) | Road to MAX and Beyond, with the full economy toolkit. |
+| [Prerelease](#prerelease-channel) | [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) | Redesigned screens, optional live updates and clearer charts. |
+| Source on `main` | [2.2.1 in preparation](wasm/RELEASE_NOTES.md) | Clearer guidance for saved history, more precise trend coverage and safer Planner controls. |
 
 ## ✨ What's inside
 
@@ -53,7 +57,7 @@ Whether you're casually collecting snowballs or chasing the leaderboard, Snowbal
 
 **Plan smarter. Upgrade faster. Go beyond MAX.**
 
-Version 2.2.0 introduces a complete economy toolkit. Check the [latest published release](https://github.com/01M/snowball-lab/releases/latest) for availability; the stable installation URL is updated after release verification and distribution.
+Explore the economy tools introduced in [2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0).
 
 | Feature | Explore |
 | :--- | :--- |
@@ -64,40 +68,43 @@ Version 2.2.0 introduces a complete economy toolkit. Check the [latest published
 | **Collection policies** | Any space or full shovel yield, with explicit interval and horizon controls. |
 | **Performance** | Opt-in local guest timings and isolated synthetic probes. |
 
-Start with the [user guide](USER_GUIDE.md), [2.2.0 release notes](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) and [validation status](wasm/RELEASE_VALIDATION.md). All calculations are hypothetical and local; no automatic game actions.
+See the [user guide](USER_GUIDE.md) for worked examples. All calculations run locally. You choose which actions to take in the game.
 
 ## 📥 Get started
 
-**You'll need Discord Phoenix with Sunbird installed.**
+Use Sunbird Desktop with a supported Discord Phoenix build. **Snowball Lab 2.2.1 and its release candidates require Sunbird 0.8.3 or later** for native shortcuts. We recommend [Sunbird Stable 0.8.8](https://github.com/sunbird-tools/sunbird/releases/tag/v0.8.8). If you're still on Sunbird 0.8.2, stay on Snowball Lab 2.2.0 until you update Sunbird.
+
+> **Already installed?** Quit Phoenix normally, back up your Sunbird plugin data and settings, then reopen Phoenix and update in place. Keep the exact name `snowball-lab.wasm`. Sunbird gives a file like `snowball-lab (1).wasm` separate storage. Keep your existing history and install only one copy.
 
 ### Option 1: Install via URL (recommended)
 
-Open Sunbird's plugin manager, choose **+ URL** and paste:
+In Sunbird's plugin manager, choose **Install from URL** (**+ URL**) and paste the stable link.
 
 ```text
 https://raw.githubusercontent.com/01M/snowball-lab/distribution/snowball-lab.wasm
 ```
 
-This link serves the stable WASM from the distribution branch. To update, install again using the same link after a new stable build is distributed.
+Install again from the same URL after a new stable build reaches the channel. If you're already on RC.2, wait for 2.2.1 to reach the stable channel before switching.
 
 ### Option 2: Download and install manually
 
-Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) and install it through Sunbird's local plugin installer. Release assets and their checksums remain available on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
+Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) in your browser and choose **Install from File** in Sunbird. Use the raw URL above for URL installation. Checksums are available on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
 
 ### Prerelease channel
 
-For users on current compatible Sunbird/Phoenix **Prerelease**, Snowball Lab [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) is available through the separate **+ URL** channel:
+To try [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) on Sunbird 0.8.3 or later, choose **Install from URL** and paste the separate prerelease link.
 
 ```text
 https://raw.githubusercontent.com/01M/snowball-lab/distribution-prerelease/snowball-lab.wasm
 ```
 
-This separate channel mirrors the exact verified, published RC binary; no rebuild is performed. Choose one channel and update the existing plugin in place, preserving history. Reinstall using the same chosen URL to obtain a subsequently distributed release. Published Sunbird stable 0.8.2 lacks the RC's native shortcut API; use the stable link above on that host. Direct [WASM download](https://github.com/01M/snowball-lab/releases/download/v2.2.1-rc.2/snowball-lab.wasm) remains available for manual file installation.
+This channel mirrors the published RC. You can also [download RC.2](https://github.com/01M/snowball-lab/releases/download/v2.2.1-rc.2/snowball-lab.wasm) for manual installation. Sunbird Stable 0.8.2 lacks the required shortcut API despite the lower minimum shown in the RC metadata.
 
-### Start playing
+### Open your stats
 
-1. In the Snowball Bot channel, run `/stats` for yourself.
-2. Open **Snowball Lab** from the channel header.
+Open **Snowball Lab** from the channel header. On the account you used to play, visit **Session** to review saved events or **Leaderboard** to explore past rankings. These views work without a new bot reply.
+
+If Snowball Bot is still available, run the commands yourself in a supported game channel.
 
 | Command | What it provides |
 | :--- | :--- |
@@ -105,13 +112,9 @@ This separate channel mirrors the exact verified, published RC binary; no rebuil
 | `/upgrade` | Current shop offers |
 | `/leaderboard` | A leaderboard observation |
 
-Play normally and Snowball Lab records the supported responses it observes. **Refresh** redraws the latest local information; it does not send game commands.
+Play normally and Snowball Lab records the supported responses it observes. **Refresh** redraws local information. After a restart, a fresh personal `/stats` reply is required for current account figures.
 
 No Rust toolchain, separate application or external service is required.
-
-> **Updating from a previous version?**
->
-> Close Phoenix normally and back up your existing plugin storage before installing the update in place. Do not delete your history. Older versions may not be able to read newer storage formats. If you're switching from the JavaScript version or an old beta, disable the old plugin first; its separate history is not imported.
 
 ## 🔒 Local by design
 
@@ -137,9 +140,7 @@ Want to explore the source, build the plugin yourself or understand how its numb
 | Project direction | [Roadmap](wasm/ROADMAP.md), [changelog](CHANGELOG.md) |
 | Historical evidence | [Release records](wasm/RELEASE_VALIDATION.md), [redesign log](wasm/REDESIGN_WORKING_NOTES.md), [experiments](experiments/README.md), [benchmarks](benchmarks/README.md) |
 
-> **Stable vs development:** [v2.2.0](https://github.com/01M/snowball-lab/releases/tag/v2.2.0) is the published stable release. The published [2.2.1-rc.2 prerelease](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) introduces redesigned screens, explicit scenario Apply, optional live updates and a simplified architecture. Its current artifact, test evidence and host requirements are in [NEXT.md](wasm/NEXT.md). In particular, 2.2.1-rc.2 needs Sunbird Prerelease with the native shortcut import; the published Sunbird 0.8.2 is not sufficient. The stable URL remains unchanged; the separate [Prerelease channel](#prerelease-channel) serves the verified RC.
-
-The historical, unmaintained [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) is still available as a separate legacy implementation.
+If you're migrating from the unmaintained [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) or an old standalone beta, disable it first. Its separate history stays with the old plugin.
 
 ## License
 
