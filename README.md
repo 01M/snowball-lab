@@ -10,7 +10,7 @@ Your snowball stats, leaderboard trends and upgrade strategies — right inside 
 
 Developed by [**01M**](https://github.com/01M) · Built with Rust and WebAssembly.
 
-[**Install stable**](#option-1-install-via-url-recommended) · [**Install prerelease**](#prerelease-channel) · [Download WASM](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) · [What's new](https://github.com/01M/snowball-lab/releases/latest) · [Report an issue](https://github.com/01M/snowball-lab/issues/new/choose)
+[**Install Stable**](#option-1-install-via-url-recommended) · [Download WASM](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) · [What's new](https://github.com/01M/snowball-lab/releases/latest) · [Report an issue](https://github.com/01M/snowball-lab/issues/new/choose)
 
 ![Release](https://img.shields.io/github/v/release/01M/snowball-lab?color=6baed6)
 [![CI](https://github.com/01M/snowball-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/01M/snowball-lab/actions/workflows/ci.yml)
@@ -29,10 +29,7 @@ Snowball Lab is a [Sunbird](https://github.com/sunbird-tools/sunbird) plugin for
 
 Open a native panel to follow your progress, explore leaderboard trends and decide which upgrade to save up for next. Even after the bot stops taking commands, you can revisit saved sessions, export your journal and try a fully upgraded build in Endgame.
 
-| Channel | Version | What's included |
-| :--- | :--- | :--- |
-| [Stable](#option-1-install-via-url-recommended) | [2.2.1](https://github.com/01M/snowball-lab/releases/tag/v2.2.1) | Your season in review · Final release for Snowsgiving 2026. |
-| [Prerelease](#prerelease-channel) | [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2) | Earlier release candidate on a separate channel. |
+[**Snowball Lab 2.2.1 Stable**](https://github.com/01M/snowball-lab/releases/tag/v2.2.1) is the final release for Snowsgiving 2026.
 
 ## ✨ What's inside
 
@@ -63,7 +60,7 @@ See the [user guide](USER_GUIDE.md) for chart controls, upgrade strategies and a
 
 ## 📥 Get started
 
-Use Sunbird Desktop with a supported Discord Phoenix build. **Snowball Lab 2.2.1 and its release candidates require Sunbird 0.8.3 or later** for native shortcuts. We recommend [Sunbird Stable 0.8.8](https://github.com/sunbird-tools/sunbird/releases/tag/v0.8.8). If you're still on Sunbird 0.8.2, stay on Snowball Lab 2.2.0 until you update Sunbird.
+Snowball Lab 2.2.1 requires **Sunbird Desktop 0.8.3 or later** with a supported Discord Phoenix build. We recommend [Sunbird Stable 0.8.8](https://github.com/sunbird-tools/sunbird/releases/tag/v0.8.8). If you use Sunbird 0.8.2, update Sunbird first.
 
 > **Already installed?** Quit Phoenix normally, back up your Sunbird plugin data and settings, then reopen Phoenix and update in place. Keep the exact name `snowball-lab.wasm`. Sunbird gives a file like `snowball-lab (1).wasm` separate storage. Keep your existing history and install only one copy.
 
@@ -75,21 +72,11 @@ In Sunbird's plugin manager, choose **Install from URL** (**+ URL**) and paste t
 https://raw.githubusercontent.com/01M/snowball-lab/distribution/snowball-lab.wasm
 ```
 
-Use this same URL to update from 2.2.0 or either release candidate. Open Snowball Lab and check that the title shows **2.2.1**.
+Use the same URL for updates. Open Snowball Lab and check that the title shows **2.2.1**.
 
 ### Option 2: Download and install manually
 
-Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) in your browser and choose **Install from File** in Sunbird. Use the raw URL above for URL installation. Checksums are available on [GitHub Releases](https://github.com/01M/snowball-lab/releases).
-
-### Prerelease channel
-
-The separate prerelease URL still serves [2.2.1-rc.2](https://github.com/01M/snowball-lab/releases/tag/v2.2.1-rc.2). Use the [stable URL](#option-1-install-via-url-recommended) for the final version.
-
-```text
-https://raw.githubusercontent.com/01M/snowball-lab/distribution-prerelease/snowball-lab.wasm
-```
-
-RC.2 also requires Sunbird 0.8.3 or later despite the lower minimum shown in its metadata.
+Download [`snowball-lab.wasm`](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) in your browser and choose **Install from File** in Sunbird. Use the raw URL above for URL installation. You can verify the download against [SHA256SUMS.txt](https://github.com/01M/snowball-lab/releases/latest/download/SHA256SUMS.txt).
 
 ### Open your stats
 
@@ -131,7 +118,7 @@ Want to explore the source, build the plugin yourself or understand how its numb
 | Project direction | [Roadmap](wasm/ROADMAP.md), [changelog](CHANGELOG.md) |
 | Historical evidence | [Release records](wasm/RELEASE_VALIDATION.md), [redesign log](wasm/REDESIGN_WORKING_NOTES.md), [experiments](experiments/README.md), [benchmarks](benchmarks/README.md) |
 
-If you're migrating from the unmaintained [JavaScript version](https://raw.githubusercontent.com/01M/snowball-lab/9e9a99048fbdead2f290a10dfc23f097fe51ba26/dist/snowball-lab-observer.js) or an old standalone beta, disable it first. Its separate history stays with the old plugin.
+If you're migrating from the old JavaScript plugin (`snowball-lab-observer.js`) or a standalone beta, disable it first. Its separate history stays with the old plugin.
 
 ## License
 

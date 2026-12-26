@@ -6,18 +6,23 @@
 
 Snowball Lab records supported Snowball Bot replies in Discord Phoenix. You control every throw, collection and purchase. You can still review the observations saved on this device after the game ends.
 
-## Choose your installation channel
+## Install Snowball Lab
 
-Use the [stable URL](README.md#option-1-install-via-url-recommended) for **2.2.1**, the final release for Snowsgiving 2026. The separate [prerelease URL](README.md#prerelease-channel) still serves **2.2.1-rc.2**.
+Snowball Lab 2.2.1 Stable requires **Sunbird Desktop 0.8.3 or later** with a supported Phoenix build. We recommend [Sunbird Stable 0.8.8](https://github.com/sunbird-tools/sunbird/releases/tag/v0.8.8). Sunbird 0.8.2 lacks the shortcut support required to load the plugin, even with shortcuts turned off.
 
-For 2.2.1 and its release candidates, use **Sunbird Desktop 0.8.3 or later** with a supported Phoenix build. We recommend [Sunbird Stable 0.8.8](https://github.com/sunbird-tools/sunbird/releases/tag/v0.8.8). Sunbird 0.8.2 lacks the native shortcut support needed to load these versions, even with shortcuts turned off.
+In Sunbird's plugin manager, choose **Install from URL** and paste the stable link.
+
+```text
+https://raw.githubusercontent.com/01M/snowball-lab/distribution/snowball-lab.wasm
+```
+
+For a manual installation, [download the WASM](https://github.com/01M/snowball-lab/releases/latest/download/snowball-lab.wasm) and choose **Install from File**.
 
 ### Update in place
 
 1. Quit Phoenix normally. Back up your Sunbird plugin storage and settings before reopening the client.
-2. In Sunbird's plugin manager, choose **Install from URL** and paste the [stable URL](README.md#option-1-install-via-url-recommended), even if you're updating from an RC.
-   - For a manual update, [download the WASM](https://github.com/01M/snowball-lab/releases/download/v2.2.1/snowball-lab.wasm), keep the name **`snowball-lab.wasm`** and choose **Install from File** instead. A name like `snowball-lab (1).wasm` gives the plugin a different storage location.
-3. Open Snowball Lab with the same Discord account and check the version, settings and history. Keep one copy installed. Never clear your history to change channels.
+2. Install the update using either method above. Keep the exact filename **`snowball-lab.wasm`**. A name like `snowball-lab (1).wasm` gives the plugin a different storage location.
+3. Open Snowball Lab with the same Discord account and check the version, settings and history. Keep one copy installed and preserve your existing data.
 
 ## First use
 
@@ -122,7 +127,7 @@ Disabling the shortcut releases it. After reloading the plugin or restarting Pho
 
 ## Troubleshooting
 
-- **Plugin fails to load.** Check the Sunbird and Phoenix versions, especially if you installed an RC on Sunbird 0.8.2. Update the host before installing 2.2.1.
+- **Plugin fails to load.** Confirm that Sunbird Desktop is at least 0.8.3 and supports your Phoenix build.
 - **History looks empty.** Check the active Discord account, the exact WASM filename and **Diagnostics → Storage** before changing anything. A second installation may be reading separate storage. Keep your original data. Restoring an older backup can replace newer observations.
 - **Account data is stale.** Run your own `/stats`, then `/upgrade` if needed. If the bot is unavailable, [review saved observations](#if-the-bot-is-unavailable).
 - **MAX forecast is unavailable.** Calculate the **MAX** strategy for the same inputs first, unless you're already at MAX.

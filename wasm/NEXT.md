@@ -1,6 +1,6 @@
 # Current handoff for main
 
-**2026-12-26 · [Snowball Lab 2.2.1 Stable](https://github.com/01M/snowball-lab/releases/tag/v2.2.1) is Latest.** Published at 12:45 UTC with owner approval. The 2026 season is closed. No release tasks remain.
+**2026-12-26 · [Snowball Lab 2.2.1 Stable](https://github.com/01M/snowball-lab/releases/tag/v2.2.1) is Latest.** Published at 12:45 UTC with owner approval. The 2026 season is closed. The [README](../README.md) and [installation guide](../USER_GUIDE.md#install-snowball-lab) now direct users only to Stable. No release tasks remain.
 
 ## Published files
 
